@@ -1,0 +1,238 @@
+// PyQt5 display widget definitions
+// Based on PyQt5's native display widget set
+import { WidgetDefinition, WidgetProps } from "../widget";
+
+export const pyqtDisplayWidgets: Record<string, WidgetDefinition> = {
+	progressbar: {
+		type: "progressbar",
+		label: "ProgressBar",
+		icon: "Loader",
+		defaultSize: { width: 200, height: 24 },
+		defaultProps: {
+			mode: "determinate",
+			maximum: 100,
+			textVisible: true,
+			alignment: "AlignCenter",
+			format: "%p%",
+			bgColor: "#e5e7eb",
+			fgColor: "#3b82f6",
+			toolTip: "",
+		} as WidgetProps,
+		properties: [
+			{
+				key: "mode",
+				label: "Mode",
+				type: "select",
+				options: [
+					{ label: "Determinate", value: "determinate" },
+					{ label: "Indeterminate", value: "indeterminate" },
+				],
+				defaultValue: "determinate",
+			},
+			{
+				key: "maximum",
+				label: "Maximum",
+				type: "number",
+				min: 1,
+				max: 1000,
+				defaultValue: 100,
+			},
+			{
+				key: "textVisible",
+				label: "Text Visible",
+				type: "boolean",
+				defaultValue: true,
+			},
+			{
+				key: "alignment",
+				label: "Alignment",
+				type: "select",
+				options: [
+					{ label: "Align Left", value: "AlignLeft" },
+					{ label: "Align Center", value: "AlignCenter" },
+					{ label: "Align Right", value: "AlignRight" },
+				],
+				defaultValue: "AlignCenter",
+			},
+			{
+				key: "format",
+				label: "Format",
+				type: "text",
+				defaultValue: "%p%",
+			},
+			{
+				key: "bgColor",
+				label: "Background (setStyleSheet)",
+				type: "color",
+				defaultValue: "#e5e7eb",
+			},
+			{
+				key: "fgColor",
+				label: "Progress Color",
+				type: "color",
+				defaultValue: "#3b82f6",
+			},
+			{
+				key: "toolTip",
+				label: "Tooltip",
+				type: "text",
+				defaultValue: "",
+			},
+		],
+	},
+	separator: {
+		type: "separator",
+		label: "Separator",
+		icon: "Minus",
+		defaultSize: { width: 200, height: 2 },
+		defaultProps: {
+			orientation: "horizontal",
+			bgColor: "#e5e7eb",
+			toolTip: "",
+		} as WidgetProps,
+		properties: [
+			{
+				key: "orientation",
+				label: "Orientation",
+				type: "select",
+				options: [
+					{ label: "Horizontal", value: "horizontal" },
+					{ label: "Vertical", value: "vertical" },
+				],
+				defaultValue: "horizontal",
+			},
+			{
+				key: "bgColor",
+				label: "Color",
+				type: "color",
+				defaultValue: "#e5e7eb",
+			},
+			{
+				key: "toolTip",
+				label: "Tooltip",
+				type: "text",
+				defaultValue: "",
+			},
+		],
+	},
+	canvas: {
+		type: "canvas",
+		label: "Canvas",
+		icon: "PenTool",
+		defaultSize: { width: 300, height: 200 },
+		defaultProps: {
+			canvasBgColor: "#ffffff",
+			borderWidth: 1,
+			borderColor: "#d1d5db",
+			toolTip: "",
+		} as WidgetProps,
+		properties: [
+			{
+				key: "canvasBgColor",
+				label: "Background",
+				type: "color",
+				defaultValue: "#ffffff",
+			},
+			{
+				key: "borderWidth",
+				label: "Border Width",
+				type: "number",
+				min: 0,
+				max: 10,
+				defaultValue: 1,
+			},
+			{
+				key: "borderColor",
+				label: "Border Color",
+				type: "color",
+				defaultValue: "#d1d5db",
+			},
+			{
+				key: "toolTip",
+				label: "Tooltip",
+				type: "text",
+				defaultValue: "",
+			},
+		],
+	},
+	image: {
+		type: "image",
+		label: "Image",
+		icon: "ImageIcon",
+		defaultSize: { width: 150, height: 150 },
+		defaultProps: {
+			imageSrc: "",
+			scaledContents: false,
+			bgColor: "transparent",
+			toolTip: "",
+		} as WidgetProps,
+		properties: [
+			{
+				key: "imageSrc",
+				label: "Image",
+				type: "image",
+				defaultValue: "",
+			},
+			{
+				key: "scaledContents",
+				label: "Scaled Contents",
+				type: "boolean",
+				defaultValue: false,
+			},
+			{
+				key: "bgColor",
+				label: "Background (setStyleSheet)",
+				type: "color",
+				defaultValue: "transparent",
+			},
+			{
+				key: "toolTip",
+				label: "Tooltip",
+				type: "text",
+				defaultValue: "",
+			},
+		],
+	},
+	lcdnumber: {
+		type: "lcdnumber",
+		label: "LCDNumber",
+		icon: "Monitor",
+		defaultSize: { width: 150, height: 60 },
+		defaultProps: {
+			value: 0,
+			digits: 5,
+			segmentStyle: "Flat",
+			bgColor: "#1a1a1a",
+			fgColor: "#00ff00",
+		} as unknown as WidgetProps,
+		properties: [
+			{ key: "value", label: "Value (display)", type: "number", defaultValue: 0 },
+			{ key: "digits", label: "Num Digits (setNumDigits)", type: "number", min: 1, max: 20, defaultValue: 5 },
+			{ key: "segmentStyle", label: "Segment Style (setSegmentStyle)", type: "select", options: [{ label: "Flat", value: "Flat" }, { label: "Outline", value: "Outline" }, { label: "Filled", value: "Filled" }], defaultValue: "Flat" },
+			{ key: "bgColor", label: "Background (setStyleSheet)", type: "color", defaultValue: "#1a1a1a" },
+			{ key: "fgColor", label: "Digit Color (setStyleSheet)", type: "color", defaultValue: "#00ff00" },
+			{ key: "toolTip", label: "Tooltip", type: "text", defaultValue: "" },
+		],
+	},
+	dial: {
+		type: "dial",
+		label: "Dial",
+		icon: "RotateCcw",
+		defaultSize: { width: 100, height: 100 },
+		defaultProps: {
+			from: 0,
+			to: 100,
+			value: 0,
+			notchesVisible: true,
+			wrapping: false,
+		} as unknown as WidgetProps,
+		properties: [
+			{ key: "from", label: "Minimum (setMinimum)", type: "number", defaultValue: 0 },
+			{ key: "to", label: "Maximum (setMaximum)", type: "number", defaultValue: 100 },
+			{ key: "value", label: "Value (setValue)", type: "number", defaultValue: 0 },
+			{ key: "notchesVisible", label: "Show Notches (setNotchesVisible)", type: "boolean", defaultValue: true },
+			{ key: "wrapping", label: "Wrapping (setWrapping)", type: "boolean", defaultValue: false },
+			{ key: "toolTip", label: "Tooltip", type: "text", defaultValue: "" },
+		],
+	},
+};

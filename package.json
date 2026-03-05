@@ -1,0 +1,63 @@
+{
+	"name": "nugenpyforge",
+	"version": "2.0.0",
+	"private": false,
+	"description": "Design visually, code professionally, run instantly. A browser-based Python GUI IDE supporting tkinter, customtkinter, PyQt5, Kivy, Toga, and wxPython.",
+	"author": {
+		"name": "NuGenPyForge",
+		"email": "nugenpyforge@users.noreply.github.com"
+	},
+	"main": "electron-dist/main.js",
+	"scripts": {
+		"dev": "next dev",
+		"build": "next build",
+		"start": "next start",
+		"lint": "eslint",
+		"verify:events": "node scripts/verify-event-handlers.js",
+		"verify:all": "npm run verify:events",
+		"prebuild": "npm run verify:events",
+		"electron:compile": "tsc -p electron/tsconfig.json && cp electron/splash.html electron-dist/splash.html",
+		"electron:dev": "cross-env ELECTRON_DEV=true ELECTRON_RUN_AS_NODE= concurrently \"npm run dev\" \"wait-on http://localhost:3000 && cross-env ELECTRON_RUN_AS_NODE= electron .\"",
+		"electron:pack": "npm run build && npm run prepare:standalone && npm run electron:compile && cross-env ELECTRON_RUN_AS_NODE= electron-builder --dir --config electron-builder.config.js",
+		"prepare:standalone": "node scripts/prepare-standalone.js",
+		"electron:build": "npm run build && npm run prepare:standalone && npm run electron:compile && cross-env ELECTRON_RUN_AS_NODE= electron-builder --config electron-builder.config.js"
+	},
+	"dependencies": {
+		"@codemirror/lang-json": "^6.0.2",
+		"@codemirror/lang-python": "^6.2.1",
+		"@codemirror/theme-one-dark": "^6.1.3",
+		"@dnd-kit/core": "^6.3.1",
+		"@radix-ui/react-dialog": "^1.1.15",
+		"@radix-ui/react-dropdown-menu": "^2.1.16",
+		"@radix-ui/react-tooltip": "^1.2.8",
+		"@types/jszip": "^3.4.0",
+		"@uiw/react-codemirror": "^4.25.4",
+		"clsx": "^2.1.1",
+		"codemirror": "^6.0.2",
+		"idb": "^8.0.3",
+		"jszip": "^3.10.1",
+		"lucide-react": "^0.563.0",
+		"next": "16.1.6",
+		"react": "19.2.3",
+		"react-dom": "19.2.3",
+		"tailwind-merge": "^3.4.0",
+		"uuid": "^13.0.0",
+		"zustand": "^5.0.10"
+	},
+	"devDependencies": {
+		"@tailwindcss/postcss": "^4",
+		"@types/node": "^20",
+		"@types/react": "^19",
+		"@types/react-dom": "^19",
+		"@types/uuid": "^10.0.0",
+		"concurrently": "^9.2.1",
+		"cross-env": "^10.1.0",
+		"electron": "^40.6.0",
+		"electron-builder": "^26.8.1",
+		"eslint": "^9",
+		"eslint-config-next": "16.1.6",
+		"tailwindcss": "^4",
+		"typescript": "^5",
+		"wait-on": "^9.0.4"
+	}
+}

@@ -1,0 +1,317 @@
+@import "tailwindcss";
+
+/* Python-inspired color palette */
+:root {
+	/* Primary palette - Python Blue */
+	--python-blue: #306998;
+	--python-blue-light: #4b8bbe;
+	--python-blue-dark: #1e4c6b;
+
+	/* Secondary palette - Python Yellow */
+	--python-yellow: #ffd43b;
+	--python-yellow-light: #ffe873;
+	--python-yellow-dark: #e6b800;
+
+	/* Light theme */
+	--background: #f8fafc;
+	--background-secondary: #ffffff;
+	--foreground: #1e293b;
+	--foreground-muted: #64748b;
+
+	/* Surface colors */
+	--surface: #ffffff;
+	--surface-hover: #f1f5f9;
+	--surface-active: #e2e8f0;
+
+	/* Border colors */
+	--border: #e2e8f0;
+	--border-hover: #cbd5e1;
+
+	/* Accent colors */
+	--accent: var(--python-blue);
+	--accent-hover: var(--python-blue-dark);
+	--accent-light: rgba(48, 105, 152, 0.1);
+
+	/* Status colors */
+	--success: #22c55e;
+	--warning: #f59e0b;
+	--error: #ef4444;
+
+	/* Canvas */
+	--canvas-bg: #ffffff;
+	--canvas-grid: #f1f5f9;
+	--canvas-border: var(--python-blue-light);
+
+	/* Selection */
+	--selection: var(--python-blue);
+	--selection-bg: rgba(48, 105, 152, 0.15);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		/* Dark theme */
+		--background: #0f172a;
+		--background-secondary: #1e293b;
+		--foreground: #f1f5f9;
+		--foreground-muted: #94a3b8;
+
+		/* Surface colors */
+		--surface: #1e293b;
+		--surface-hover: #334155;
+		--surface-active: #475569;
+
+		/* Border colors */
+		--border: #334155;
+		--border-hover: #475569;
+
+		/* Canvas */
+		--canvas-bg: #1e293b;
+		--canvas-grid: #334155;
+
+		/* Selection */
+		--selection-bg: rgba(75, 139, 190, 0.25);
+	}
+}
+
+/* Theme class support */
+.light {
+	--background: #f8fafc;
+	--background-secondary: #ffffff;
+	--foreground: #1e293b;
+	--foreground-muted: #64748b;
+	--surface: #ffffff;
+	--surface-hover: #f1f5f9;
+	--surface-active: #e2e8f0;
+	--border: #e2e8f0;
+	--border-hover: #cbd5e1;
+	--canvas-bg: #ffffff;
+	--canvas-grid: #f1f5f9;
+	--selection-bg: rgba(48, 105, 152, 0.15);
+}
+
+.dark {
+	--background: #0f172a;
+	--background-secondary: #1e293b;
+	--foreground: #f1f5f9;
+	--foreground-muted: #94a3b8;
+	--surface: #1e293b;
+	--surface-hover: #334155;
+	--surface-active: #475569;
+	--border: #334155;
+	--border-hover: #475569;
+	--canvas-bg: #1e293b;
+	--canvas-grid: #334155;
+	--selection-bg: rgba(75, 139, 190, 0.25);
+}
+
+/* Tailwind theme overrides */
+@theme inline {
+	--color-background: var(--background);
+	--color-background-secondary: var(--background-secondary);
+	--color-foreground: var(--foreground);
+	--color-foreground-muted: var(--foreground-muted);
+	--color-surface: var(--surface);
+	--color-surface-hover: var(--surface-hover);
+	--color-surface-active: var(--surface-active);
+	--color-border: var(--border);
+	--color-border-hover: var(--border-hover);
+	--color-accent: var(--accent);
+	--color-accent-hover: var(--accent-hover);
+	--color-accent-light: var(--accent-light);
+	--color-canvas-bg: var(--canvas-bg);
+	--color-canvas-grid: var(--canvas-grid);
+	--color-canvas-border: var(--canvas-border);
+	--color-selection: var(--selection);
+	--color-selection-bg: var(--selection-bg);
+	--color-success: var(--success);
+	--color-warning: var(--warning);
+	--color-error: var(--error);
+	--color-python-blue: var(--python-blue);
+	--color-python-blue-light: var(--python-blue-light);
+	--color-python-blue-dark: var(--python-blue-dark);
+	--color-python-yellow: var(--python-yellow);
+	--color-python-yellow-light: var(--python-yellow-light);
+	--font-sans: var(--font-geist-sans);
+	--font-mono: var(--font-geist-mono);
+}
+
+/* Base styles */
+body {
+	background: var(--background);
+	color: var(--foreground);
+	font-family: var(--font-sans, "Inter", system-ui, sans-serif);
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+::-webkit-scrollbar-track {
+	background: var(--surface);
+}
+
+::-webkit-scrollbar-thumb {
+	background: var(--border-hover);
+	border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: var(--foreground-muted);
+}
+
+/* Canvas grid pattern */
+.canvas-grid {
+	background-image:
+		linear-gradient(var(--canvas-grid) 1px, transparent 1px),
+		linear-gradient(90deg, var(--canvas-grid) 1px, transparent 1px);
+	background-size: 20px 20px;
+}
+
+/* Widget selection styles */
+.widget-selected {
+	outline: 2px solid var(--selection);
+	outline-offset: 1px;
+}
+
+.widget-hovered {
+	outline: 1px dashed var(--python-blue-light);
+	outline-offset: 1px;
+}
+
+/* Resize handles */
+.resize-handle {
+	position: absolute;
+	width: 8px;
+	height: 8px;
+	background: var(--python-blue);
+	border: 1px solid white;
+	border-radius: 2px;
+}
+
+.resize-handle.nw {
+	top: -4px;
+	left: -4px;
+	cursor: nw-resize;
+}
+.resize-handle.ne {
+	top: -4px;
+	right: -4px;
+	cursor: ne-resize;
+}
+.resize-handle.sw {
+	bottom: -4px;
+	left: -4px;
+	cursor: sw-resize;
+}
+.resize-handle.se {
+	bottom: -4px;
+	right: -4px;
+	cursor: se-resize;
+}
+.resize-handle.n {
+	top: -4px;
+	left: 50%;
+	transform: translateX(-50%);
+	cursor: n-resize;
+}
+.resize-handle.s {
+	bottom: -4px;
+	left: 50%;
+	transform: translateX(-50%);
+	cursor: s-resize;
+}
+.resize-handle.e {
+	right: -4px;
+	top: 50%;
+	transform: translateY(-50%);
+	cursor: e-resize;
+}
+.resize-handle.w {
+	left: -4px;
+	top: 50%;
+	transform: translateY(-50%);
+	cursor: w-resize;
+}
+
+/* Panel transitions */
+.panel {
+	transition: all 0.2s ease-in-out;
+}
+
+/* Button styles */
+.btn-primary {
+	background: var(--python-blue);
+	color: white;
+	transition: all 0.15s ease-in-out;
+}
+
+.btn-primary:hover {
+	background: var(--python-blue-dark);
+}
+
+.btn-secondary {
+	background: var(--surface);
+	color: var(--foreground);
+	border: 1px solid var(--border);
+	transition: all 0.15s ease-in-out;
+}
+
+.btn-secondary:hover {
+	background: var(--surface-hover);
+	border-color: var(--border-hover);
+}
+
+/* Drag preview */
+.drag-preview {
+	opacity: 0.8;
+	transform: scale(1.02);
+	box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+
+/* Code preview syntax highlighting will use these */
+.code-keyword {
+	color: var(--python-blue);
+	font-weight: 600;
+}
+.code-string {
+	color: #22863a;
+}
+.code-function {
+	color: #6f42c1;
+}
+.code-comment {
+	color: var(--foreground-muted);
+	font-style: italic;
+}
+
+/* Animation utilities */
+@keyframes fadeIn {
+	from {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+.animate-fadeIn {
+	animation: fadeIn 0.2s ease-out;
+}
+
+@keyframes pulse-border {
+	0%,
+	100% {
+		border-color: var(--python-blue);
+	}
+	50% {
+		border-color: var(--python-yellow);
+	}
+}
+
+.pulse-border {
+	animation: pulse-border 2s ease-in-out infinite;
+}

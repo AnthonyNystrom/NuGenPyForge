@@ -1,0 +1,534 @@
+"use client";
+
+import React, { useState, useMemo, useCallback } from "react";
+import {
+	Settings,
+	ChevronUp,
+	ChevronDown,
+	Layers,
+	Image as ImageIcon,
+	ArrowUpToLine,
+	ArrowDownToLine,
+	Zap,
+	AlertCircle,
+} from "lucide-react";
+import { useWidgetStore, useHistoryStore, useProjectStore } from "@/lib/stores";
+import { useResourceStore } from "@/lib/stores/resourceStore";
+import { getWidgetDefinitions } from "@/lib/types/definitions";
+import {
+	WidgetProps,
+	PropertyDefinition,
+	LayoutType,
+	WidgetLayout,
+} from "@/lib/types";
+import { PlaceLayoutEditor } from "./layout/PlaceLayoutEditor";
+import { GridLayoutEditor } from "./layout/GridLayoutEditor";
+import { PackLayoutEditor } from "./layout/PackLayoutEditor";
+import { EventEditorModal } from "@/components/modals/EventEditorModal";
+import { isPropertySupported } from "@/lib/widgetCapabilities";
+
+export function PropertyPanel() {
+	const [isExpanded, setIsExpanded] = useState(true);
+	const [eventEditorOpen, setEventEditorOpen] = useState(false);
+	const {
+		widgets,
+		selectedIds,
+		updateWidgetProps,
+		updateWidget,
+		bringToFront,
+		sendToBack,
+		setWidgetLayoutType,
+	} = useWidgetStore();
+	const { push } = useHistoryStore();
+	const { currentProject } = useProjectStore();
+	const framework = currentProject?.framework || "tkinter";
+
+	// Get framework-specific widget definitions
+	const widgetDefinitions = getWidgetDefinitions(framework);
+
+	const selectedWidget =
+		selectedIds.length === 1
+			? widgets.find((w) => w.id === selectedIds[0])
+			: null;
+
+	const definition = selectedWidget
+		? widgetDefinitions[selectedWidget.type]
+		: null;
+
+	const handlePropertyChange = (key: string, value: unknown) => {
+		if (!selectedWidget) return;
+		push(widgets);
+		updateWidgetProps(selectedWidget.id, {
+			[key]: value,
+		} as Partial<WidgetProps>);
+	};
+
+	const handlePositionChange = (axis: "x" | "y", value: number) => {
+		if (!selectedWidget) return;
+		push(widgets);
+		updateWidget(selectedWidget.id, {
+			position: { ...selectedWidget.position, [axis]: value },
+		});
+	};
+
+	const handleSizeChange = (dimension: "width" | "height", value: number) => {
+		if (!selectedWidget) return;
+		push(widgets);
+		updateWidget(selectedWidget.id, {
+			size: { ...selectedWidget.size, [dimension]: value },
+		});
+	};
+
+	const handleNameChange = (name: string) => {
+		if (!selectedWidget) return;
+		updateWidget(selectedWidget.id, { name });
+	};
+
+	const handleLayoutTypeChange = (layoutType: LayoutType) => {
+		if (!selectedWidget) return;
+		push(widgets);
+		setWidgetLayoutType(selectedWidget.id, layoutType);
+	};
+
+	const handleLayoutChange = (layout: WidgetLayout) => {
+		if (!selectedWidget) return;
+		push(widgets);
+		updateWidget(selectedWidget.id, { layout });
+	};
+
+	return (
+		<div className="flex flex-col border-b border-border">
+			{/* Header */}
+			<button
+				onClick={() => setIsExpanded(!isExpanded)}
+				className="flex items-center justify-between px-4 py-3 hover:bg-surface-hover transition-colors">
+				<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
+					Properties
+				</span>
+				{isExpanded ? (
+					<ChevronUp className="w-4 h-4 text-foreground-muted" />
+				) : (
+					<ChevronDown className="w-4 h-4 text-foreground-muted" />
+				)}
+			</button>
+
+			{/* Content */}
+			{isExpanded && (
+				<div className="px-4 pb-4 max-h-[400px] overflow-y-auto">
+					{!selectedWidget ? (
+						<div className="text-sm text-foreground-muted text-center py-8">
+							<Settings className="w-8 h-8 mx-auto mb-2 opacity-50" />
+							<p>Select a widget to edit its properties</p>
+							<div className="mt-4 text-xs text-foreground-muted">
+								Tip: Configure project settings via the{" "}
+								<Settings className="w-3 h-3 inline mx-1" /> button in the top
+								toolbar.
+							</div>
+						</div>
+					) : (
+						<div className="space-y-4">
+							{/* Widget Info */}
+							<div className="pb-3 border-b border-border">
+								<div className="flex items-center justify-between mb-2">
+									<span className="text-xs text-foreground-muted uppercase tracking-wide">
+										{definition?.label || selectedWidget.type}
+									</span>
+									<div className="flex gap-1">
+										<button
+											onClick={() => bringToFront(selectedWidget.id)}
+											title="Bring to Front (increase z-index)"
+											className="p-1.5 rounded hover:bg-python-blue/20 hover:text-python-blue transition-colors group">
+											<ArrowUpToLine className="w-4 h-4 text-foreground-muted group-hover:text-python-blue" />
+										</button>
+										<button
+											onClick={() => sendToBack(selectedWidget.id)}
+											title="Send to Back (decrease z-index)"
+											className="p-1.5 rounded hover:bg-python-yellow/20 hover:text-python-yellow transition-colors group">
+											<ArrowDownToLine className="w-4 h-4 text-foreground-muted group-hover:text-python-yellow" />
+										</button>
+									</div>
+								</div>
+								<input
+									type="text"
+									value={selectedWidget.name}
+									onChange={(e) => handleNameChange(e.target.value)}
+									className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"
+									placeholder="Widget name"
+								/>
+							</div>
+
+							{/* Layout Manager */}
+							<div>
+								<label className="text-xs text-foreground-muted uppercase tracking-wide mb-2 block">
+									Layout Manager
+								</label>
+								<select
+									value={selectedWidget.layout.type}
+									onChange={(e) =>
+										handleLayoutTypeChange(e.target.value as LayoutType)
+									}
+									className="w-full px-2 py-1.5 bg-surface border border-border rounded text-xs text-foreground mb-3"
+								>
+									<option value="place">Place (Absolute)</option>
+									<option value="grid">Grid</option>
+									<option value="pack">Pack</option>
+								</select>
+
+								{/* Layout-specific properties */}
+								{selectedWidget.layout.type === "place" && (
+									<PlaceLayoutEditor
+										layout={selectedWidget.layout}
+										onChange={handleLayoutChange}
+									/>
+								)}
+
+								{selectedWidget.layout.type === "grid" && (
+									<GridLayoutEditor
+										layout={selectedWidget.layout}
+										onChange={handleLayoutChange}
+									/>
+								)}
+
+								{selectedWidget.layout.type === "pack" && (
+									<PackLayoutEditor
+										layout={selectedWidget.layout}
+										onChange={handleLayoutChange}
+									/>
+								)}
+							</div>
+
+							{/* Position & Size */}
+							<div>
+								<label className="text-xs text-foreground-muted uppercase tracking-wide mb-2 block">
+									Position & Size
+								</label>
+								<div className="grid grid-cols-2 gap-2">
+									<PropertyInput
+										label="X"
+										type="number"
+										value={selectedWidget.position.x}
+										onChange={(v) => handlePositionChange("x", v as number)}
+									/>
+									<PropertyInput
+										label="Y"
+										type="number"
+										value={selectedWidget.position.y}
+										onChange={(v) => handlePositionChange("y", v as number)}
+									/>
+									<PropertyInput
+										label="W"
+										type="number"
+										value={selectedWidget.size.width}
+										onChange={(v) => handleSizeChange("width", v as number)}
+										min={20}
+									/>
+									<PropertyInput
+										label="H"
+										type="number"
+										value={selectedWidget.size.height}
+										onChange={(v) => handleSizeChange("height", v as number)}
+										min={20}
+									/>
+								</div>
+							</div>
+
+							{/* Widget-specific Properties */}
+							{definition?.properties.map((prop) => {
+						const isSupported = selectedWidget
+							? isPropertySupported(framework, selectedWidget.type as any, prop.key as any)
+							: true;
+						return (
+							<div key={prop.key}>
+								<PropertyInput
+									label={prop.label}
+									type={prop.type}
+									value={
+										(selectedWidget.props as Record<string, unknown>)[
+											prop.key
+										] ?? prop.defaultValue
+									}
+									onChange={(v) => handlePropertyChange(prop.key, v)}
+									options={prop.options}
+									min={prop.min}
+									max={prop.max}
+									warning={!isSupported ? `This property may not be supported in ${framework}` : undefined}
+								/>
+							</div>
+						);
+					})}
+
+							{/* Event Handlers */}
+							<div className="pt-3 border-t border-border">
+								<button
+									onClick={() => setEventEditorOpen(true)}
+									className="w-full flex items-center justify-between px-3 py-2 bg-surface-hover hover:bg-surface-active rounded transition-colors group"
+								>
+									<div className="flex items-center gap-2">
+										<Zap className="w-4 h-4 text-python-yellow" />
+										<span className="text-sm text-foreground">Event Handlers</span>
+									</div>
+									<div className="flex items-center gap-2">
+										{selectedWidget.events &&
+											Object.keys(selectedWidget.events).length > 0 && (
+												<span className="text-xs bg-python-blue text-white px-2 py-0.5 rounded">
+													{Object.keys(selectedWidget.events).length}
+												</span>
+											)}
+										<ChevronDown className="w-4 h-4 text-foreground-muted group-hover:text-foreground" />
+									</div>
+								</button>
+							</div>
+
+						</div>
+					)}
+				</div>
+			)}
+
+			{/* Event Editor Modal */}
+			{eventEditorOpen && selectedWidget && (
+				<EventEditorModal
+					widget={selectedWidget}
+					onClose={() => setEventEditorOpen(false)}
+				/>
+			)}
+
+		</div>
+	);
+}
+
+interface PropertyInputProps {
+	label: string;
+	type: PropertyDefinition["type"] | "number";
+	value: unknown;
+	onChange: (value: unknown) => void;
+	options?: { label: string; value: string }[];
+	min?: number;
+	max?: number;
+	warning?: string;
+}
+
+function PropertyInput({
+	label,
+	type,
+	value,
+	onChange,
+	options,
+	min,
+	max,
+	warning,
+}: PropertyInputProps) {
+	// Hook must be called unconditionally (React rules)
+	// Use stable selector to avoid getSnapshot infinite loop
+	const allResources = useResourceStore((s) => s.resources);
+	const imageResources = useMemo(
+		() => (type === "image" ? allResources.filter((r) => r.type === "image") : []),
+		[type, allResources],
+	);
+
+	if (type === "boolean") {
+		return (
+			<div className="flex items-center justify-between">
+				<label className="text-sm text-foreground flex items-center gap-1.5">
+					{label}
+					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+				</label>
+				<button
+					onClick={() => onChange(!value)}
+					className={`w-10 h-5 rounded-full transition-colors ${
+						value ? "bg-python-blue" : "bg-surface-active"
+					}`}>
+					<div
+						className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${
+							value ? "translate-x-5" : "translate-x-0.5"
+						}`}
+					/>
+				</button>
+			</div>
+		);
+	}
+
+	if (type === "select" && options) {
+		return (
+			<div>
+				<label className="text-xs text-foreground-muted mb-1 flex items-center gap-1.5">
+					{label}
+					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+				</label>
+				<select
+					value={value as string}
+					onChange={(e) => onChange(e.target.value)}
+					className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue">
+					{options.map((opt) => (
+						<option key={opt.value} value={opt.value}>
+							{opt.label}
+						</option>
+					))}
+				</select>
+			</div>
+		);
+	}
+
+	if (type === "color") {
+		return (
+			<div>
+				<label className="text-xs text-foreground-muted mb-1 flex items-center gap-1.5">
+					{label}
+					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+				</label>
+				<div className="flex gap-2">
+					<input
+						type="color"
+						value={value as string}
+						onChange={(e) => onChange(e.target.value)}
+						className="w-8 h-8 rounded cursor-pointer border border-border"
+					/>
+					<input
+						type="text"
+						value={value as string}
+						onChange={(e) => onChange(e.target.value)}
+						className="flex-1 bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground font-mono outline-none focus:border-python-blue"
+					/>
+				</div>
+			</div>
+		);
+	}
+
+	if (type === "number") {
+		return (
+			<div>
+				<label className="text-xs text-foreground-muted mb-1 flex items-center gap-1.5">
+					{label}
+					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+				</label>
+				<input
+					type="number"
+					value={value as number}
+					onChange={(e) => onChange(Number(e.target.value))}
+					min={min}
+					max={max}
+					className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"
+				/>
+			</div>
+		);
+	}
+
+	if (type === "image") {
+		const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+			const file = e.target.files?.[0];
+			if (file) {
+				const reader = new FileReader();
+				reader.onloadend = () => {
+					onChange(reader.result as string);
+				};
+				reader.readAsDataURL(file);
+			}
+		};
+
+		const currentValue = value as string;
+		const isBase64 = currentValue && currentValue.startsWith("data:");
+		// Resolve resource path to data URL for browser preview
+		const resolvedResource = !isBase64 && currentValue
+			? imageResources.find((r) => r.path === currentValue)
+			: null;
+		const previewSrc = isBase64 ? currentValue : resolvedResource?.dataUrl || "";
+		const hasImage = Boolean(previewSrc);
+
+		return (
+			<div>
+				<label className="text-xs text-foreground-muted mb-1 flex items-center gap-1.5">
+					{label}
+					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+				</label>
+				<div className="space-y-2">
+					{hasImage && (
+						<div className="relative w-full h-20 bg-surface-hover rounded border border-border overflow-hidden">
+							<img
+								src={previewSrc}
+								alt="Preview"
+								className="w-full h-full object-contain"
+							/>
+							<button
+								onClick={() => onChange("")}
+								className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 transition-colors"
+								title="Remove image">
+								<svg
+									className="w-3 h-3"
+									fill="none"
+									stroke="currentColor"
+									viewBox="0 0 24 24">
+									<path
+										strokeLinecap="round"
+										strokeLinejoin="round"
+										strokeWidth={2}
+										d="M6 18L18 6M6 6l12 12"
+									/>
+								</svg>
+							</button>
+						</div>
+					)}
+					{imageResources.length > 0 && (
+						<div>
+							<p className="text-xs text-foreground-muted mb-1">From Resources:</p>
+							<div className="grid grid-cols-4 gap-1 max-h-24 overflow-y-auto">
+								{imageResources.map((resource) => (
+									<button
+										key={resource.id}
+										onClick={() => onChange(resource.path)}
+										className={`w-full aspect-square rounded border overflow-hidden hover:border-python-blue transition-colors ${
+											currentValue === resource.path ? "border-python-blue ring-1 ring-python-blue" : "border-border"
+										}`}
+										title={resource.name}
+									>
+										<img src={resource.dataUrl} alt={resource.name} className="w-full h-full object-cover" />
+									</button>
+								))}
+							</div>
+						</div>
+					)}
+					<label className="flex items-center justify-center gap-2 w-full px-3 py-2 bg-surface-hover border border-dashed border-border rounded cursor-pointer hover:border-python-blue hover:bg-accent-light transition-colors">
+						<svg
+							className="w-4 h-4 text-foreground-muted"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24">
+							<path
+								strokeLinecap="round"
+								strokeLinejoin="round"
+								strokeWidth={2}
+								d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+							/>
+						</svg>
+						<span className="text-xs text-foreground-muted">
+							{hasImage ? "Replace Image" : "Upload Image"}
+						</span>
+						<input
+							type="file"
+							accept="image/*"
+							onChange={handleFileChange}
+							className="hidden"
+						/>
+					</label>
+					<p className="text-xs text-foreground-muted opacity-75">
+						PNG, JPG, GIF (embedded as base64)
+					</p>
+				</div>
+			</div>
+		);
+	}
+
+	// Default: text input
+	return (
+		<div>
+			<label className="text-xs text-foreground-muted mb-1 flex items-center gap-1.5">
+				{label}
+				{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
+			</label>
+			<input
+				type="text"
+				value={value as string}
+				onChange={(e) => onChange(e.target.value)}
+				className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"
+			/>
+		</div>
+	);
+}
