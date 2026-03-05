@@ -12,3 +12,5 @@ export { useFileSystemStore } from "./fileSystemStore";
 export { useLintingStore } from "./lintingStore";
 export { useEditorLayoutStore } from "./editorLayoutStore";
 export { useReplStore } from "./replStore";
+export { usePanelPopoutStore } from "./panelPopoutStore";
+export type { PanelId, PoppedPanel } from "./panelPopoutStore";

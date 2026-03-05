@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useMemo, useEffect } from "react";
-import { ChevronDown, ChevronRight, ChevronUp, Bot } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronUp, Bot, SquareArrowOutUpRight } from "lucide-react";
 import { Toolbar } from "./Toolbar";
 import { WidgetPalette } from "./WidgetPalette";
 import { Canvas } from "./Canvas";
@@ -15,6 +15,9 @@ import { TabBar } from "./TabBar";
 import { EditorPane } from "./EditorPane";
 import { AlignmentTools } from "./AlignmentTools";
 import { BreadcrumbBar } from "./BreadcrumbBar";
+import { SectionHeader } from "./SectionHeader";
+import { FloatingPanel } from "./FloatingPanel";
+import { usePanelPopoutStore } from "@/lib/stores/panelPopoutStore";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useEditorLayoutStore } from "@/lib/stores/editorLayoutStore";
 import { useCodeEditorStore, useExecutionStore } from "@/lib/stores";
@@ -71,6 +74,9 @@ export function DesignerLayout() {
 
 	// Right sidebar panel heights (in pixels)
 	const [propertyPanelHeight, setPropertyPanelHeight] = useState(250);
+
+	// Panel pop-out store
+	const { panels: poppedPanels, popOut } = usePanelPopoutStore();
 
 	// Widget store (for event handler commands)
 	const { selectedIds, widgets } = useWidgetStore();
@@ -905,41 +911,26 @@ export function DesignerLayout() {
 				{/* Left Sidebar - Collapsible Sections */}
 				<div className="border-r border-border bg-surface flex flex-col overflow-hidden" style={{ width: leftSidebarWidth, minWidth: 200, maxWidth: 600 }}>
 					{/* File Explorer - Always Visible */}
-					<div className="flex flex-col border-b border-border">
-						<button
-							onClick={() => setFileExplorerOpen(!fileExplorerOpen)}
-							className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-							<span className="text-xs font-semibold text-foreground-muted uppercase">
-								Explorer
-							</span>
-							{fileExplorerOpen ? (
-								<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-							) : (
-								<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
+					{!poppedPanels.explorer.isPopped && (
+						<div className="flex flex-col border-b border-border">
+							<SectionHeader label="Explorer" panelId="explorer" isOpen={fileExplorerOpen} onToggle={() => setFileExplorerOpen(!fileExplorerOpen)} />
+							{fileExplorerOpen && (
+								<div className="max-h-[40vh] overflow-auto">
+									<FileExplorer />
+								</div>
 							)}
-						</button>
-						{fileExplorerOpen && (
-							<div className="max-h-[40vh] overflow-auto">
-								<FileExplorer />
-							</div>
-						)}
-					</div>
+						</div>
+					)}
+					{poppedPanels.explorer.isPopped && (
+						<FloatingPanel id="explorer" title="Explorer">
+							<FileExplorer />
+						</FloatingPanel>
+					)}
 
 					{/* Widget Palette - Visible when Designer tab active */}
-					{isDesignerTabActive && (
+					{isDesignerTabActive && !poppedPanels.widgets.isPopped && (
 						<div className="flex flex-col border-b border-border">
-							<button
-								onClick={() => setPaletteOpen(!paletteOpen)}
-								className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-								<span className="text-xs font-semibold text-foreground-muted uppercase">
-									Widgets
-								</span>
-								{paletteOpen ? (
-									<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-								) : (
-									<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
-								)}
-							</button>
+							<SectionHeader label="Widgets" panelId="widgets" isOpen={paletteOpen} onToggle={() => setPaletteOpen(!paletteOpen)} />
 							{paletteOpen && (
 								<div className="max-h-[30vh] overflow-auto">
 									<WidgetPalette />
@@ -947,28 +938,27 @@ export function DesignerLayout() {
 							)}
 						</div>
 					)}
+					{isDesignerTabActive && poppedPanels.widgets.isPopped && (
+						<FloatingPanel id="widgets" title="Widgets">
+							<WidgetPalette />
+						</FloatingPanel>
+					)}
 
 					{/* Widget Tree - Visible when Designer tab active */}
-					{isDesignerTabActive && (
+					{isDesignerTabActive && !poppedPanels.structure.isPopped && (
 						<div className="flex flex-col border-b border-border flex-1 overflow-hidden">
-							<button
-								onClick={() => setTreeOpen(!treeOpen)}
-								className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-								<span className="text-xs font-semibold text-foreground-muted uppercase">
-									Structure
-								</span>
-								{treeOpen ? (
-									<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-								) : (
-									<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
-								)}
-							</button>
+							<SectionHeader label="Structure" panelId="structure" isOpen={treeOpen} onToggle={() => setTreeOpen(!treeOpen)} />
 							{treeOpen && (
 								<div className="flex-1 overflow-auto">
 									<WidgetTree />
 								</div>
 							)}
 						</div>
+					)}
+					{isDesignerTabActive && poppedPanels.structure.isPopped && (
+						<FloatingPanel id="structure" title="Structure">
+							<WidgetTree />
+						</FloatingPanel>
 					)}
 				</div>
 
@@ -1076,13 +1066,13 @@ export function DesignerLayout() {
 						style={{ width: sidebarWidth, minWidth: 240, maxWidth: 800 }}>
 
 						{/* Property Panel - Only show in Designer mode */}
-						{isDesignerTabActive && (
+						{isDesignerTabActive && !poppedPanels.properties.isPopped && (
 							<>
 								<div className="shrink-0 overflow-hidden" style={{ maxHeight: propertyPanelHeight }}>
-									<PropertyPanel />
+									<PropertyPanel onPopOut={() => popOut("properties")} />
 								</div>
 
-								{/* Resize handle between Property and Live Preview */}
+								{/* Resize handle between Property and Code Preview */}
 								<div
 									className={`h-1 cursor-row-resize shrink-0 transition-colors ${
 										resizingPanel === 'property'
@@ -1093,14 +1083,19 @@ export function DesignerLayout() {
 								/>
 							</>
 						)}
+						{isDesignerTabActive && poppedPanels.properties.isPopped && (
+							<FloatingPanel id="properties" title="Properties">
+								<PropertyPanel />
+							</FloatingPanel>
+						)}
 
 						{/* Code Preview Panel - Only show in Designer mode */}
-						{isDesignerTabActive && (
+						{isDesignerTabActive && !poppedPanels["code-preview"].isPopped && (
 							<>
 								<div
 									className={`${aiChatOpen ? 'shrink-0' : 'flex-1'} overflow-auto`}
 									style={aiChatOpen ? { maxHeight: codePanelHeight } : undefined}>
-									<CodePreview />
+									<CodePreview onPopOut={() => popOut("code-preview")} />
 								</div>
 
 								{/* Resize handle between Code Preview and AI Chat - only show when AI Chat is open */}
@@ -1116,30 +1111,36 @@ export function DesignerLayout() {
 								)}
 							</>
 						)}
+						{isDesignerTabActive && poppedPanels["code-preview"].isPopped && (
+							<FloatingPanel id="code-preview" title="Code Preview">
+								<CodePreview />
+							</FloatingPanel>
+						)}
 
 						{/* CODE MODE PANELS - Only show when editing code */}
 						{!isDesignerTabActive && (
 							<>
 								{/* Problems Panel */}
-								<div className="flex flex-col border-b border-border">
-									<button
-										onClick={() => setProblemsPanelOpen(!problemsPanelOpen)}
-										className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-										<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
-											Problems
-										</span>
-										{problemsPanelOpen ? (
-											<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-										) : (
-											<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
+								{!poppedPanels.problems.isPopped && (
+									<div className="flex flex-col border-b border-border">
+										<SectionHeader
+											label="Problems"
+											panelId="problems"
+											isOpen={problemsPanelOpen}
+											onToggle={() => setProblemsPanelOpen(!problemsPanelOpen)}
+										/>
+										{problemsPanelOpen && (
+											<div className="shrink-0 overflow-hidden" style={{ maxHeight: problemsPanelHeight }}>
+												<ProblemsPanel />
+											</div>
 										)}
-									</button>
-									{problemsPanelOpen && (
-										<div className="shrink-0 overflow-hidden" style={{ maxHeight: problemsPanelHeight }}>
-											<ProblemsPanel />
-										</div>
-									)}
-								</div>
+									</div>
+								)}
+								{poppedPanels.problems.isPopped && (
+									<FloatingPanel id="problems" title="Problems">
+										<ProblemsPanel />
+									</FloatingPanel>
+								)}
 
 								{/* Resize handle between Problems and Documentation */}
 								{problemsPanelOpen && docsPanelOpen && (
@@ -1154,25 +1155,26 @@ export function DesignerLayout() {
 								)}
 
 								{/* Documentation Panel */}
-								<div className="flex flex-col border-b border-border">
-									<button
-										onClick={() => setDocsPanelOpen(!docsPanelOpen)}
-										className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-										<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
-											Documentation
-										</span>
-										{docsPanelOpen ? (
-											<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-										) : (
-											<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
+								{!poppedPanels.documentation.isPopped && (
+									<div className="flex flex-col border-b border-border">
+										<SectionHeader
+											label="Documentation"
+											panelId="documentation"
+											isOpen={docsPanelOpen}
+											onToggle={() => setDocsPanelOpen(!docsPanelOpen)}
+										/>
+										{docsPanelOpen && (
+											<div className="shrink-0 overflow-hidden" style={{ maxHeight: docsPanelHeight }}>
+												<DocumentationPanel />
+											</div>
 										)}
-									</button>
-									{docsPanelOpen && (
-										<div className="shrink-0 overflow-hidden" style={{ maxHeight: docsPanelHeight }}>
-											<DocumentationPanel />
-										</div>
-									)}
-								</div>
+									</div>
+								)}
+								{poppedPanels.documentation.isPopped && (
+									<FloatingPanel id="documentation" title="Documentation">
+										<DocumentationPanel />
+									</FloatingPanel>
+								)}
 
 								{/* Resize handle between Documentation and Code Metrics */}
 								{docsPanelOpen && metricsPanelOpen && (
@@ -1187,27 +1189,28 @@ export function DesignerLayout() {
 								)}
 
 								{/* Code Metrics Panel */}
-								<div className="flex flex-col border-b border-border">
-									<button
-										onClick={() => setMetricsPanelOpen(!metricsPanelOpen)}
-										className="flex items-center justify-between px-3 py-2 hover:bg-surface-hover transition-colors">
-										<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
-											Code Metrics
-										</span>
-										{metricsPanelOpen ? (
-											<ChevronDown className="w-3.5 h-3.5 text-foreground-muted" />
-										) : (
-											<ChevronRight className="w-3.5 h-3.5 text-foreground-muted" />
+								{!poppedPanels["code-metrics"].isPopped && (
+									<div className="flex flex-col border-b border-border">
+										<SectionHeader
+											label="Code Metrics"
+											panelId="code-metrics"
+											isOpen={metricsPanelOpen}
+											onToggle={() => setMetricsPanelOpen(!metricsPanelOpen)}
+										/>
+										{metricsPanelOpen && (
+											<div
+												className={`${aiChatOpen ? 'shrink-0 overflow-auto' : 'flex-1 overflow-auto'}`}
+												style={aiChatOpen ? { maxHeight: metricsPanelHeight } : undefined}>
+												<CodeMetricsPanel />
+											</div>
 										)}
-									</button>
-									{metricsPanelOpen && (
-										<div
-											className={`${aiChatOpen ? 'shrink-0 overflow-auto' : 'flex-1 overflow-auto'}`}
-											style={aiChatOpen ? { maxHeight: metricsPanelHeight } : undefined}>
-											<CodeMetricsPanel />
-										</div>
-									)}
-								</div>
+									</div>
+								)}
+								{poppedPanels["code-metrics"].isPopped && (
+									<FloatingPanel id="code-metrics" title="Code Metrics">
+										<CodeMetricsPanel />
+									</FloatingPanel>
+								)}
 
 								{/* Resize handle between Code Metrics and AI Chat - only show when AI Chat is open */}
 								{metricsPanelOpen && aiChatOpen && (
@@ -1227,28 +1230,45 @@ export function DesignerLayout() {
 						{!isDesignerTabActive && !aiChatOpen && <div className="flex-1" />}
 
 						{/* AI Chat Panel */}
-						<div className={`flex flex-col overflow-hidden border-t border-border ${aiChatOpen ? 'flex-1' : 'shrink-0'}`}>
-							<button
-								onClick={() => setAIChatOpen(!aiChatOpen)}
-								className="flex items-center justify-between px-4 py-3 hover:bg-surface-hover transition-colors shrink-0">
-								<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
-									AI Chat
-								</span>
-								{aiChatOpen ? (
-									<ChevronUp className="w-4 h-4 text-foreground-muted" />
-								) : (
-									<ChevronDown className="w-4 h-4 text-foreground-muted" />
+						{!poppedPanels["ai-chat"].isPopped && (
+							<div className={`flex flex-col overflow-hidden border-t border-border ${aiChatOpen ? 'flex-1' : 'shrink-0'}`}>
+								<button
+									onClick={() => setAIChatOpen(!aiChatOpen)}
+									className="flex items-center justify-between px-4 py-3 hover:bg-surface-hover transition-colors shrink-0">
+									<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
+										AI Chat
+									</span>
+									<div className="flex items-center gap-1">
+										<span
+											role="button"
+											onClick={(e) => { e.stopPropagation(); popOut("ai-chat"); }}
+											title="Pop out panel"
+											className="p-0.5 rounded hover:bg-surface-active text-foreground-muted hover:text-foreground transition-colors"
+										>
+											<SquareArrowOutUpRight className="w-3 h-3" />
+										</span>
+										{aiChatOpen ? (
+											<ChevronUp className="w-4 h-4 text-foreground-muted" />
+										) : (
+											<ChevronDown className="w-4 h-4 text-foreground-muted" />
+										)}
+									</div>
+								</button>
+								{aiChatOpen && (
+									<div className="flex-1 overflow-hidden flex flex-col">
+										<AIChatPanel
+											isOpen={true}
+											onClose={() => {}}
+										/>
+									</div>
 								)}
-							</button>
-							{aiChatOpen && (
-								<div className="flex-1 overflow-hidden flex flex-col">
-									<AIChatPanel
-										isOpen={true}
-										onClose={() => {}}
-									/>
-								</div>
-							)}
-						</div>
+							</div>
+						)}
+						{poppedPanels["ai-chat"].isPopped && (
+							<FloatingPanel id="ai-chat" title="AI Chat">
+								<AIChatPanel isOpen={true} onClose={() => {}} />
+							</FloatingPanel>
+						)}
 					</div>
 				</>
 			</div>

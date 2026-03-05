@@ -11,6 +11,7 @@ import {
 	ArrowDownToLine,
 	Zap,
 	AlertCircle,
+	SquareArrowOutUpRight,
 } from "lucide-react";
 import { useWidgetStore, useHistoryStore, useProjectStore } from "@/lib/stores";
 import { useResourceStore } from "@/lib/stores/resourceStore";
@@ -27,7 +28,7 @@ import { PackLayoutEditor } from "./layout/PackLayoutEditor";
 import { EventEditorModal } from "@/components/modals/EventEditorModal";
 import { isPropertySupported } from "@/lib/widgetCapabilities";
 
-export function PropertyPanel() {
+export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 	const [isExpanded, setIsExpanded] = useState(true);
 	const [eventEditorOpen, setEventEditorOpen] = useState(false);
 	const {
@@ -105,11 +106,23 @@ export function PropertyPanel() {
 				<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide">
 					Properties
 				</span>
-				{isExpanded ? (
-					<ChevronUp className="w-4 h-4 text-foreground-muted" />
-				) : (
-					<ChevronDown className="w-4 h-4 text-foreground-muted" />
-				)}
+				<div className="flex items-center gap-1">
+					{onPopOut && (
+						<span
+							role="button"
+							onClick={(e) => { e.stopPropagation(); onPopOut(); }}
+							title="Pop out panel"
+							className="p-0.5 rounded hover:bg-surface-active text-foreground-muted hover:text-foreground transition-colors"
+						>
+							<SquareArrowOutUpRight className="w-3 h-3" />
+						</span>
+					)}
+					{isExpanded ? (
+						<ChevronUp className="w-4 h-4 text-foreground-muted" />
+					) : (
+						<ChevronDown className="w-4 h-4 text-foreground-muted" />
+					)}
+				</div>
 			</button>
 
 			{/* Content */}

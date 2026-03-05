@@ -7,6 +7,7 @@ import {
 	ChevronUp,
 	ChevronDown,
 	Download,
+	SquareArrowOutUpRight,
 } from "lucide-react";
 import CodeMirror from "@uiw/react-codemirror";
 import { python } from "@codemirror/lang-python";
@@ -221,7 +222,7 @@ const editorTheme = EditorView.theme({
 	},
 });
 
-export function CodePreview() {
+export function CodePreview({ onPopOut }: { onPopOut?: () => void }) {
 	const [isExpanded, setIsExpanded] = useState(true);
 	const [copied, setCopied] = useState(false);
 	// Track the last generated code we wrote, so we only write when widgets actually changed
@@ -499,6 +500,14 @@ export function CodePreview() {
 								<Download className="w-4 h-4 text-foreground-muted" />
 							</button>
 						</>
+					)}
+					{onPopOut && (
+						<button
+							onClick={onPopOut}
+							className="p-1.5 rounded hover:bg-surface-active transition-colors"
+							title="Pop out panel">
+							<SquareArrowOutUpRight className="w-4 h-4 text-foreground-muted" />
+						</button>
 					)}
 					<button
 						onClick={() => setIsExpanded(!isExpanded)}

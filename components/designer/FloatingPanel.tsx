@@ -1,0 +1,172 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import ReactDOM from "react-dom";
+import { Minus, X, PanelRight } from "lucide-react";
+import { usePanelPopoutStore, PanelId } from "@/lib/stores/panelPopoutStore";
+
+interface FloatingPanelProps {
+	id: PanelId;
+	title: string;
+	children: React.ReactNode;
+}
+
+function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
+	const { panels, dock, move, resize, toggleMinimize, bringToFront } = usePanelPopoutStore();
+	const panel = panels[id];
+	const { x, y, width, height, isMinimized, zIndex } = panel;
+
+	const dragState = useRef<{
+		startX: number;
+		startY: number;
+		originX: number;
+		originY: number;
+	} | null>(null);
+
+	const resizeState = useRef<{
+		startX: number;
+		startY: number;
+		originW: number;
+		originH: number;
+	} | null>(null);
+
+	const handleTitleMouseDown = useCallback(
+		(e: React.MouseEvent) => {
+			if ((e.target as HTMLElement).closest("button")) return;
+			e.preventDefault();
+			bringToFront(id);
+			dragState.current = {
+				startX: e.clientX,
+				startY: e.clientY,
+				originX: x,
+				originY: y,
+			};
+
+			const onMove = (ev: MouseEvent) => {
+				if (!dragState.current) return;
+				const newX = Math.max(0, dragState.current.originX + (ev.clientX - dragState.current.startX));
+				const newY = Math.max(0, dragState.current.originY + (ev.clientY - dragState.current.startY));
+				move(id, newX, newY);
+			};
+
+			const onUp = () => {
+				dragState.current = null;
+				window.removeEventListener("mousemove", onMove);
+				window.removeEventListener("mouseup", onUp);
+			};
+
+			window.addEventListener("mousemove", onMove);
+			window.addEventListener("mouseup", onUp);
+		},
+		[id, x, y, move, bringToFront],
+	);
+
+	const handleResizeMouseDown = useCallback(
+		(e: React.MouseEvent) => {
+			e.preventDefault();
+			e.stopPropagation();
+			bringToFront(id);
+			resizeState.current = {
+				startX: e.clientX,
+				startY: e.clientY,
+				originW: width,
+				originH: height,
+			};
+
+			const onMove = (ev: MouseEvent) => {
+				if (!resizeState.current) return;
+				const newW = Math.max(220, resizeState.current.originW + (ev.clientX - resizeState.current.startX));
+				const newH = Math.max(80, resizeState.current.originH + (ev.clientY - resizeState.current.startY));
+				resize(id, newW, newH);
+			};
+
+			const onUp = () => {
+				resizeState.current = null;
+				window.removeEventListener("mousemove", onMove);
+				window.removeEventListener("mouseup", onUp);
+			};
+
+			window.addEventListener("mousemove", onMove);
+			window.addEventListener("mouseup", onUp);
+		},
+		[id, width, height, resize, bringToFront],
+	);
+
+	return (
+		<div
+			onMouseDown={() => bringToFront(id)}
+			style={{
+				position: "fixed",
+				left: x,
+				top: y,
+				width,
+				height: isMinimized ? "auto" : height,
+				zIndex,
+				minWidth: 220,
+			}}
+			className="flex flex-col bg-surface border border-border rounded-lg shadow-2xl overflow-hidden"
+		>
+			{/* Title bar — drag handle */}
+			<div
+				onMouseDown={handleTitleMouseDown}
+				className="flex items-center justify-between px-3 py-1.5 bg-surface-hover border-b border-border cursor-grab active:cursor-grabbing shrink-0 select-none"
+			>
+				<span className="text-xs font-semibold text-foreground-muted uppercase tracking-wide truncate">
+					{title}
+				</span>
+				<div className="flex items-center gap-0.5 ml-2 shrink-0">
+					<button
+						onClick={() => toggleMinimize(id)}
+						title={isMinimized ? "Restore" : "Minimize"}
+						className="p-1 rounded hover:bg-surface text-foreground-muted hover:text-foreground transition-colors"
+					>
+						<Minus className="w-3 h-3" />
+					</button>
+					<button
+						onClick={() => dock(id)}
+						title="Dock to sidebar"
+						className="p-1 rounded hover:bg-surface text-foreground-muted hover:text-foreground transition-colors"
+					>
+						<PanelRight className="w-3 h-3" />
+					</button>
+					<button
+						onClick={() => dock(id)}
+						title="Close"
+						className="p-1 rounded hover:bg-red-500/20 text-foreground-muted hover:text-red-400 transition-colors"
+					>
+						<X className="w-3 h-3" />
+					</button>
+				</div>
+			</div>
+
+			{/* Panel content */}
+			{!isMinimized && (
+				<div className="flex-1 overflow-auto relative">
+					{children}
+				</div>
+			)}
+
+			{/* Bottom-right resize handle */}
+			{!isMinimized && (
+				<div
+					onMouseDown={handleResizeMouseDown}
+					className="absolute bottom-0 right-0 w-4 h-4 cursor-se-resize z-10"
+					style={{
+						background:
+							"linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--foreground-muted) 40%, transparent) 50%)",
+					}}
+				/>
+			)}
+		</div>
+	);
+}
+
+export function FloatingPanel(props: FloatingPanelProps) {
+	const [mounted, setMounted] = useState(false);
+	useEffect(() => {
+		setMounted(true);
+	}, []);
+
+	if (!mounted) return null;
+	return ReactDOM.createPortal(<FloatingPanelInner {...props} />, document.body);
+}
