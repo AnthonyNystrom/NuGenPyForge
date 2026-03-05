@@ -1,7 +1,5 @@
 # NuGenPyForge
 
-![NuGenPyForge Logo](public/logo.png)
-
 **The modern all-in-one Python GUI development environment.**
 **Design visually. Code professionally. Run instantly.**
 
@@ -622,8 +620,7 @@ NuGenPyForge/
 │   └── generate-icons.js         # Generate platform icons from SVG
 ├── public/                       # Static assets
 │   ├── screenshots/              # README and marketing screenshots
-│   ├── icon.png / icon.icns / icon.ico / icon.svg
-│   └── logo.png
+│   └── icon.png / icon.icns / icon.ico / icon.svg
 ├── Dockerfile                    # Multi-stage Docker build (Node + Python + Ruff)
 ├── docker-compose.yml            # Docker Compose with resource limits and security
 ├── electron-builder.config.js    # Electron packaging config (DMG, NSIS, AppImage)
