@@ -586,7 +586,7 @@ NuGenPyForge/
 │   └── ui/                       # Radix UI primitives (tooltip, tabs, dropdown)
 ├── lib/                          # Core application logic
 │   ├── generators/               # 6 framework code generators (~8,700 lines total)
-│   ├── stores/                   # 14 Zustand state stores
+│   ├── stores/                   # 15 Zustand state stores
 │   ├── types/                    # TypeScript types (61 widget types, 6 frameworks)
 │   ├── events/                   # Event handler definitions per framework
 │   ├── completions/              # Code completion definitions per framework
@@ -642,7 +642,7 @@ NuGenPyForge/
 | [React](https://react.dev/) | 19.2.3 | UI rendering |
 | [TypeScript](https://www.typescriptlang.org/) | 5.x | Type-safe development |
 | [Tailwind CSS](https://tailwindcss.com/) | 4.x | Utility-first styling |
-| [Zustand](https://zustand.docs.pmnd.rs/) | 5.0.10 | State management (14 stores) |
+| [Zustand](https://zustand.docs.pmnd.rs/) | 5.0.10 | State management (15 stores) |
 | [@dnd-kit](https://dndkit.com/) | 6.3.1 | Drag-and-drop interactions |
 | [CodeMirror](https://codemirror.net/) | 6.x | Code editor (via @uiw/react-codemirror) |
 | [Radix UI](https://www.radix-ui.com/) | Various | Accessible UI primitives |
@@ -723,7 +723,7 @@ Toggle dark/light mode via the toolbar theme button. Six predefined themes avail
 | Widget types | 61 |
 | Python GUI frameworks | 6 |
 | Code snippets | 57 |
-| Zustand stores | 14 |
+| Zustand stores | 15 |
 | Code generators | 6 |
 | API routes | 13 |
 | Generator lines of code | ~8,700 |
