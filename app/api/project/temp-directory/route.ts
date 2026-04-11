@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { tmpdir } from "os";
-import { join } from "path";
+import { join, resolve } from "path";
 import { mkdirSync, writeFileSync, existsSync } from "fs";
 import { v4 as uuidv4 } from "uuid";
 
@@ -44,6 +44,13 @@ export async function POST(request: NextRequest) {
 		// Write all project files to the temp directory
 		for (const file of files) {
 			const filePath = join(projectDir, file.path);
+			const resolved = resolve(filePath);
+			if (!resolved.startsWith(resolve(projectDir))) {
+				return NextResponse.json(
+					{ error: "Invalid file path" },
+					{ status: 400 },
+				);
+			}
 			const fileDir = join(filePath, "..");
 
 			// Ensure parent directory exists

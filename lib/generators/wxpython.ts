@@ -1,7 +1,7 @@
 // wxPython code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
-import { generateGenericParameters } from "./propertyFormatter";
+import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { wxPythonEventMap } from "@/lib/events/wxpython-events";
 
@@ -59,8 +59,19 @@ function generateWxProperties(
 		} else if (key === 'visible') {
 			const pyValue = cleanValue === 'true' || cleanValue === 'True' ? 'True' : 'False';
 			lines.push(`${indent}self.${widgetName}.Show(${pyValue})`);
-		} else if (key === 'toolTip') {
+		} else if (key === 'toolTip' || key === 'tooltip') {
 			lines.push(`${indent}self.${widgetName}.SetToolTip(${cleanValue})`);
+		} else if (key === 'cursor') {
+			if (cleanValue && cleanValue !== '""' && cleanValue !== "''") {
+				const strVal = cleanValue.replace(/^"|"$/g, '');
+				const cursorMap: Record<string, string> = {
+					Default: 'CURSOR_DEFAULT', Arrow: 'CURSOR_DEFAULT',
+					Hand: 'CURSOR_HAND', 'Pointing Hand': 'CURSOR_HAND',
+					Wait: 'CURSOR_WAIT', IBeam: 'CURSOR_IBEAM', Cross: 'CURSOR_CROSS',
+				};
+				const wxCursor = cursorMap[strVal] || 'CURSOR_DEFAULT';
+				lines.push(`${indent}self.${widgetName}.SetCursor(wx.Cursor(wx.${wxCursor}))`);
+			}
 		} else if (key === 'font') {
 			// Font handled separately via wx.Font constructor
 		}
@@ -120,6 +131,12 @@ function generateWxStyle(widget: Widget): string {
 			styleStr = styleStr.replace(/\bwx\.DP_/g, 'wx.adv.DP_').replace(/\bwx\.TP_/g, 'wx.adv.TP_');
 		}
 		return styleStr;
+	}
+
+	// Handle style values without "wx." prefix (e.g., "BU_LEFT" → "wx.BU_LEFT")
+	if (widget.props.style && typeof widget.props.style === 'string'
+		&& widget.props.style !== 'Default' && widget.props.style !== '') {
+		return `wx.${widget.props.style}`;
 	}
 
 	// Datepicker: always use wx.adv namespace for style constants
@@ -366,14 +383,14 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}# Message Dialog: ${widgetName}`);
 			lines.push(`${indent}# Note: Message dialogs are shown with wx.MessageBox, not created as widgets`);
 			const style = widget.props.style || "wx.OK | wx.ICON_INFORMATION";
-			lines.push(`${indent}# Example: wx.MessageBox("${widget.props.message || "Your message here"}", "${widget.props.title || "Message"}", ${style})`);
+			lines.push(`${indent}# Example: wx.MessageBox("${escapePyString(String(widget.props.message || "Your message here"))}", "${escapePyString(String(widget.props.title || "Message"))}", ${style})`);
 			break;
 
 		case "statusbar":
 			// StatusBar is attached to the frame, not added to sizer
 			lines.push(`${indent}# Status Bar: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = self.CreateStatusBar(${widget.props.fields || 1})`);
-			lines.push(`${indent}self.${widgetName}.SetStatusText("${widget.props.text || "Ready"}", 0)`);
+			lines.push(`${indent}self.${widgetName}.SetStatusText("${escapePyString(String(widget.props.text || "Ready"))}", 0)`);
 			break;
 
 		case "hyperlink":
@@ -381,8 +398,8 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}# Hyperlink: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = wx.adv.HyperlinkCtrl(`);
 			lines.push(`${indent}    panel, wx.ID_ANY,`);
-			lines.push(`${indent}    label="${widget.props.label || "Click here"}",`);
-			lines.push(`${indent}    url="${widget.props.url || "https://example.com"}",`);
+			lines.push(`${indent}    label="${escapePyString(String(widget.props.label || "Click here"))}",`);
+			lines.push(`${indent}    url="${escapePyString(String(widget.props.url || "https://example.com"))}",`);
 			lines.push(`${indent}    pos=wx.DefaultPosition,`);
 
 			const hSize = widget.size?.width && widget.size?.height
@@ -402,8 +419,8 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				: "(24, 24)";
 			lines.push(`${indent}    size=${ledSize})`);
 			lines.push(`${indent}self.${widgetName}.state = ${widget.props.state || "False"}`);
-			lines.push(`${indent}self.${widgetName}.on_color = "${widget.props.onColor || "#00FF00"}"`);
-			lines.push(`${indent}self.${widgetName}.off_color = "${widget.props.offColor || "#808080"}"`);
+			lines.push(`${indent}self.${widgetName}.on_color = "${escapePyString(String(widget.props.onColor || "#00FF00"))}"`);
+			lines.push(`${indent}self.${widgetName}.off_color = "${escapePyString(String(widget.props.offColor || "#808080"))}"`);
 			lines.push(`${indent}self.${widgetName}.Bind(wx.EVT_PAINT, self.on_${widgetName}_paint)`);
 			break;
 
@@ -416,8 +433,8 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				? `(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`
 				: "(400, 300)";
 			lines.push(`${indent}    size=${chartSize}, style=wx.BORDER_SIMPLE)`);
-			lines.push(`${indent}self.${widgetName}.chart_type = "${widget.props.chartType || "line"}"`);
-			lines.push(`${indent}self.${widgetName}.title = "${widget.props.title || "Chart Title"}"`);
+			lines.push(`${indent}self.${widgetName}.chart_type = "${escapePyString(String(widget.props.chartType || "line"))}"`);
+			lines.push(`${indent}self.${widgetName}.title = "${escapePyString(String(widget.props.title || "Chart Title"))}"`);
 			lines.push(`${indent}self.${widgetName}.Bind(wx.EVT_PAINT, self.on_${widgetName}_paint)`);
 			lines.push(`${indent}# Note: Use wx.lib.plot for actual chart rendering`);
 			break;
@@ -452,7 +469,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 		case "webview":
 			lines.push(`${indent}# WebView: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = wx.html2.WebView.New(panel, wx.ID_ANY)`);
-			lines.push(`${indent}self.${widgetName}.LoadURL("${widget.props.url || "https://www.example.com"}")`);
+			lines.push(`${indent}self.${widgetName}.LoadURL("${escapePyString(String(widget.props.url || "https://www.example.com"))}")`);
 			if (widget.props.sizerProportion !== undefined || widget.props.sizerFlag || widget.props.sizerBorder !== undefined) {
 				const proportion = widget.props.sizerProportion || 0;
 				const flag = widget.props.sizerFlag || "wx.ALL|wx.EXPAND";
@@ -509,7 +526,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}    pos=wx.DefaultPosition, size=wx.DefaultSize)`);
 			lines.push(`${indent}self.${widgetName}.CreateGrid(${numRows}, ${numCols})  # ${numRows} rows, ${numCols} columns`);
 			tableColumns.forEach((col: string, i: number) => {
-				lines.push(`${indent}self.${widgetName}.SetColLabelValue(${i}, "${col}")`);
+				lines.push(`${indent}self.${widgetName}.SetColLabelValue(${i}, "${escapePyString(col)}")`);
 			});
 			lines.push(`${indent}self.${widgetName}.AutoSizeColumns()`);
 			// Apply editable property (wx.grid.Grid is editable by default)
@@ -529,7 +546,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				lines.push(`${indent}self.${widgetName}_${menuVar} = wx.Menu()`);
 				lines.push(`${indent}self.${widgetName}_${menuVar}.Append(wx.ID_ANY, "Item 1")`);
 				lines.push(`${indent}self.${widgetName}_${menuVar}.Append(wx.ID_ANY, "Item 2")`);
-				lines.push(`${indent}self.${widgetName}.Append(self.${widgetName}_${menuVar}, "${menu}")`);
+				lines.push(`${indent}self.${widgetName}.Append(self.${widgetName}_${menuVar}, "${escapePyString(menu)}")`);
 			});
 			lines.push(`${indent}self.SetMenuBar(self.${widgetName})`);
 			break;
@@ -547,7 +564,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				} else {
 					const handlerName2 = `on_${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
 					lines.push(`${indent}self.${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}_id = wx.NewIdRef()`);
-					lines.push(`${indent}self.${widgetName}.AddTool(self.${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}_id, "${item}", wx.Bitmap(16, 16))`);
+					lines.push(`${indent}self.${widgetName}.AddTool(self.${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}_id, "${escapePyString(item)}", wx.Bitmap(16, 16))`);
 					lines.push(`${indent}self.Bind(wx.EVT_TOOL, self.${handlerName2}, id=self.${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}_id)`);
 				}
 			});
@@ -585,7 +602,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const piH = Math.round(widget.size?.height ?? 28);
 			lines.push(`${indent}self.${widgetName} = wx.TextCtrl(panel, wx.ID_ANY, style=wx.TE_PASSWORD, pos=wx.DefaultPosition, size=(${piW}, ${piH}))`);
 			if (widget.props.placeholder) {
-				lines.push(`${indent}self.${widgetName}.SetHint("${widget.props.placeholder}")`);
+				lines.push(`${indent}self.${widgetName}.SetHint("${escapePyString(String(widget.props.placeholder))}")`);
 			}
 			break;
 		}
@@ -597,7 +614,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const rbStyle = (widget.props.orientation === "horizontal") ? "wx.RA_SPECIFY_COLS" : "wx.RA_SPECIFY_ROWS";
 			const rbW = Math.round(widget.size?.width ?? 200);
 			const rbH = Math.round(widget.size?.height ?? 80);
-			lines.push(`${indent}self.${widgetName} = wx.RadioBox(panel, wx.ID_ANY, label="${rbLabel}", choices=[${rbChoices.map((c: string) => `"${c}"`).join(", ")}], majorDimension=1, style=${rbStyle}, pos=wx.DefaultPosition, size=(${rbW}, ${rbH}))`);
+			lines.push(`${indent}self.${widgetName} = wx.RadioBox(panel, wx.ID_ANY, label="${escapePyString(rbLabel)}", choices=[${rbChoices.map((c: string) => `"${escapePyString(c)}"`).join(", ")}], majorDimension=1, style=${rbStyle}, pos=wx.DefaultPosition, size=(${rbW}, ${rbH}))`);
 			lines.push(`${indent}self.${widgetName}.SetSelection(${rbSelected})`);
 			break;
 		}
@@ -606,7 +623,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const clbItems = String(widget.props.items || "Item 1,Item 2,Item 3").split(",").map((s: string) => s.trim());
 			const clbW = Math.round(widget.size?.width ?? 150);
 			const clbH = Math.round(widget.size?.height ?? 120);
-			lines.push(`${indent}self.${widgetName} = wx.CheckListBox(panel, wx.ID_ANY, choices=[${clbItems.map((c: string) => `"${c}"`).join(", ")}], pos=wx.DefaultPosition, size=(${clbW}, ${clbH}))`);
+			lines.push(`${indent}self.${widgetName} = wx.CheckListBox(panel, wx.ID_ANY, choices=[${clbItems.map((c: string) => `"${escapePyString(c)}"`).join(", ")}], pos=wx.DefaultPosition, size=(${clbW}, ${clbH}))`);
 			break;
 		}
 
@@ -615,7 +632,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const cpCollapsed = widget.props.collapsed === true;
 			const cpW = Math.round(widget.size?.width ?? 200);
 			const cpH = Math.round(widget.size?.height ?? 60);
-			lines.push(`${indent}self.${widgetName} = wx.CollapsiblePane(panel, wx.ID_ANY, label="${cpLabel}", pos=wx.DefaultPosition, size=(${cpW}, ${cpH}), style=wx.CP_DEFAULT_STYLE)`);
+			lines.push(`${indent}self.${widgetName} = wx.CollapsiblePane(panel, wx.ID_ANY, label="${escapePyString(cpLabel)}", pos=wx.DefaultPosition, size=(${cpW}, ${cpH}), style=wx.CP_DEFAULT_STYLE)`);
 			if (cpCollapsed) {
 				lines.push(`${indent}self.${widgetName}.Collapse(True)`);
 			}
@@ -634,7 +651,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const scCancel = widget.props.cancelButtonShown !== false;
 			const scW = Math.round(widget.size?.width ?? 200);
 			const scH = Math.round(widget.size?.height ?? 28);
-			lines.push(`${indent}self.${widgetName} = wx.SearchCtrl(panel, wx.ID_ANY, value="${scVal}", pos=wx.DefaultPosition, size=(${scW}, ${scH}))`);
+			lines.push(`${indent}self.${widgetName} = wx.SearchCtrl(panel, wx.ID_ANY, value="${escapePyString(scVal)}", pos=wx.DefaultPosition, size=(${scW}, ${scH}))`);
 			lines.push(`${indent}self.${widgetName}.ShowSearchButton(True)`);
 			lines.push(`${indent}self.${widgetName}.ShowCancelButton(${scCancel ? "True" : "False"})`);
 			break;
@@ -644,7 +661,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const pteText = String(widget.props.text || "");
 			const pteW = Math.round(widget.size?.width ?? 300);
 			const pteH = Math.round(widget.size?.height ?? 200);
-			lines.push(`${indent}self.${widgetName} = wx.richtext.RichTextCtrl(panel, wx.ID_ANY, value="${pteText}", pos=wx.DefaultPosition, size=(${pteW}, ${pteH}), style=wx.VSCROLL | wx.HSCROLL | wx.NO_BORDER | wx.WANTS_CHARS)`);
+			lines.push(`${indent}self.${widgetName} = wx.richtext.RichTextCtrl(panel, wx.ID_ANY, value="${escapePyString(pteText)}", pos=wx.DefaultPosition, size=(${pteW}, ${pteH}), style=wx.VSCROLL | wx.HSCROLL | wx.NO_BORDER | wx.WANTS_CHARS)`);
 			if (widget.props.readOnly === true) {
 				lines.push(`${indent}self.${widgetName}.SetEditable(False)`);
 			}
@@ -654,12 +671,12 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 		case "systemtrayicon": {
 			const stiTooltip = String(widget.props.tooltip || "Application");
 			lines.push(`${indent}self.${widgetName} = wx.adv.TaskBarIcon()`);
-			lines.push(`${indent}self.${widgetName}.SetIcon(wx.NullIcon, "${stiTooltip}")`);
+			lines.push(`${indent}self.${widgetName}.SetIcon(wx.NullIcon, "${escapePyString(stiTooltip)}")`);
 			break;
 		}
 
 		default:
-			return [];
+			return [`${indent}# WARNING: Widget type '${widget.type}' is not supported by wxPython`];
 	}
 
 	return lines;
@@ -699,6 +716,7 @@ export function generateWxPythonCode(
 	lines.push("wxPython Application");
 	lines.push("Install: pip install wxPython");
 	lines.push('"""');
+	lines.push("# ruff: noqa: F401, E402");
 	lines.push("");
 
 	// Imports
@@ -731,16 +749,26 @@ export function generateWxPythonCode(
 	lines.push("");
 	lines.push("");
 
+	// Add cross-form imports
+	if (options.siblingForms && options.siblingForms.length > 0) {
+		lines.push("# Other forms in this project");
+		for (const form of options.siblingForms) {
+			const moduleName = form.pyFileName.replace(/\.py$/, "");
+			lines.push(`from ${moduleName} import ${form.className}`);
+		}
+		lines.push("");
+	}
+
 	// Main frame class
 	if (options.isMainForm === false) {
 		lines.push(`class ${options.className}(wx.Dialog):`);
 		lines.push("    def __init__(self, parent):");
-		lines.push(`        super().__init__(parent, title="${options.windowTitle}", `);
+		lines.push(`        super().__init__(parent, title="${escapePyString(options.windowTitle)}", `);
 		lines.push(`                         size=(${options.windowSize.width}, ${options.windowSize.height}))`);
 	} else {
 		lines.push(`class ${options.className}(wx.Frame):`);
 		lines.push("    def __init__(self, parent):");
-		lines.push(`        super().__init__(parent, title="${options.windowTitle}", `);
+		lines.push(`        super().__init__(parent, title="${escapePyString(options.windowTitle)}", `);
 		lines.push(`                         size=(${options.windowSize.width}, ${options.windowSize.height}))`);
 	}
 	lines.push("        ");
@@ -806,12 +834,12 @@ export function generateWxPythonCode(
 
 				// Label/Text (for widgets that support it)
 				if (widget.props.text && ["button", "label", "checkbox", "radio", "toggle"].includes(widget.type)) {
-					params.push(`label="${widget.props.text}"`);
+					params.push(`label="${escapePyString(String(widget.props.text))}"`);
 				}
 
 				// Value parameter for some widgets
 				if (widget.type === "entry" && widget.props.value) {
-					params.push(`value="${widget.props.value}"`);
+					params.push(`value="${escapePyString(String(widget.props.value))}"`);
 				}
 
 				// Initial colour for ColourPickerCtrl
@@ -847,7 +875,7 @@ export function generateWxPythonCode(
 
 			// Set widget properties after creation
 			if (widget.props.placeholder && ["entry", "textarea"].includes(widget.type)) {
-				lines.push(`        self.${widgetName}.SetHint("${widget.props.placeholder}")`);
+				lines.push(`        self.${widgetName}.SetHint("${escapePyString(String(widget.props.placeholder))}")`);
 			}
 
 			if (widget.props.bgColor || widget.props.backgroundColor) {
@@ -889,7 +917,7 @@ export function generateWxPythonCode(
 						? (rawVals as string[])
 						: rawValsStr.split(",").map((s: string) => s.trim()).filter(Boolean);
 					wxComboValues.forEach((val: string) => {
-						lines.push(`        self.${widgetName}.Append("${val}")`);
+						lines.push(`        self.${widgetName}.Append("${escapePyString(val)}")`);
 					});
 					if (widget.props.selectedIndex !== undefined) {
 						lines.push(`        self.${widgetName}.SetSelection(${widget.props.selectedIndex})`);
@@ -1041,7 +1069,7 @@ export function generateWxPythonCode(
 					tabsList.forEach((tab: string, i: number) => {
 						const tabVar = `${widgetName}_page${i + 1}`;
 						lines.push(`        ${tabVar} = wx.Panel(self.${widgetName})`);
-						lines.push(`        self.${widgetName}.AddPage(${tabVar}, "${tab}")`);
+						lines.push(`        self.${widgetName}.AddPage(${tabVar}, "${escapePyString(tab)}")`);
 					});
 					// AUTO-GENERATED properties
 					const notebookGenericProps = generateWxProperties(widget, widgetName, "        ", ['tabs']);
@@ -1090,8 +1118,12 @@ export function generateWxPythonCode(
 			};
 			const eventType = eventTypeMap[widget.type];
 
-			// Only create default event binding if widget has NO custom event handlers
-		if (eventType && !["canvas", "image"].includes(widget.type) && !widget.events) {
+			// Only create default event binding if the user has defined events or
+			// an explicit command prop. A fresh widget with neither should NOT
+			// auto-wire to a non-existent handler.
+			const hasWxCommand = widget.props.command && String(widget.props.command).trim();
+			const hasWxEvents = widget.events && Object.keys(widget.events).length > 0;
+			if (eventType && !["canvas", "image"].includes(widget.type) && (hasWxCommand || hasWxEvents)) {
 				lines.push(`        self.${widgetName}.Bind(${eventType}, self.on_${widgetName}_event)`);
 			}
 
@@ -1183,6 +1215,16 @@ export function generateWxPythonCode(
 
 			// Skip default event handlers if widget has custom events
 			if (widget.events && Object.keys(widget.events).length > 0) {
+				continue;
+			}
+
+			// For basic interactive widgets, only generate stubs if the user
+			// has defined an explicit command prop. A fresh widget with no
+			// events and no command should NOT get auto-generated handler stubs.
+			const hasCommand = widget.props.command && String(widget.props.command).trim();
+			const basicTypes = ["button", "checkbox", "toggle", "radio", "slider", "combobox",
+				"listbox", "spinbox", "entry", "textarea", "colorpicker", "datepicker", "timepicker"];
+			if (basicTypes.includes(widget.type) && !hasCommand) {
 				continue;
 			}
 
@@ -1406,20 +1448,42 @@ export function generateWxPythonCode(
 			// Insert the actual handler code from widget.events
 			// The code is already formatted with proper indentation
 			if (handlerCode && handlerCode.trim()) {
-				// Split into lines and ensure proper indentation (4 spaces for class methods)
-				const codeLines = handlerCode.split('\n');
-				// Ensure wxPython handler has correct (self, event) signature
-				if (codeLines[0] && /^\s*(?:async\s+)?def\s+\w+\(self\)\s*:/.test(codeLines[0])) {
-					codeLines[0] = codeLines[0].replace(/\(self\)\s*:/, '(self, event):');
-				}
-				codeLines.forEach((line: string) => {
-					// Add base indentation if line is not empty
-					if (line.trim()) {
-						lines.push(`    ${line}`);
-					} else {
-						lines.push('');
+				// Detect whether the stored code already includes a `def` line
+				// (prebuilt handlers do; user-typed body-only code does not).
+				const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(handlerCode);
+
+				if (hasDefLine) {
+					// Split into lines and ensure proper indentation (4 spaces for class methods)
+					const codeLines = handlerCode.split('\n');
+					// Ensure wxPython handler has correct (self, event) signature
+					if (codeLines[0] && /^\s*(?:async\s+)?def\s+\w+\(self\)\s*:/.test(codeLines[0])) {
+						codeLines[0] = codeLines[0].replace(/\(self\)\s*:/, '(self, event):');
 					}
-				});
+					codeLines.forEach((line: string) => {
+						// Add base indentation if line is not empty
+						if (line.trim()) {
+							lines.push(`    ${line}`);
+						} else {
+							lines.push('');
+						}
+					});
+				} else {
+					// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
+					lines.push(`    def ${handlerName}(self, event):`);
+					const codeLines = handlerCode.split('\n');
+					const nonEmpty = codeLines.filter((l: string) => l.trim()).length > 0;
+					if (nonEmpty) {
+						codeLines.forEach((line: string) => {
+							if (line.trim()) {
+								lines.push(`        ${line}`);
+							} else {
+								lines.push('');
+							}
+						});
+					} else {
+						lines.push(`        pass`);
+					}
+				}
 			} else {
 				// Fallback to empty stub if no code provided
 				lines.push(`    def ${handlerName}(self, event):`);
@@ -1431,20 +1495,27 @@ export function generateWxPythonCode(
 	}
 
 	// Main entry point
-	if (options.isMainForm !== false) {
-		lines.push("");
-		lines.push("");
-		lines.push("def main():");
-		lines.push("    app = wx.App()");
+	lines.push("");
+	lines.push("");
+	lines.push("def main():");
+	lines.push("    app = wx.App()");
+	if (options.isMainForm === false) {
+		// Dialog needs a hidden Frame parent for standalone execution
+		lines.push("    _frame = wx.Frame(None)");
+		lines.push(`    dlg = ${options.className}(_frame)`);
+		lines.push("    dlg.ShowModal()");
+		lines.push("    dlg.Destroy()");
+		lines.push("    _frame.Destroy()");
+	} else {
 		lines.push(`    frame = ${options.className}(None)`);
 		lines.push("    frame.Show()");
 		lines.push("    app.MainLoop()");
-		lines.push("");
-		lines.push("");
-		lines.push('if __name__ == "__main__":');
-		lines.push("    main()");
-		lines.push("");
 	}
+	lines.push("");
+	lines.push("");
+	lines.push('if __name__ == "__main__":');
+	lines.push("    main()");
+	lines.push("");
 
 	return lines.join("\n");
 }

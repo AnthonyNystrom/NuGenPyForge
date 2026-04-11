@@ -275,6 +275,8 @@ export interface PropertyDefinition {
 	min?: number;
 	max?: number;
 	defaultValue: unknown;
+	/** Display group in the Property Panel. Defaults to "common" if omitted. */
+	category?: "common" | "advanced" | "layout";
 }
 
 export interface WidgetDefinition {
@@ -293,6 +295,8 @@ export interface GeneratorOptions {
 	includeComments: boolean;
 	icon?: string;
 	isMainForm?: boolean; // If false, use Toplevel/QDialog instead of Tk/QMainWindow
+	/** Other forms in the project — used to generate cross-form import statements */
+	siblingForms?: Array<{ className: string; pyFileName: string }>;
 }
 
 // Project templates
@@ -303,4 +307,15 @@ export interface ProjectTemplate {
 	framework: Framework;
 	widgets: Widget[];
 	canvasSize: { width: number; height: number };
+	/** Multi-form examples — when present, ignore single-form `widgets` */
+	forms?: FormWithWidgets[];
+	difficulty?: "beginner" | "intermediate" | "advanced";
+	category?: "single-form" | "multi-form" | "integration";
+	tags?: string[];
+}
+
+/** A form definition paired with its widgets — used by multi-form templates/examples */
+export interface FormWithWidgets {
+	form: FormDefinition;
+	widgets: Widget[];
 }

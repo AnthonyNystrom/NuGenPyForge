@@ -62,6 +62,10 @@ if (!gotTheLock) {
 // Must be set before app is ready so the dock, menu bar, and About panel all
 // show "NuGenPyForge" rather than the default "Electron".
 app.setName("NuGenPyForge");
+// On macOS, also set the name property which controls the application menu title
+if (process.platform === "darwin") {
+  app.name = "NuGenPyForge";
+}
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;

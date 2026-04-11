@@ -319,7 +319,7 @@ export const useResourceStore = create<ResourceState>()(
 					}
 					return r;
 				});
-				state.resources = restored;
+				useResourceStore.setState({ resources: restored });
 			};
 		},
 	},

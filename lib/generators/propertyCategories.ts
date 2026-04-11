@@ -47,39 +47,71 @@ export const SPECIAL_HANDLING_PROPERTIES = [
 	'name',
 	'type',
 
-	// Visual/Style properties (handled by Pack style in Toga, not widget parameters)
-	'bgColor',
-	'fgColor',
-	'textColor',
-	'backgroundColor',
-	'foregroundColor',
-	'font',
-	'fontFamily',
-	'fontSize',
-	'fontWeight',
-	'fontStyle',
-	'color',
-	'borderColor',
-	'borderWidth',
-	'borderStyle',
-	'padding',
-	'margin',
-	'opacity',
-	'cursor',
-	'align',
-	'valign',
-	'direction',
-
-	// tkinter-specific visual properties (handled explicitly in tkinter generator, not valid in other frameworks)
-	'relief',
-	'anchor',
-
 	// State properties (require framework-specific API calls, not constructor params)
 	'disabled',
 	'visible',
 	'enabled',
 	'hidden',
 ] as const;
+
+/**
+ * Properties that ARE valid for the given framework but need framework-specific
+ * handling (e.g., applied via stylesheet, post-construction setter, or Pack style).
+ * These should NOT pass through generic constructor-arg generation.
+ */
+const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
+	// PyQt uses stylesheets / setFont() / setStyleSheet() for visual props,
+	// not constructor args.
+	pyqt: new Set([
+		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
+		'font', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color',
+		'borderColor', 'borderWidth', 'borderStyle',
+		'padding', 'margin', 'opacity',
+		'align', 'valign', 'direction',
+		'relief', 'anchor',
+	]),
+	// Toga uses Pack style for visual props
+	toga: new Set([
+		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
+		'font', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color',
+		'borderColor', 'borderWidth', 'borderStyle',
+		'padding', 'margin', 'opacity', 'cursor',
+		'align', 'valign', 'direction',
+		'relief', 'anchor',
+	]),
+	// Kivy uses Color/canvas instructions for visual props on most widgets.
+	// size_hint_x/y are intentionally overridden — generator uses absolute
+	// positioning via size_hint=(None, None) and pos=(x, y).
+	kivy: new Set([
+		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
+		'font', 'fontFamily', 'fontWeight', 'fontStyle', 'color',
+		'borderColor', 'borderStyle',
+		'padding', 'margin', 'opacity',
+		'align', 'valign', 'direction',
+		'relief', 'anchor',
+		'size_hint_x', 'size_hint_y',
+	]),
+	// wxPython uses SetBackgroundColour / SetForegroundColour / SetFont post-construction
+	wxpython: new Set([
+		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
+		'font', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color',
+		'borderColor', 'borderWidth', 'borderStyle',
+		'padding', 'margin', 'opacity',
+		'align', 'valign', 'direction',
+		'relief', 'anchor',
+	]),
+	// Tkinter and CustomTkinter accept these as constructor kwargs (via TK_PROPERTY_MAP)
+	tkinter: new Set([
+		'fontFamily', 'fontStyle', 'fontWeight', 'color',
+		'padding', 'margin', 'opacity',
+		'align', 'valign', 'direction',
+	]),
+	customtkinter: new Set([
+		'fontFamily', 'fontStyle', 'fontWeight', 'color',
+		'margin', 'opacity',
+		'align', 'valign', 'direction',
+	]),
+};
 
 /**
  * Properties that should always be excluded regardless of framework
@@ -111,6 +143,11 @@ export function shouldIncludeProperty(
 
 	// Exclude properties that are always excluded
 	if (ALWAYS_EXCLUDE_PROPERTIES.includes(propKey as any)) {
+		return false;
+	}
+
+	// Exclude properties that need framework-specific handling
+	if (FRAMEWORK_SPECIAL_PROPERTIES[framework]?.has(propKey)) {
 		return false;
 	}
 

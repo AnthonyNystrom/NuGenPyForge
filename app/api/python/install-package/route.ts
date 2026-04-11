@@ -1,15 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { spawn } from "child_process";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { getSafeEnv } from "@/lib/safeEnv";
 
 export const maxDuration = 300; // 5 minutes for package installation
 
 export async function POST(request: NextRequest) {
 	try {
+		if (!checkRateLimit("install-package", 5, 60_000)) {
+			return NextResponse.json(
+				{ success: false, error: "Rate limit exceeded. Try again shortly." },
+				{ status: 429 },
+			);
+		}
+
 		const { packageName, pythonPath, useConda } = await request.json();
 
 		if (!packageName) {
 			return NextResponse.json(
 				{ success: false, error: "Package name is required" },
+				{ status: 400 },
+			);
+		}
+
+		// Validate package name to prevent injection of pip flags or shell metacharacters
+		const SAFE_PACKAGE_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*([=<>!~]=?[a-zA-Z0-9.*_-]+)?$/;
+		if (!SAFE_PACKAGE_RE.test(packageName)) {
+			return NextResponse.json(
+				{ success: false, error: "Invalid package name" },
 				{ status: 400 },
 			);
 		}
@@ -55,7 +73,7 @@ function executeCommand(
 	args: string[],
 ): Promise<string> {
 	return new Promise((resolve, reject) => {
-		const process = spawn(command, args);
+		const process = spawn(command, args, { env: getSafeEnv() });
 
 		let stdout = "";
 		let stderr = "";

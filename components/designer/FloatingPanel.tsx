@@ -30,6 +30,16 @@ function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
 		originH: number;
 	} | null>(null);
 
+	// Track active listeners for cleanup on unmount
+	const cleanupFnsRef = useRef<(() => void)[]>([]);
+
+	useEffect(() => {
+		return () => {
+			cleanupFnsRef.current.forEach((fn) => fn());
+			cleanupFnsRef.current = [];
+		};
+	}, []);
+
 	const handleTitleMouseDown = useCallback(
 		(e: React.MouseEvent) => {
 			if ((e.target as HTMLElement).closest("button")) return;
@@ -49,11 +59,15 @@ function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
 				move(id, newX, newY);
 			};
 
-			const onUp = () => {
+			const cleanup = () => {
 				dragState.current = null;
 				window.removeEventListener("mousemove", onMove);
 				window.removeEventListener("mouseup", onUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+
+			const onUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMove);
 			window.addEventListener("mouseup", onUp);
@@ -80,11 +94,15 @@ function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
 				resize(id, newW, newH);
 			};
 
-			const onUp = () => {
+			const cleanup = () => {
 				resizeState.current = null;
 				window.removeEventListener("mousemove", onMove);
 				window.removeEventListener("mouseup", onUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+
+			const onUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMove);
 			window.addEventListener("mouseup", onUp);

@@ -321,6 +321,13 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				max: 72,
 				defaultValue: 13,
 			},
+			{
+				key: "validators",
+				label: "Validators (comma-separated)",
+				type: "text",
+				category: "advanced",
+				defaultValue: "",
+			},
 		],
 	},
 	checkbox: {

@@ -9,21 +9,8 @@ import {
 	Download,
 	SquareArrowOutUpRight,
 } from "lucide-react";
-import CodeMirror from "@uiw/react-codemirror";
-import { python } from "@codemirror/lang-python";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, keymap, drawSelection, dropCursor, rectangularSelection, crosshairCursor, highlightSpecialChars, lineNumbers, highlightActiveLine, highlightActiveLineGutter, placeholder } from "@codemirror/view";
-import { indentUnit, foldGutter, foldKeymap, bracketMatching, indentOnInput, syntaxHighlighting, defaultHighlightStyle } from "@codemirror/language";
-import { indentWithTab, toggleComment, history, historyKeymap, defaultKeymap } from "@codemirror/commands";
-import { EditorState } from "@codemirror/state";
-import { closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
-import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { lintKeymap, lintGutter } from "@codemirror/lint";
-import { useWidgetStore, useProjectStore, useCodeEditorStore, useExecutionStore } from "@/lib/stores";
+import { useWidgetStore, useProjectStore, useCodeEditorStore } from "@/lib/stores";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
-import { createWidgetCompletions } from "@/lib/completions";
-import { createPythonLinter } from "@/lib/linting";
-import { useTheme } from "@/components/providers";
 import JSZip from "jszip";
 import { generateTkinterCode } from "@/lib/generators/tkinter";
 import { generatePyQtCode } from "@/lib/generators/pyqt";
@@ -31,207 +18,27 @@ import { generateCustomTkinterCode } from "@/lib/generators/customtkinter";
 import { generateTogaCode } from "@/lib/generators/toga";
 import { generateWxPythonCode } from "@/lib/generators/wxpython";
 import { generateKivyCode } from "@/lib/generators/kivy";
-import { cursorPanelExtension, cursorPanelTheme } from "@/lib/cursorPanel";
 import { mergeGeneratedWithUserCode } from "@/lib/codeMerge";
-
-const editorTheme = EditorView.theme({
-	"&": {
-		fontSize: "12px",
-		backgroundColor: "transparent",
-	},
-	".cm-gutters": {
-		backgroundColor: "transparent",
-		borderRight: "1px solid var(--border)",
-	},
-	".cm-activeLineGutter": {
-		backgroundColor: "var(--surface-hover)",
-	},
-	".cm-activeLine": {
-		backgroundColor: "var(--surface-hover)",
-	},
-	".cm-content": {
-		padding: "8px 0",
-		caretColor: "var(--python-blue)",
-	},
-	"&.cm-focused": {
-		outline: "none",
-	},
-	// Fold gutter styling
-	".cm-foldGutter .cm-gutterElement": {
-		padding: "0 2px",
-		cursor: "pointer",
-		color: "var(--foreground-muted)",
-		fontSize: "11px",
-		lineHeight: "inherit",
-		transition: "color 0.15s",
-	},
-	".cm-foldGutter .cm-gutterElement:hover": {
-		color: "var(--python-blue)",
-	},
-	// Matching bracket highlighting
-	"&.cm-focused .cm-matchingBracket": {
-		backgroundColor: "var(--python-blue-15, rgba(59,130,246,0.15))",
-		outline: "1px solid var(--python-blue-30, rgba(59,130,246,0.3))",
-		borderRadius: "2px",
-	},
-	"&.cm-focused .cm-nonmatchingBracket": {
-		backgroundColor: "rgba(239,68,68,0.15)",
-		outline: "1px solid rgba(239,68,68,0.3)",
-		borderRadius: "2px",
-	},
-	// Selection match highlights (when you select a word)
-	".cm-selectionMatch": {
-		backgroundColor: "var(--python-blue-10, rgba(59,130,246,0.1))",
-		borderRadius: "2px",
-	},
-	// Search panel
-	".cm-panels": {
-		backgroundColor: "var(--surface)",
-		borderBottom: "1px solid var(--border)",
-	},
-	".cm-panels.cm-panels-top": {
-		borderBottom: "1px solid var(--border)",
-	},
-	".cm-search": {
-		padding: "6px 8px",
-		fontSize: "12px",
-	},
-	".cm-search label": {
-		fontSize: "12px",
-		color: "var(--foreground-muted)",
-	},
-	".cm-search .cm-textfield": {
-		fontSize: "12px",
-		backgroundColor: "var(--background)",
-		border: "1px solid var(--border)",
-		borderRadius: "4px",
-		padding: "2px 6px",
-		color: "var(--foreground)",
-	},
-	".cm-search .cm-button": {
-		fontSize: "11px",
-		backgroundColor: "var(--surface-hover)",
-		border: "1px solid var(--border)",
-		borderRadius: "4px",
-		padding: "2px 8px",
-		color: "var(--foreground)",
-		cursor: "pointer",
-	},
-	".cm-search .cm-button:hover": {
-		backgroundColor: "var(--surface-active)",
-	},
-	// Cursor styling
-	".cm-cursor": {
-		borderLeftColor: "var(--python-blue)",
-		borderLeftWidth: "2px",
-	},
-	// Selection styling
-	"&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": {
-		backgroundColor: "var(--python-blue-15, rgba(59,130,246,0.15)) !important",
-	},
-	// Tooltip/autocomplete styling
-	".cm-tooltip": {
-		backgroundColor: "var(--surface)",
-		border: "1px solid var(--border)",
-		borderRadius: "6px",
-		boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-		overflow: "hidden",
-	},
-	".cm-tooltip.cm-tooltip-autocomplete": {
-		"& > ul": {
-			fontFamily: "inherit",
-			fontSize: "12px",
-			maxHeight: "200px",
-		},
-		"& > ul > li": {
-			padding: "4px 8px",
-			lineHeight: "1.4",
-		},
-		"& > ul > li[aria-selected]": {
-			backgroundColor: "var(--python-blue)",
-			color: "white",
-		},
-	},
-	".cm-completionLabel": {
-		fontSize: "12px",
-	},
-	".cm-completionDetail": {
-		fontSize: "11px",
-		fontStyle: "italic",
-		opacity: "0.7",
-		marginLeft: "8px",
-	},
-	".cm-completionIcon": {
-		fontSize: "12px",
-		width: "1.2em",
-		opacity: "0.7",
-	},
-	// Fold placeholder
-	".cm-foldPlaceholder": {
-		backgroundColor: "var(--surface-hover)",
-		border: "1px solid var(--border)",
-		borderRadius: "3px",
-		padding: "0 4px",
-		margin: "0 2px",
-		color: "var(--foreground-muted)",
-		cursor: "pointer",
-		fontSize: "11px",
-	},
-	// Scrollbar styling
-	".cm-scroller": {
-		scrollbarWidth: "thin",
-		scrollbarColor: "var(--border) transparent",
-	},
-	".cm-scroller::-webkit-scrollbar": {
-		width: "6px",
-		height: "6px",
-	},
-	".cm-scroller::-webkit-scrollbar-thumb": {
-		backgroundColor: "var(--border)",
-		borderRadius: "3px",
-	},
-	".cm-scroller::-webkit-scrollbar-thumb:hover": {
-		backgroundColor: "var(--foreground-muted)",
-	},
-	// Lint diagnostic styling
-	".cm-diagnostic-error": {
-		borderBottom: "2px wavy rgba(239, 68, 68, 0.6)",
-	},
-	".cm-diagnostic-warning": {
-		borderBottom: "2px wavy rgba(234, 179, 8, 0.6)",
-	},
-	".cm-diagnostic-info": {
-		borderBottom: "2px wavy rgba(59, 130, 246, 0.6)",
-	},
-	".cm-lintGutter": {
-		width: "16px",
-	},
-	".cm-lintGutter .cm-gutterElement": {
-		padding: "0 2px",
-	},
-	".cm-tooltip-lint": {
-		backgroundColor: "var(--surface)",
-		border: "1px solid var(--border)",
-		borderRadius: "6px",
-		padding: "4px 8px",
-		fontSize: "12px",
-		maxWidth: "400px",
-	},
-	".cm-diagnostic": {
-		padding: "2px 0",
-	},
-});
+import { MonacoEditorWrapper } from "@/components/designer/MonacoEditor";
+import {
+	registerHoverProvider,
+	registerCompletionsProvider,
+	registerColorProvider,
+	registerFormatProvider,
+	setupTodoHighlighter,
+	setupWidgetRegionDecorations,
+} from "@/lib/monaco";
+import type { editor as MonacoEditor } from "monaco-editor";
+import type { Monaco } from "@monaco-editor/react";
 
 export function CodePreview({ onPopOut }: { onPopOut?: () => void }) {
 	const [isExpanded, setIsExpanded] = useState(true);
 	const [copied, setCopied] = useState(false);
 	// Track the last generated code we wrote, so we only write when widgets actually changed
 	const prevGeneratedCodeRef = useRef<string | null>(null);
-	const { resolvedTheme } = useTheme();
 
 	const { widgets } = useWidgetStore();
 	const { currentProject, projectRootId, activeFormId } = useProjectStore();
-	const { selectedEnvironment } = useExecutionStore();
 	const { nodes, findNodeByPath, updateFileContent } = useFileSystemStore();
 	const {
 		editorCode,
@@ -323,85 +130,31 @@ export function CodePreview({ onPopOut }: { onPopOut?: () => void }) {
 		}
 	}, [generatedCode, updateGeneratedCode, projectRootId, activeForm, updateFileContent, setEditorCode]);
 
-	const extensions = useMemo(
-		() => [
-			// Language
-			python(),
+	const todoDisposableRef = useRef<{ dispose(): void } | null>(null);
+	const widgetRegionDisposableRef = useRef<{ dispose(): void } | null>(null);
 
-			// Editor theme & layout
-			editorTheme,
-			EditorView.lineWrapping,
-			lineNumbers(),
-			highlightActiveLine(),
-			highlightActiveLineGutter(),
-			placeholder("Python code will appear here..."),
+	const handleEditorMount = useCallback((editor: MonacoEditor.IStandaloneCodeEditor, monaco: Monaco) => {
+		registerHoverProvider(monaco);
+		registerCompletionsProvider(monaco);
+		registerColorProvider(monaco);
+		registerFormatProvider(monaco);
 
-			// Indentation
-			indentUnit.of("    "),
-			EditorState.tabSize.of(4),
-			indentOnInput(),
+		todoDisposableRef.current?.dispose();
+		todoDisposableRef.current = setupTodoHighlighter(editor, monaco);
 
-			// Bracket/paren support
-			bracketMatching(),
-			closeBrackets(),
+		widgetRegionDisposableRef.current?.dispose();
+		widgetRegionDisposableRef.current = setupWidgetRegionDecorations(editor, monaco);
 
-			// Code folding
-			foldGutter({
-				openText: "\u25BE",
-				closedText: "\u25B8",
-			}),
+		// No linting in Code Preview — it shows generated code where
+		// Ruff warnings aren't actionable and just create visual noise.
+	}, []);
 
-			// Selection enhancements
-			drawSelection(),
-			dropCursor(),
-			rectangularSelection(),
-			crosshairCursor(),
-			highlightSpecialChars(),
-			highlightSelectionMatches(),
-			EditorState.allowMultipleSelections.of(true),
-
-			// Syntax highlighting fallback
-			syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
-
-			// History (undo/redo)
-			history(),
-
-			// Keymaps (order matters — more specific first)
-			keymap.of([
-				// Tab indentation (Tab = indent, Shift-Tab = dedent)
-				indentWithTab,
-				// Ctrl+/ or Cmd+/ to toggle line comment
-				{ key: "Mod-/", run: toggleComment },
-				// Fold shortcuts
-				...foldKeymap,
-				// Close brackets
-				...closeBracketsKeymap,
-				// Search: Ctrl+F, Ctrl+H
-				...searchKeymap,
-				// History: Ctrl+Z, Ctrl+Shift+Z
-				...historyKeymap,
-				// Autocomplete
-				...completionKeymap,
-				// Lint navigation
-				...lintKeymap,
-				// Defaults (movement, selection, etc.)
-				...defaultKeymap,
-			]),
-
-			// Unified autocomplete: widget methods, events, snippets, stdlib, builtins
-			createWidgetCompletions(widgets, currentProject.framework, editorCode),
-
-			// Python linting (only if Python environment is selected)
-			...(selectedEnvironment?.path
-				? [createPythonLinter(selectedEnvironment.path), lintGutter()]
-				: []),
-
-			// Cursor position panel
-			cursorPanelExtension,
-			cursorPanelTheme,
-		],
-		[widgets, currentProject.framework, selectedEnvironment?.path, editorCode],
-	);
+	useEffect(() => {
+		return () => {
+			todoDisposableRef.current?.dispose();
+			widgetRegionDisposableRef.current?.dispose();
+		};
+	}, []);
 
 	const handleEditorChange = useCallback(
 		(value: string) => {
@@ -462,7 +215,7 @@ export function CodePreview({ onPopOut }: { onPopOut?: () => void }) {
 	};
 
 	return (
-		<div className="flex-1 flex flex-col min-h-0">
+		<div className="flex-1 flex flex-col" style={{ minHeight: 0 }}>
 			{/* Header */}
 			<div className="flex items-center justify-between px-4 py-3 hover:bg-surface-hover transition-colors border-t border-border">
 				<div
@@ -524,15 +277,17 @@ export function CodePreview({ onPopOut }: { onPopOut?: () => void }) {
 
 			{/* Code Editor */}
 			{isExpanded && (
-				<div className="flex-1 overflow-auto bg-background-secondary">
-					<CodeMirror
-						value={editorCode}
-						onChange={handleEditorChange}
-						extensions={extensions}
-						theme={resolvedTheme === "dark" ? oneDark : "light"}
-						basicSetup={false}
-						className="text-xs"
-					/>
+				<div className="flex-1 relative bg-background-secondary" style={{ minHeight: 200 }}>
+					<div className="absolute inset-0">
+						<MonacoEditorWrapper
+							value={editorCode}
+							onChange={handleEditorChange}
+							language="python"
+							height="100%"
+							className="text-xs"
+							onEditorMount={handleEditorMount}
+						/>
+					</div>
 				</div>
 			)}
 		</div>

@@ -1,5 +1,3 @@
-import { Completion, CompletionContext, snippetCompletion } from "@codemirror/autocomplete";
-
 /**
  * Python code snippets for common patterns
  */
@@ -1276,36 +1274,6 @@ export const FRAMEWORK_SNIPPETS: Record<string, Record<string, { template: strin
 	},
 };
 
-/**
- * Get framework-specific snippet completions
- */
-export function getFrameworkSnippetCompletions(context: CompletionContext, framework: string): Completion[] {
-	const completions: Completion[] = [];
-	const word = context.matchBefore(/\w*/);
-
-	if (!word || word.from === word.to) {
-		return completions;
-	}
-
-	const prefix = word.text.toLowerCase();
-	const frameworkSnippets = FRAMEWORK_SNIPPETS[framework];
-	if (!frameworkSnippets) return completions;
-
-	for (const [label, { template, detail }] of Object.entries(frameworkSnippets)) {
-		if (label.startsWith(prefix)) {
-			completions.push(
-				snippetCompletion(template, {
-					label,
-					detail: `${detail} (${framework})`,
-					type: "keyword",
-					boost: 3, // Higher priority than generic snippets
-				})
-			);
-		}
-	}
-
-	return completions;
-}
 
 /**
  * Extract imported modules from code
@@ -1329,74 +1297,3 @@ export function extractImports(code: string): string[] {
 	return imports;
 }
 
-/**
- * Get completions based on imported modules
- */
-export function getStdlibCompletions(imports: string[]): Completion[] {
-	const completions: Completion[] = [];
-
-	for (const importName of imports) {
-		const stdlibItems = STDLIB_COMPLETIONS[importName];
-		if (stdlibItems) {
-			for (const item of stdlibItems) {
-				completions.push({
-					label: item,
-					type: "class",
-					detail: `from ${importName}`,
-					boost: 1,
-				});
-			}
-		}
-	}
-
-	return completions;
-}
-
-/**
- * Get snippet completions
- */
-export function getSnippetCompletions(context: CompletionContext): Completion[] {
-	const completions: Completion[] = [];
-	const word = context.matchBefore(/\w*/);
-
-	if (!word || word.from === word.to) {
-		return completions;
-	}
-
-	const prefix = word.text.toLowerCase();
-
-	for (const [label, { template, detail }] of Object.entries(PYTHON_SNIPPETS)) {
-		if (label.startsWith(prefix)) {
-			completions.push(
-				snippetCompletion(template, {
-					label,
-					detail,
-					type: "keyword",
-					boost: 2, // Prioritize snippets
-				})
-			);
-		}
-	}
-
-	return completions;
-}
-
-/**
- * Get built-in completions
- */
-export function getBuiltinCompletions(prefix: string): Completion[] {
-	const completions: Completion[] = [];
-
-	for (const builtin of PYTHON_BUILTINS) {
-		if (builtin.startsWith(prefix)) {
-			completions.push({
-				label: builtin,
-				type: "function",
-				detail: "built-in",
-				boost: 0,
-			});
-		}
-	}
-
-	return completions;
-}

@@ -4,6 +4,7 @@ import React from "react";
 import { useWidgetStore } from "@/lib/stores";
 import { useCanvasStore } from "@/lib/stores/canvasStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
+import { Z } from "@/lib/zIndex";
 
 export function AlignmentGuides() {
 	const { widgets, selectedIds } = useWidgetStore();
@@ -107,7 +108,7 @@ export function AlignmentGuides() {
 			width={currentProject.canvasSize.width}
 			height={currentProject.canvasSize.height}
 			xmlns="http://www.w3.org/2000/svg"
-			style={{ zIndex: 1000 }}>
+			style={{ zIndex: Z.ALIGNMENT_GUIDES }}>
 			{uniqueGuides.map((guide, index) => {
 				if (guide.type === "vertical") {
 					return (

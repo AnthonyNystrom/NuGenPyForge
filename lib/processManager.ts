@@ -1,9 +1,18 @@
 import { ChildProcess, execSync } from "child_process";
 
 const activeProcesses = new Map<string, ChildProcess>();
+const processTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-export function registerProcess(id: string, proc: ChildProcess) {
+const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+
+export function registerProcess(id: string, proc: ChildProcess, timeoutMs = DEFAULT_TIMEOUT_MS) {
 	activeProcesses.set(id, proc);
+
+	// Auto-kill after timeout to prevent runaway processes
+	const timer = setTimeout(() => {
+		killProcess(id);
+	}, timeoutMs);
+	processTimers.set(id, timer);
 }
 
 export function getProcess(id: string): ChildProcess | undefined {
@@ -11,6 +20,9 @@ export function getProcess(id: string): ChildProcess | undefined {
 }
 
 export function removeProcess(id: string) {
+	const timer = processTimers.get(id);
+	if (timer) clearTimeout(timer);
+	processTimers.delete(id);
 	activeProcesses.delete(id);
 }
 

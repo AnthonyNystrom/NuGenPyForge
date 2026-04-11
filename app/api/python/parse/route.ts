@@ -349,7 +349,9 @@ export async function POST(req: NextRequest) {
 			{
 				success: false,
 				error: "Internal server error",
-				details: error instanceof Error ? error.message : String(error),
+				...(process.env.NODE_ENV === "development" && {
+					details: error instanceof Error ? error.message : String(error),
+				}),
 			},
 			{ status: 500 },
 		);

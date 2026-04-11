@@ -9,3 +9,6 @@ export { ImportCodeModal } from "./ImportCodeModal";
 export { QuickFileOpener } from "./QuickFileOpener";
 export { ThemeEditorModal } from "./ThemeEditorModal";
 export { ResourceManagerModal } from "./ResourceManagerModal";
+export { ExamplesModal } from "./ExamplesModal";
+export { ProjectHealthModal } from "./ProjectHealthModal";
+export { BuildWizardModal } from "./BuildWizardModal";

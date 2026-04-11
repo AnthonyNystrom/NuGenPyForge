@@ -1,15 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { X, Sparkles } from "lucide-react";
 import { Widget, WidgetType } from "@/lib/types/widget";
 import { useWidgetStore } from "@/lib/stores/widgetStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
-import CodeMirror from "@uiw/react-codemirror";
-import { python } from "@codemirror/lang-python";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView } from "@codemirror/view";
-import { useTheme } from "@/components/providers";
+import { MonacoEditorWrapper } from "@/components/designer/MonacoEditor";
+import { registerHoverProvider, registerCompletionsProvider } from "@/lib/monaco";
+import type { editor as MonacoEditorNs } from "monaco-editor";
+import type { Monaco } from "@monaco-editor/react";
 import { getHandlersForWidget, generateEventHandlerCode } from "@/lib/eventHandlers";
 import { getWidgetEventsForType as getTogaWidgetEventsForType } from "@/lib/events/toga-events";
 import { getWidgetEventsForType as getWxWidgetEventsForType } from "@/lib/events/wxpython-events";
@@ -17,29 +16,6 @@ import { getWidgetEventsForType as getTkinterWidgetEventsForType } from "@/lib/e
 import { getWidgetEventsForType as getPyQtWidgetEventsForType } from "@/lib/events/pyqt-events";
 import { getWidgetEventsForType as getCTkWidgetEventsForType } from "@/lib/events/customtkinter-events";
 import { Framework } from "@/lib/types";
-
-// Minimal theme for the modal's code editor (no linting, completions, hover, etc.)
-const modalEditorTheme = EditorView.theme({
-	"&": {
-		fontSize: "12px",
-		backgroundColor: "var(--background)",
-		height: "100%",
-	},
-	".cm-gutters": {
-		backgroundColor: "transparent",
-		borderRight: "1px solid var(--border)",
-	},
-	".cm-content": {
-		padding: "8px 0",
-		caretColor: "var(--python-blue)",
-	},
-	"&.cm-focused": {
-		outline: "none",
-	},
-	".cm-activeLine": {
-		backgroundColor: "var(--surface-hover)",
-	},
-});
 
 interface EventEditorModalProps {
 	widget: Widget;
@@ -79,15 +55,15 @@ export function EventEditorModal({ widget, onClose }: EventEditorModalProps) {
 	const { updateWidget } = useWidgetStore();
 	const { currentProject } = useProjectStore();
 	const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
-	const { resolvedTheme } = useTheme();
-
 	const availableEvents = getWidgetEvents(currentProject.framework, widget.type, widget.name);
 	const prebuiltHandlers = getHandlersForWidget(widget.type);
 
 	const [events, setEvents] = useState<Record<string, string>>(widget.events || {});
 
-	// Stable extensions ref — never reconfigures, avoids race conditions with value sync
-	const modalExtensions = useMemo(() => [python(), modalEditorTheme], []);
+	const handleEditorMount = useCallback((editor: MonacoEditorNs.IStandaloneCodeEditor, monaco: Monaco) => {
+		registerHoverProvider(monaco);
+		registerCompletionsProvider(monaco);
+	}, []);
 
 	// Auto-select first event if none selected
 	useEffect(() => {
@@ -302,16 +278,13 @@ export function EventEditorModal({ widget, onClose }: EventEditorModalProps) {
 
 								{/* Code editor */}
 								<div className="flex-1 overflow-hidden" style={{ minHeight: 0 }}>
-									<CodeMirror
+									<MonacoEditorWrapper
 										value={events[selectedEvent] || ""}
-										onChange={(val: string) =>
-											handleEventCodeChange(selectedEvent, val)
-										}
-										extensions={modalExtensions}
-										theme={resolvedTheme === "dark" ? oneDark : "light"}
-										basicSetup={true}
+										onChange={(val) => handleEventCodeChange(selectedEvent, val)}
+										language="python"
+										minimal
 										height="100%"
-										className="text-xs h-full"
+										onEditorMount={handleEditorMount}
 									/>
 								</div>
 							</>

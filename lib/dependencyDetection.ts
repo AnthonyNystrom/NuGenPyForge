@@ -27,12 +27,14 @@ export function detectMissingDependencies(errorOutput: string): MissingDependenc
 		dependencies.push(createDependencyInfo(moduleName));
 	}
 
-	// Pattern: ImportError: cannot import name 'X' from 'module_name'
-	const importErrorRegex = /ImportError:\s*cannot import name\s+.*?\s+from\s+['"]([^'"]+)['"]/g;
+	// NOTE: We do NOT match `ImportError: cannot import name X from Y` here.
+	// That error means the module Y EXISTS but doesn't have the symbol X —
+	// usually a circular import or wrong class name, NOT a missing package.
 
-	while ((match = importErrorRegex.exec(errorOutput)) !== null) {
+	// Pattern: ImportError: No module named X (legacy Python 2 style, still seen)
+	const legacyImportRegex = /ImportError:\s*No module named\s+['"]?([\w.]+)['"]?/g;
+	while ((match = legacyImportRegex.exec(errorOutput)) !== null) {
 		const moduleName = match[1];
-		// Only add if not already in list
 		if (!dependencies.find((d) => d.moduleName === moduleName)) {
 			dependencies.push(createDependencyInfo(moduleName));
 		}
@@ -110,9 +112,10 @@ export function getFrameworkDependencies(framework: string): MissingDependency[]
  * Check if error output contains dependency issues
  */
 export function hasDependencyError(errorOutput: string): boolean {
+	// Only true module-not-found errors. "cannot import name X from Y" is NOT
+	// a missing dependency — Y exists, it just doesn't export X.
 	return (
 		errorOutput.includes('ModuleNotFoundError') ||
-		errorOutput.includes('ImportError') ||
 		errorOutput.includes('No module named')
 	);
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import {
 	Settings,
 	ChevronUp,
 	ChevronDown,
+	ChevronRight,
 	Layers,
 	Image as ImageIcon,
 	ArrowUpToLine,
@@ -27,6 +28,88 @@ import { GridLayoutEditor } from "./layout/GridLayoutEditor";
 import { PackLayoutEditor } from "./layout/PackLayoutEditor";
 import { EventEditorModal } from "@/components/modals/EventEditorModal";
 import { isPropertySupported } from "@/lib/widgetCapabilities";
+
+// ─── Property category grouping ───────────────────────────────────────────
+type PropertyCategory = "common" | "advanced" | "layout";
+const CATEGORY_LABELS: Record<PropertyCategory, string> = {
+	common: "Properties",
+	advanced: "Advanced",
+	layout: "Layout",
+};
+const CATEGORY_ORDER: PropertyCategory[] = ["common", "advanced", "layout"];
+const CATEGORY_STORAGE_KEY = "ngpf-property-category-collapsed";
+
+/**
+ * Infer a property's display category from its key when not explicitly set.
+ * Common = the 5-10 props 95% of users touch (text, colors, font, command, etc.).
+ * Layout = padding/margin/sizing.
+ * Advanced = everything else.
+ */
+const COMMON_KEYS = new Set([
+	// Content
+	"text", "label", "title", "value", "placeholder", "show", "checked", "selected",
+	// Colors
+	"bgColor", "fgColor", "backgroundColor", "foregroundColor", "textColor", "color",
+	"hover_color", "borderColor", "selectedColor",
+	// Font
+	"font", "fontFamily", "fontSize", "fontWeight", "fontStyle",
+	// Common state
+	"enabled", "disabled", "visible", "readonly", "readOnly",
+	// Common commands / events
+	"command", "onClick", "onChange",
+	// Common widget data
+	"items", "options", "values", "icon", "image", "imageSrc", "src",
+	// Min/max for numeric inputs
+	"min", "max", "from", "to", "step",
+	// Anchor / alignment for content
+	"anchor", "align", "alignment", "textAlignment",
+]);
+
+const LAYOUT_KEYS = new Set([
+	// Spacing
+	"padding", "padding_x", "padding_y", "padx", "pady", "margin",
+	"borderWidth", "borderwidth", "border_width", "bd",
+	// Corners
+	"corner_radius", "cornerRadius",
+	// Sizing hints
+	"width", "height", "minimumWidth", "minimumHeight", "maximumWidth", "maximumHeight",
+	"minWidth", "minHeight", "wraplength", "size_hint_x", "size_hint_y",
+	// Layout managers
+	"orientation", "orient", "direction", "spacing",
+	// Pack / sizer flags
+	"packDirection", "packPadding", "packFlex", "packAlignment",
+	"sizerProportion", "sizerFlag", "sizerBorder", "sizerAlign", "sizerOrientation",
+	"style", // wxpython style flags
+]);
+
+function inferCategory(key: string): PropertyCategory {
+	if (COMMON_KEYS.has(key)) return "common";
+	if (LAYOUT_KEYS.has(key)) return "layout";
+	return "advanced";
+}
+
+function loadCollapsed(): Record<PropertyCategory, boolean> {
+	const defaults: Record<PropertyCategory, boolean> = {
+		common: false,
+		advanced: true,
+		layout: true,
+	};
+	if (typeof window === "undefined") return defaults;
+	try {
+		const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+		if (!raw) return defaults;
+		return { ...defaults, ...JSON.parse(raw) };
+	} catch {
+		return defaults;
+	}
+}
+
+function saveCollapsed(state: Record<PropertyCategory, boolean>): void {
+	if (typeof window === "undefined") return;
+	try {
+		localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(state));
+	} catch { /* ignore quota */ }
+}
 
 export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 	const [isExpanded, setIsExpanded] = useState(true);
@@ -55,6 +138,34 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 	const definition = selectedWidget
 		? widgetDefinitions[selectedWidget.type]
 		: null;
+
+	// Persisted collapse state per property category
+	const [collapsedCategories, setCollapsedCategories] = useState<Record<PropertyCategory, boolean>>(
+		() => loadCollapsed(),
+	);
+	useEffect(() => {
+		saveCollapsed(collapsedCategories);
+	}, [collapsedCategories]);
+	const toggleCategory = useCallback((cat: PropertyCategory) => {
+		setCollapsedCategories((prev) => ({ ...prev, [cat]: !prev[cat] }));
+	}, []);
+
+	// Group definition properties by category. Properties without an explicit
+	// `category` are auto-classified by their key (text/colors/font → common,
+	// padding/sizing → layout, everything else → advanced).
+	const groupedProperties = useMemo(() => {
+		const groups: Record<PropertyCategory, PropertyDefinition[]> = {
+			common: [],
+			advanced: [],
+			layout: [],
+		};
+		if (!definition) return groups;
+		for (const prop of definition.properties) {
+			const cat = prop.category ?? inferCategory(prop.key);
+			groups[cat].push(prop);
+		}
+		return groups;
+	}, [definition]);
 
 	const handlePropertyChange = (key: string, value: unknown) => {
 		if (!selectedWidget) return;
@@ -127,7 +238,7 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 
 			{/* Content */}
 			{isExpanded && (
-				<div className="px-4 pb-4 max-h-[400px] overflow-y-auto">
+				<div className="px-4 pb-4 overflow-y-auto" style={{ maxHeight: "60vh" }}>
 					{!selectedWidget ? (
 						<div className="text-sm text-foreground-muted text-center py-8">
 							<Settings className="w-8 h-8 mx-auto mb-2 opacity-50" />
@@ -245,30 +356,59 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 								</div>
 							</div>
 
-							{/* Widget-specific Properties */}
-							{definition?.properties.map((prop) => {
-						const isSupported = selectedWidget
-							? isPropertySupported(framework, selectedWidget.type as any, prop.key as any)
-							: true;
-						return (
-							<div key={prop.key}>
-								<PropertyInput
-									label={prop.label}
-									type={prop.type}
-									value={
-										(selectedWidget.props as Record<string, unknown>)[
-											prop.key
-										] ?? prop.defaultValue
-									}
-									onChange={(v) => handlePropertyChange(prop.key, v)}
-									options={prop.options}
-									min={prop.min}
-									max={prop.max}
-									warning={!isSupported ? `This property may not be supported in ${framework}` : undefined}
-								/>
-							</div>
-						);
-					})}
+							{/* Widget-specific Properties grouped by category */}
+							{CATEGORY_ORDER.map((category) => {
+								const props = groupedProperties[category];
+								if (props.length === 0) return null;
+								const collapsed = collapsedCategories[category];
+								return (
+									<div key={category} className="border-t border-border pt-2">
+										<button
+											type="button"
+											onClick={() => toggleCategory(category)}
+											className="w-full flex items-center justify-between px-1 py-1 text-xs font-semibold text-foreground-muted uppercase tracking-wide hover:text-foreground transition-colors"
+										>
+											<span className="flex items-center gap-1.5">
+												{collapsed ? (
+													<ChevronRight className="w-3 h-3" />
+												) : (
+													<ChevronDown className="w-3 h-3" />
+												)}
+												{CATEGORY_LABELS[category]}
+											</span>
+											<span className="text-[10px] bg-surface-active text-foreground-muted px-1.5 py-0.5 rounded">
+												{props.length}
+											</span>
+										</button>
+										{!collapsed && (
+											<div className="space-y-2 mt-2">
+												{props.map((prop) => {
+													const isSupported = selectedWidget
+														? isPropertySupported(framework, selectedWidget.type as any, prop.key as any)
+														: true;
+													return (
+														<div key={prop.key}>
+															<PropertyInput
+																label={prop.label}
+																type={prop.type}
+																value={
+																	(selectedWidget.props as Record<string, unknown>)[prop.key] ??
+																	prop.defaultValue
+																}
+																onChange={(v) => handlePropertyChange(prop.key, v)}
+																options={prop.options}
+																min={prop.min}
+																max={prop.max}
+																warning={!isSupported ? `This property may not be supported in ${framework}` : undefined}
+															/>
+														</div>
+													);
+												})}
+											</div>
+										)}
+									</div>
+								);
+							})}
 
 							{/* Event Handlers */}
 							<div className="pt-3 border-t border-border">
@@ -320,7 +460,7 @@ interface PropertyInputProps {
 	warning?: string;
 }
 
-function PropertyInput({
+const PropertyInput = React.memo(function PropertyInput({
 	label,
 	type,
 	value,
@@ -544,4 +684,4 @@ function PropertyInput({
 			/>
 		</div>
 	);
-}
+});

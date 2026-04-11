@@ -130,7 +130,7 @@ export function syncWidgetsToFileSystem(): void {
 				// Merge: preserve user code (event handlers) while updating widget setup
 				const mergedCode = mergeGeneratedWithUserCode(pyNode.content, generatedCode);
 				if (pyNode.content !== mergedCode) {
-					lastGeneratedContent[pyPath] = generatedCode;
+					lastGeneratedContent[pyPath] = mergedCode;
 					updateFileContent(pyNode.id, mergedCode);
 				}
 			}
@@ -178,7 +178,7 @@ export function syncWidgetsToFileSystem(): void {
 				// Merge: preserve user code (event handlers) while updating widget setup
 				const merged = mergeGeneratedWithUserCode(mainPyNode.content, generatedCode);
 				if (mainPyNode.content !== merged) {
-					lastGeneratedContent[mainPyPath] = generatedCode;
+					lastGeneratedContent[mainPyPath] = merged;
 					updateFileContent(mainPyNode.id, merged);
 				}
 			}
@@ -265,7 +265,7 @@ export function flushCurrentForm(): void {
 		// Merge: preserve user code (event handlers) while updating widget setup
 		const mergedFlush = mergeGeneratedWithUserCode(pyNode.content, generatedCode);
 		if (pyNode.content !== mergedFlush) {
-			lastGeneratedContent[pyPath] = generatedCode;
+			lastGeneratedContent[pyPath] = mergedFlush;
 			updateFileContent(pyNode.id, mergedFlush);
 		}
 	}
@@ -472,12 +472,14 @@ export function syncFrameworkToFileSystem(): void {
 					icon: form.isMain ? currentProject.icon : undefined,
 					isMainForm: form.isMain,
 				});
-				lastGeneratedContent[pyPath] = generatedCode;
-				updateFileContent(pyNode.id, generatedCode);
+				// Merge: preserve user code (event handlers) while updating widget setup
+				const mergedCode = mergeGeneratedWithUserCode(pyNode.content, generatedCode);
+				lastGeneratedContent[pyPath] = mergedCode;
+				updateFileContent(pyNode.id, mergedCode);
 
 				// Update code editor store for the active form
 				if (form.id === useProjectStore.getState().activeFormId) {
-					updateGeneratedCode(generatedCode);
+					updateGeneratedCode(mergedCode);
 				}
 			}
 		}
@@ -570,6 +572,18 @@ function generateCode(
 	widgets: any[],
 	options: any,
 ): string {
+	// Auto-inject siblingForms so the MAIN form can import secondary forms.
+	// Secondary forms do NOT import other forms — they are called by main.
+	// This is one-way to prevent circular imports.
+	if (!options.siblingForms && options.isMainForm !== false) {
+		const { currentProject } = useProjectStore.getState();
+		const forms = currentProject.forms || [];
+		if (forms.length > 1) {
+			options.siblingForms = forms
+				.filter((f: any) => f.className !== options.className)
+				.map((f: any) => ({ className: f.className, pyFileName: f.pyFileName }));
+		}
+	}
 	switch (framework) {
 		case "tkinter":
 			return generateTkinterCode(widgets, options);

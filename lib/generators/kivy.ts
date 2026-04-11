@@ -1,7 +1,7 @@
 // Kivy code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
-import { generateGenericParameters } from "./propertyFormatter";
+import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { kivyEventMap } from "@/lib/events/kivy-events";
 
@@ -326,13 +326,22 @@ function generateWidgetParams(
 	switch (widget.type) {
 		case "button":
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
+			}
+			if (widget.props.bold === true) {
+				params.push("bold=True");
+			}
+			if (widget.props.italic === true) {
+				params.push("italic=True");
+			}
+			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
+				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
 			}
 			break;
 
 		case "label":
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
 			if (widget.props.textAlignment || widget.props.anchor) {
 				const align = String(widget.props.textAlignment || widget.props.anchor || "center");
@@ -343,28 +352,63 @@ function generateWidgetParams(
 				};
 				params.push(`halign="${halignMap[align] || "left"}"`);
 			}
+			if (widget.props.bold === true) {
+				params.push("bold=True");
+			}
+			if (widget.props.italic === true) {
+				params.push("italic=True");
+			}
+			if (widget.props.markup !== undefined && widget.props.markup !== false) {
+				params.push(`markup=${widget.props.markup ? "True" : "False"}`);
+			}
+			if (widget.props.text_size && typeof widget.props.text_size === 'string' && widget.props.text_size !== '') {
+				params.push(`text_size=(${widget.props.text_size}, None)`);
+			} else if (typeof widget.props.text_size === 'number' && widget.props.text_size > 0) {
+				params.push(`text_size=(${widget.props.text_size}, None)`);
+			}
+			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
+				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
+			}
 			break;
 
 		case "entry":
-			params.push("multiline=False");
+			params.push(`multiline=${widget.props.multiline ? "True" : "False"}`);
 			if (widget.props.placeholder) {
-				params.push(`hint_text="${widget.props.placeholder}"`);
+				params.push(`hint_text="${escapePyString(widget.props.placeholder)}"`);
 			}
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
 			if (widget.props.show) {
-				params.push(`password=True`);
+				params.push(`password=True  # show="${escapePyString(widget.props.show)}"`);
+			}
+			if (widget.props.readonly === true) {
+				params.push("readonly=True");
+			}
+			if (widget.props.bold === true) {
+				params.push("bold=True");
+			}
+			if (widget.props.italic === true) {
+				params.push("italic=True");
+			}
+			if (widget.props.font_name && typeof widget.props.font_name === 'string' && widget.props.font_name !== '') {
+				params.push(`font_name="${escapePyString(widget.props.font_name)}"`);
+			}
+			if (widget.props.cursor_color && typeof widget.props.cursor_color === 'string' && widget.props.cursor_color !== '') {
+				params.push(`cursor_color=${hexToKivyRGBA(widget.props.cursor_color as string)}  # ${widget.props.cursor_color}`);
+			}
+			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
+				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
 			}
 			break;
 
 		case "textarea":
 			params.push("multiline=True");
 			if (widget.props.placeholder) {
-				params.push(`hint_text="${widget.props.placeholder}"`);
+				params.push(`hint_text="${escapePyString(widget.props.placeholder)}"`);
 			}
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
 			break;
 
@@ -379,7 +423,7 @@ function generateWidgetParams(
 
 		case "radio":
 			if (widget.props.variable) {
-				params.push(`group="${widget.props.variable}"`);
+				params.push(`group="${escapePyString(widget.props.variable)}"`);
 			} else {
 				params.push(`group="radio_group"`);
 			}
@@ -399,7 +443,7 @@ function generateWidgetParams(
 
 		case "toggle":
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
 			if ((widget.props.value ?? widget.props.checked) !== undefined) {
 				const tgDown = widget.props.value ?? widget.props.checked;
@@ -432,10 +476,10 @@ function generateWidgetParams(
 			params.push("input_filter='int'");
 			if (widget.props.text || widget.props.value !== undefined) {
 				const val = widget.props.text || String(widget.props.value || "0");
-				params.push(`text="${val}"`);
+				params.push(`text="${escapePyString(val)}"`);
 			}
 			if (widget.props.placeholder) {
-				params.push(`hint_text="${widget.props.placeholder}"`);
+				params.push(`hint_text="${escapePyString(widget.props.placeholder)}"`);
 			}
 			break;
 		}
@@ -453,7 +497,7 @@ function generateWidgetParams(
 
 		case "combobox": {
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			} else {
 				params.push(`text="Select"`);
 			}
@@ -463,7 +507,7 @@ function generateWidgetParams(
 			const cbItems: string[] = Array.isArray(cbRaw)
 				? (cbRaw as string[])
 				: cbRawStr.split(",").map((s: string) => s.trim()).filter(Boolean);
-			const cbValuesStr = cbItems.map((v: string) => `"${v}"`).join(", ");
+			const cbValuesStr = cbItems.map((v: string) => `"${escapePyString(v)}"`).join(", ");
 			params.push(`values=[${cbValuesStr}]`);
 			break;
 		}
@@ -471,7 +515,7 @@ function generateWidgetParams(
 		case "listbox": {
 			// Using Spinner as workaround for listbox
 			if (widget.props.text) {
-				params.push(`text="${widget.props.text}"`);
+				params.push(`text="${escapePyString(widget.props.text)}"`);
 			} else {
 				params.push(`text="Select"`);
 			}
@@ -481,7 +525,7 @@ function generateWidgetParams(
 			const lbItems: string[] = Array.isArray(lbRaw)
 				? (lbRaw as string[])
 				: lbRawStr.split(",").map((s: string) => s.trim()).filter(Boolean);
-			const lbValuesStr = lbItems.map((v: string) => `"${v}"`).join(", ");
+			const lbValuesStr = lbItems.map((v: string) => `"${escapePyString(v)}"`).join(", ");
 			params.push(`values=[${lbValuesStr}]`);
 			break;
 		}
@@ -489,7 +533,7 @@ function generateWidgetParams(
 		case "image":
 			if (widget.props.imageSrc || widget.props.image || widget.props.src) {
 				const imgPath = widget.props.imageSrc || widget.props.image || widget.props.src;
-				params.push(`source="${imgPath}"`);
+				params.push(`source="${escapePyString(String(imgPath))}"`);
 			}
 			// fit_mode='contain' preserves aspect ratio within the widget bounds (Kivy 2.2+)
 			params.push("fit_mode='contain'");
@@ -502,10 +546,10 @@ function generateWidgetParams(
 			params.push("readonly=True");
 			if (widget.type === "datepicker") {
 				params.push(`hint_text="YYYY-MM-DD"`);
-				params.push(`text="${widget.props.text || ""}"`);
+				params.push(`text="${escapePyString(widget.props.text || "")}"`);
 			} else {
 				params.push(`hint_text="HH:MM:SS"`);
-				params.push(`text="${widget.props.text || ""}"`);
+				params.push(`text="${escapePyString(widget.props.text || "")}"`);
 			}
 			break;
 	}
@@ -576,18 +620,18 @@ function generateSpecializedWidget(
 			const title = String(widget.props.title || widget.props.messageTitle || "Message");
 			const message = String(widget.props.message || widget.props.messageText || "Your message here");
 			lines.push(`${indent}# Message Dialog (Popup): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName}_content = Label(text="${message}")`);
+			lines.push(`${indent}self.${widgetName}_content = Label(text="${escapePyString(message)}")`);
 			lines.push(`${indent}self.${widgetName} = Popup(`);
-			lines.push(`${indent}    title="${title}",`);
+			lines.push(`${indent}    title="${escapePyString(title)}",`);
 			lines.push(`${indent}    content=self.${widgetName}_content,`);
 			lines.push(`${indent}    size_hint=(0.6, 0.4),`);
 			lines.push(`${indent}    auto_dismiss=True,`);
 			lines.push(`${indent})`);
 			lines.push(`${indent}# To show the popup: self.${widgetName}.open()`);
 			lines.push(`${indent}# Trigger button for the popup`);
-			const btnText = widget.props.text || widget.props.buttonText || "Show Message";
+			const btnText = String(widget.props.text || widget.props.buttonText || "Show Message");
 			lines.push(`${indent}self.${widgetName}_button = Button(`);
-			lines.push(`${indent}    text="${btnText}",`);
+			lines.push(`${indent}    text="${escapePyString(btnText)}",`);
 			lines.push(`${indent}    size_hint=(None, None),`);
 			lines.push(`${indent}    size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}),`);
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
@@ -605,7 +649,7 @@ function generateSpecializedWidget(
 			const multiselect = widget.props.multiselect === true || widget.props.multiselect === "true";
 			const fileTypesRaw = (widget.props.fileTypes || widget.props.filetypes || widget.props.filetype || "") as string;
 			const fileFilters = fileTypesRaw
-				? fileTypesRaw.split(",").map((f: string) => `"${f.trim()}"`).join(", ")
+				? fileTypesRaw.split(",").map((f: string) => `"${escapePyString(f.trim())}"`).join(", ")
 				: null;
 			lines.push(`${indent}# File Picker (FileChooserListView): ${widgetName}`);
 			lines.push(`${indent}# BoxLayout wrapper ensures RecycleView gets correct size for item layout`);
@@ -663,7 +707,7 @@ function generateSpecializedWidget(
 			const linkUrl = widget.props.url || "https://example.com";
 			lines.push(`${indent}# Hyperlink (Button styled as link): ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = Button(`);
-			lines.push(`${indent}    text="[ref=${widgetName}][color=3391ff]${linkText}[/color][/ref]",`);
+			lines.push(`${indent}    text="[ref=${widgetName}][color=3391ff]${escapePyString(linkText)}[/color][/ref]",`);
 			lines.push(`${indent}    markup=True,`);
 			lines.push(`${indent}    background_color=(0, 0, 0, 0),`);
 			lines.push(`${indent}    size_hint=(None, None),`);
@@ -671,7 +715,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
 			lines.push(`${indent})`);
 			lines.push(`${indent}self.${widgetName}.bind(on_press=self.${widgetName}_handler)`);
-			lines.push(`${indent}self.${widgetName}_url = "${linkUrl}"`);
+			lines.push(`${indent}self.${widgetName}_url = "${escapePyString(linkUrl)}"`);
 			break;
 		}
 
@@ -750,7 +794,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}self.${widgetName}_view.add_widget(ActionPrevious(title="Toolbar", with_previous=False))`);
 			toolbarItems.forEach((item: string) => {
 				const safeItem = item.toLowerCase().replace(/[^a-z0-9]/g, "_");
-				lines.push(`${indent}self.${widgetName}_btn_${safeItem} = ActionButton(text="${item}")`);
+				lines.push(`${indent}self.${widgetName}_btn_${safeItem} = ActionButton(text="${escapePyString(item)}")`);
 				lines.push(`${indent}self.${widgetName}_btn_${safeItem}.bind(on_press=self.on_${widgetName}_${safeItem})`);
 				lines.push(`${indent}self.${widgetName}_view.add_widget(self.${widgetName}_btn_${safeItem})`);
 			});
@@ -774,7 +818,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}self.${widgetName}_overflow = ActionOverflow()`);
 			menus.forEach((menu: string) => {
 				const safeMenu = menu.toLowerCase().replace(/[^a-z0-9]/g, "_");
-				lines.push(`${indent}self.${widgetName}_btn_${safeMenu} = ActionButton(text="${menu}")`);
+				lines.push(`${indent}self.${widgetName}_btn_${safeMenu} = ActionButton(text="${escapePyString(menu)}")`);
 				lines.push(`${indent}self.${widgetName}_btn_${safeMenu}.bind(on_press=self.on_${widgetName}_${safeMenu})`);
 				lines.push(`${indent}self.${widgetName}_view.add_widget(self.${widgetName}_btn_${safeMenu})`);
 			});
@@ -789,7 +833,7 @@ function generateSpecializedWidget(
 			const firstSection = sections.split(",")[0].trim();
 			lines.push(`${indent}# Status Bar (Label): ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = Label(`);
-			lines.push(`${indent}    text="${firstSection}",`);
+			lines.push(`${indent}    text="${escapePyString(firstSection)}",`);
 			lines.push(`${indent}    size_hint=(None, None),`);
 			lines.push(`${indent}    size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}),`);
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
@@ -814,7 +858,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent})`);
 			// Add header labels
 			columns.forEach((col: string) => {
-				lines.push(`${indent}self.${widgetName}.add_widget(Label(text="[b]${col}[/b]", markup=True, size_hint_y=None, height=30))`);
+				lines.push(`${indent}self.${widgetName}.add_widget(Label(text="[b]${escapePyString(col)}[/b]", markup=True, size_hint_y=None, height=30))`);
 			});
 			// Add placeholder data row
 			columns.forEach((_col: string) => {
@@ -848,7 +892,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}# WebView: ${widgetName} (NOT natively supported in Kivy)`);
 			lines.push(`${indent}# Consider using kivy-webview package or platform-specific solution`);
 			lines.push(`${indent}self.${widgetName} = Label(`);
-			lines.push(`${indent}    text="[WebView placeholder]\\n${url}",`);
+			lines.push(`${indent}    text="[WebView placeholder]\\n${escapePyString(url)}",`);
 			lines.push(`${indent}    size_hint=(None, None),`);
 			lines.push(`${indent}    size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}),`);
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
@@ -922,8 +966,8 @@ function generateSpecializedWidget(
 			lines.push(`${indent})`);
 			tabs.forEach((tab: string) => {
 				const safeTab = tab.toLowerCase().replace(/[^a-z0-9]/g, "_");
-				lines.push(`${indent}self.${widgetName}_tab_${safeTab} = TabbedPanelItem(text="${tab}")`);
-				lines.push(`${indent}self.${widgetName}_tab_${safeTab}.content = Label(text="${tab} content")`);
+				lines.push(`${indent}self.${widgetName}_tab_${safeTab} = TabbedPanelItem(text="${escapePyString(tab)}")`);
+				lines.push(`${indent}self.${widgetName}_tab_${safeTab}.content = Label(text="${escapePyString(tab)} content")`);
 				lines.push(`${indent}self.${widgetName}.add_widget(self.${widgetName}_tab_${safeTab})`);
 			});
 			break;
@@ -948,7 +992,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}    size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}),`);
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
 			lines.push(`${indent}    hide_root=False,`);
-			lines.push(`${indent}    root_options=dict(text="${tvRootText}"),`);
+			lines.push(`${indent}    root_options=dict(text="${escapePyString(tvRootText)}"),`);
 			lines.push(`${indent})`);
 			lines.push(`${indent}# Add tree nodes`);
 			lines.push(`${indent}self.${widgetName}_node1 = self.${widgetName}.add_node(TreeViewLabel(text="Item 1"))`);
@@ -986,7 +1030,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}    pos=(${Math.round(widget.position.x)}, ${kivyY}),`);
 			lines.push(`${indent})`);
 			lines.push(`${indent}self.${widgetName}_header = Label(`);
-			lines.push(`${indent}    text="${labelText}",`);
+			lines.push(`${indent}    text="${escapePyString(labelText)}",`);
 			lines.push(`${indent}    size_hint_y=None,`);
 			lines.push(`${indent}    height=30,`);
 			lines.push(`${indent}    halign="left",`);
@@ -1028,7 +1072,7 @@ function generateSpecializedWidget(
 			lines.push(`${indent}# Add day headers`);
 			const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 			days.forEach((day: string) => {
-				lines.push(`${indent}self.${widgetName}.add_widget(Label(text="${day}", size_hint_y=None, height=30))`);
+				lines.push(`${indent}self.${widgetName}.add_widget(Label(text="${escapePyString(day)}", size_hint_y=None, height=30))`);
 			});
 			lines.push(`${indent}# Add placeholder day buttons`);
 			lines.push(`${indent}for day in range(1, 32):`);
@@ -1042,8 +1086,8 @@ function generateSpecializedWidget(
 			const dsbVal = String(widget.props.value || "0.0");
 			const dsbHint = String(widget.props.hint_text || "Float value...");
 			lines.push(`${indent}self.${widgetName} = TextInput(`);
-			lines.push(`${indent}    text="${dsbVal}",`);
-			lines.push(`${indent}    hint_text="${dsbHint}",`);
+			lines.push(`${indent}    text="${escapePyString(dsbVal)}",`);
+			lines.push(`${indent}    hint_text="${escapePyString(dsbHint)}",`);
 			lines.push(`${indent}    multiline=False,`);
 			lines.push(`${indent}    input_filter="float",`);
 			lines.push(`${indent}    size_hint=(None, None),`);
@@ -1057,7 +1101,7 @@ function generateSpecializedWidget(
 			const passHint = String(widget.props.hint_text || "Enter password...");
 			lines.push(`${indent}self.${widgetName} = TextInput(`);
 			lines.push(`${indent}    password=True,`);
-			lines.push(`${indent}    hint_text="${passHint}",`);
+			lines.push(`${indent}    hint_text="${escapePyString(passHint)}",`);
 			lines.push(`${indent}    multiline=False,`);
 			lines.push(`${indent}    size_hint=(None, None),`);
 			lines.push(`${indent}    size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}),`);
@@ -1071,7 +1115,7 @@ function generateSpecializedWidget(
 			const videoState = String(widget.props.state || "stop");
 			const videoVol = Number(widget.props.volume ?? 1.0);
 			lines.push(`${indent}self.${widgetName} = VideoPlayer(`);
-			if (videoSrc) lines.push(`${indent}    source="${videoSrc}",`);
+			if (videoSrc) lines.push(`${indent}    source="${escapePyString(videoSrc)}",`);
 			lines.push(`${indent}    state="${videoState}",`);
 			lines.push(`${indent}    volume=${videoVol},`);
 			lines.push(`${indent}    allow_fullscreen=False,`);
@@ -1095,7 +1139,7 @@ function generateSpecializedWidget(
 		}
 
 		default:
-			return [];
+			return [`${indent}# WARNING: Widget type '${widget.type}' is not supported by Kivy`];
 	}
 
 	return lines;
@@ -1152,6 +1196,7 @@ export function generateKivyCode(
 	lines.push("Kivy Application");
 	lines.push("Install: pip install kivy");
 	lines.push('"""');
+	lines.push("# ruff: noqa: F401, E402");
 	lines.push("");
 
 	// ---- Imports ----
@@ -1172,8 +1217,22 @@ export function generateKivyCode(
 		);
 	}
 	lines.push(...importLines);
+	if (!isMainForm) {
+		lines.push("from kivy.uix.popup import Popup");
+		lines.push("from kivy.clock import Clock");
+	}
 	lines.push("");
 	lines.push("");
+
+	// Add cross-form imports
+	if (options.siblingForms && options.siblingForms.length > 0) {
+		lines.push("# Other forms in this project");
+		for (const form of options.siblingForms) {
+			const moduleName = form.pyFileName.replace(/\.py$/, "");
+			lines.push(`from ${moduleName} import ${form.className}`);
+		}
+		lines.push("");
+	}
 
 	// ---- Determine all specialized widget types ----
 	const specializedWidgetTypes = [
@@ -1188,7 +1247,7 @@ export function generateKivyCode(
 		lines.push(`class ${options.className}(App):`);
 		lines.push("");
 		lines.push("    def build(self):");
-		lines.push(`        self.title = "${options.windowTitle}"`);
+		lines.push(`        self.title = "${escapePyString(options.windowTitle)}"`);
 		lines.push(`        root = FloatLayout(size=(${windowWidth}, ${windowHeight}))`);
 		lines.push("        # @NgPyForge:widget-begin");
 		lines.push("");
@@ -1273,12 +1332,12 @@ export function generateKivyCode(
 		generateEventHandlers(widgets, lines, windowHeight, specializedWidgetTypes);
 
 	} else {
-		// ---- Non-main form: just a FloatLayout subclass ----
-		lines.push(`class ${options.className}(FloatLayout):`);
+		// ---- Non-main form: Popup subclass (can be called from main via .open()) ----
+		lines.push(`class ${options.className}(Popup):`);
 		lines.push("");
 		lines.push("    def __init__(self, **kwargs):");
-		lines.push("        super().__init__(**kwargs)");
-		lines.push(`        self.size = (${windowWidth}, ${windowHeight})`);
+		lines.push(`        super().__init__(title="${escapePyString(options.windowTitle)}", size_hint=(None, None), size=(${windowWidth}, ${windowHeight}), **kwargs)`);
+		lines.push(`        content = FloatLayout(size=(${windowWidth}, ${windowHeight}))`);
 		lines.push("        # @NgPyForge:widget-begin");
 		lines.push("");
 
@@ -1300,11 +1359,11 @@ export function generateKivyCode(
 					if (specializedLines.length > 0) {
 						lines.push(...specializedLines);
 						if (widget.type === "messagebox") {
-							lines.push(`        self.add_widget(self.${widgetName}_button)`);
+							lines.push(`        content.add_widget(self.${widgetName}_button)`);
 						} else if (widget.type === "timer") {
 							// Timer has no visual widget
 						} else {
-							lines.push(`        self.add_widget(self.${widgetName})`);
+							lines.push(`        content.add_widget(self.${widgetName})`);
 						}
 						lines.push("");
 						continue;
@@ -1326,12 +1385,13 @@ export function generateKivyCode(
 					lines.push(`        self.${widgetName}.bind(size=self.${widgetName}.setter('text_size'))`);
 				}
 
-				lines.push(`        self.add_widget(self.${widgetName})`);
+				lines.push(`        content.add_widget(self.${widgetName})`);
 				lines.push("");
 			}
 		}
 
 		lines.push("        # @NgPyForge:widget-end");
+		lines.push("        self.content = content");
 
 		// MARKER: everything from here on is in the "user zone" — preserved on widget sync
 		lines.push("    # @NgPyForge:user-section");
@@ -1342,13 +1402,23 @@ export function generateKivyCode(
 	}
 
 	// ---- Main entry point ----
+	lines.push("");
+	lines.push("");
+	lines.push('if __name__ == "__main__":');
 	if (isMainForm) {
-		lines.push("");
-		lines.push("");
-		lines.push('if __name__ == "__main__":');
 		lines.push(`    ${options.className}().run()`);
-		lines.push("");
+	} else {
+		// Non-main forms extend Popup — open it from a minimal App
+		lines.push(`    class _PreviewApp(App):`);
+		lines.push(`        def build(self):`);
+		lines.push(`            self.title = "${escapePyString(options.windowTitle)}"`);
+		lines.push(`            root = FloatLayout()`);
+		lines.push(`            popup = ${options.className}()`);
+		lines.push(`            Clock.schedule_once(lambda dt: popup.open(), 0)`);
+		lines.push(`            return root`);
+		lines.push(`    _PreviewApp().run()`);
 	}
+	lines.push("");
 
 	return lines.join("\n");
 }
@@ -1395,9 +1465,11 @@ function generateEventBindings(
 		return;
 	}
 
-	// Default event bindings
+	// Default event bindings — only emit if the user has defined events or an explicit command.
+	// Without either, a fresh widget should NOT auto-wire to a non-existent handler.
+	const hasCommand = widget.props.command && String(widget.props.command).trim();
 	const bindings = defaultBindings[widget.type];
-	if (bindings) {
+	if (bindings && hasCommand) {
 		bindings.forEach((binding: string) => {
 			lines.push(`${indent}self.${widgetName}.bind(${binding}=self.${widgetName}_handler)`);
 		});
@@ -1440,6 +1512,17 @@ function generateEventHandlers(
 
 			// Skip default handlers if widget has custom events
 			if (widget.events && Object.keys(widget.events).length > 0) {
+				continue;
+			}
+
+			// For basic interactive widgets, only generate stubs if the user
+			// has defined an explicit command prop. A fresh widget with no
+			// events and no command should NOT get auto-generated handler stubs.
+			const hasCommand = widget.props.command && String(widget.props.command).trim();
+			const basicTypes = ["button", "checkbox", "radio", "switch", "toggle",
+				"slider", "spinbox", "combobox", "listbox", "entry", "textarea",
+				"datepicker", "timepicker"];
+			if (basicTypes.includes(widget.type) && !hasCommand) {
 				continue;
 			}
 
@@ -1708,15 +1791,37 @@ function generateEventHandlers(
 		lines.push("");
 		eventHandlers.forEach((handlerCode: string, handlerName: string) => {
 			if (handlerCode && handlerCode.trim()) {
-				// Include the custom handler code
-				const codeLines = handlerCode.split("\n");
-				codeLines.forEach((line: string) => {
-					if (line.trim()) {
-						lines.push(`    ${line}`);
+				// Detect whether the stored code already includes a `def` line
+				// (prebuilt handlers do; user-typed body-only code does not).
+				const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(handlerCode);
+
+				if (hasDefLine) {
+					// Treat as a complete method — just re-indent to class level
+					const codeLines = handlerCode.split("\n");
+					codeLines.forEach((line: string) => {
+						if (line.trim()) {
+							lines.push(`    ${line}`);
+						} else {
+							lines.push("");
+						}
+					});
+				} else {
+					// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
+					lines.push(`    def ${handlerName}(self, instance):`);
+					const codeLines = handlerCode.split("\n");
+					const nonEmpty = codeLines.filter((l: string) => l.trim()).length > 0;
+					if (nonEmpty) {
+						codeLines.forEach((line: string) => {
+							if (line.trim()) {
+								lines.push(`        ${line}`);
+							} else {
+								lines.push("");
+							}
+						});
 					} else {
-						lines.push("");
+						lines.push(`        pass`);
 					}
-				});
+				}
 			} else {
 				// Empty stub fallback
 				lines.push(`    def ${handlerName}(self, instance, *args):`);

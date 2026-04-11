@@ -56,11 +56,8 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
 			future: [previousEntry, ...future],
 		});
 
-		// Return the previous state (one before the popped one)
-		if (past.length > 1) {
-			return past[past.length - 2].widgets;
-		}
-		return []; // Return empty if we're at the beginning
+		// Return the state we're restoring to
+		return previousEntry.widgets;
 	},
 
 	redo: () => {

@@ -9,10 +9,12 @@ import {
 	readdirSync,
 	statSync,
 } from "fs";
-import { join, dirname } from "path";
+import { join, dirname, resolve } from "path";
 import { tmpdir } from "os";
 import { v4 as uuidv4 } from "uuid";
 import { registerProcess, removeProcess } from "@/lib/processManager";
+import { getSafeEnv } from "@/lib/safeEnv";
+import { checkRateLimit } from "@/lib/rateLimit";
 
 function sseEvent(event: string, data: object): string {
 	return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -37,6 +39,13 @@ function cleanupTempDir(dir: string): void {
 }
 
 export async function POST(request: NextRequest) {
+	if (!checkRateLimit("python-execute", 20, 60_000)) {
+		return NextResponse.json(
+			{ error: "Rate limit exceeded. Try again shortly." },
+			{ status: 429 },
+		);
+	}
+
 	let body: {
 		code?: string;
 		files?: Array<{ path: string; content: string; isBinary?: boolean }>;
@@ -79,6 +88,13 @@ export async function POST(request: NextRequest) {
 			// Multi-file execution: create full directory structure
 			for (const file of files!) {
 				const filePath = join(tempDir, file.path);
+				const resolved = resolve(filePath);
+				if (!resolved.startsWith(resolve(tempDir))) {
+					return NextResponse.json(
+						{ error: "Invalid file path" },
+						{ status: 400 },
+					);
+				}
 				const fileDir = dirname(filePath);
 
 				// Create directories if needed
@@ -116,7 +132,7 @@ export async function POST(request: NextRequest) {
 
 			const proc = spawn(pythonPath, [scriptPath], {
 				cwd: tempDir,
-				env: { ...process.env, PYTHONUNBUFFERED: "1" },
+				env: getSafeEnv({ PYTHONUNBUFFERED: "1" }),
 			});
 
 			registerProcess(processId, proc);

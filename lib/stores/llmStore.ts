@@ -73,8 +73,8 @@ const defaultSettings: LLMSettings = {
 	anthropicApiKey: "",
 	anthropicModel: "claude-3-5-sonnet-20241022",
 
-	ollamaBaseUrl: "http://spark-245d.local:11434",
-	ollamaModel: "nemotron-3-nano",
+	ollamaBaseUrl: "http://localhost:11434",
+	ollamaModel: "llama3",
 
 	enableCompletions: true,
 	enableChat: true,

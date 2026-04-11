@@ -162,6 +162,8 @@ export function EditorPane({ paneId = "left" }: EditorPaneProps) {
 				onChange={handleContentChange}
 				language={config.language}
 				linting={config.linting}
+				fileId={fileIdToDisplay || undefined}
+				fileName={activeNode.name}
 			/>
 		</div>
 	);

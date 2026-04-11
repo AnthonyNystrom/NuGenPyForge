@@ -3,6 +3,9 @@ import { spawn } from "child_process";
 import { tmpdir } from "os";
 import { join } from "path";
 import { v4 as uuidv4 } from "uuid";
+import { getSafeEnv } from "@/lib/safeEnv";
+import { checkRateLimit } from "@/lib/rateLimit";
+import { registerProcess, removeProcess } from "@/lib/processManager";
 
 function sseEvent(event: string, data: object): string {
 	return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -18,6 +21,13 @@ export async function POST(request: NextRequest) {
 		body = await request.json();
 	} catch {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+	}
+
+	if (!checkRateLimit("terminal-execute", 30, 60_000)) {
+		return NextResponse.json(
+			{ error: "Rate limit exceeded. Try again shortly." },
+			{ status: 429 },
+		);
 	}
 
 	const { command, workingDirectory } = body;
@@ -45,10 +55,11 @@ export async function POST(request: NextRequest) {
 
 			const proc = spawn(shell, shellArgs, {
 				cwd,
-				env: { ...process.env },
+				env: getSafeEnv(),
 				shell: false,
 			});
 
+			registerProcess(processId, proc);
 			controller.enqueue(encoder.encode(sseEvent("started", { processId })));
 
 			proc.stdout.on("data", (data: Buffer) => {
@@ -74,6 +85,7 @@ export async function POST(request: NextRequest) {
 			});
 
 			proc.on("close", (exitCode: number | null) => {
+				removeProcess(processId);
 				try {
 					controller.enqueue(
 						encoder.encode(sseEvent("exit", { code: exitCode ?? 1 })),
@@ -85,6 +97,7 @@ export async function POST(request: NextRequest) {
 			});
 
 			proc.on("error", (err: Error) => {
+				removeProcess(processId);
 				try {
 					controller.enqueue(
 						encoder.encode(sseEvent("error", { message: err.message })),

@@ -10,6 +10,20 @@ import type { Widget } from '../types/widget';
 import { shouldIncludeProperty, isLayoutProperty } from './propertyCategories';
 
 /**
+ * Escape a string value for safe embedding inside a Python double-quoted string.
+ * Does NOT add surrounding quotes — callers wrap with " or ' themselves.
+ */
+export function escapePyString(value: string | undefined | null): string {
+	if (value == null) return "";
+	return value
+		.replace(/\\/g, "\\\\")
+		.replace(/"/g, '\\"')
+		.replace(/\n/g, "\\n")
+		.replace(/\r/g, "\\r")
+		.replace(/\t/g, "\\t");
+}
+
+/**
  * Format a property value for Python code generation
  *
  * Converts JavaScript values to their Python equivalents:

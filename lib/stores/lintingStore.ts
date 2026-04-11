@@ -1,10 +1,18 @@
 import { create } from "zustand";
-import type { Diagnostic } from "@codemirror/lint";
+
+/** Framework-agnostic diagnostic — works with both CodeMirror and Monaco */
+export interface EditorDiagnostic {
+	from: number;
+	to: number;
+	severity: "error" | "warning" | "info" | "hint";
+	message: string;
+	source?: string;
+}
 
 interface FileDiagnostics {
 	fileId: string;
 	fileName: string;
-	diagnostics: Diagnostic[];
+	diagnostics: EditorDiagnostic[];
 	timestamp: number;
 }
 
@@ -16,7 +24,7 @@ interface LintingState {
 	setFileDiagnostics: (
 		fileId: string,
 		fileName: string,
-		diagnostics: Diagnostic[],
+		diagnostics: EditorDiagnostic[],
 	) => void;
 
 	// Clear diagnostics for a specific file
@@ -30,6 +38,9 @@ interface LintingState {
 
 	// Clear all diagnostics
 	clearAllDiagnostics: () => void;
+
+	// Remove diagnostics for files that no longer exist
+	pruneDeletedFiles: (validFileIds: Set<string>) => void;
 }
 
 export const useLintingStore = create<LintingState>((set, get) => ({
@@ -66,5 +77,19 @@ export const useLintingStore = create<LintingState>((set, get) => ({
 
 	clearAllDiagnostics: () => {
 		set({ fileDiagnostics: new Map() });
+	},
+
+	pruneDeletedFiles: (validFileIds) => {
+		set((state) => {
+			const newMap = new Map(state.fileDiagnostics);
+			let pruned = false;
+			for (const key of newMap.keys()) {
+				if (!validFileIds.has(key)) {
+					newMap.delete(key);
+					pruned = true;
+				}
+			}
+			return pruned ? { fileDiagnostics: newMap } : state;
+		});
 	},
 }));

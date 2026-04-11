@@ -1,5 +1,4 @@
-import { hoverTooltip } from "@codemirror/view";
-import { EditorView } from "@codemirror/view";
+import type * as monacoNs from "monaco-editor";
 
 /**
  * Documentation for tkinter widgets
@@ -103,9 +102,9 @@ const PYTHON_METHOD_DOCS: Record<string, string> = {
 };
 
 /**
- * Combine all documentation sources
+ * Combined documentation lookup from all sources
  */
-const ALL_DOCS = {
+const ALL_DOCS: Record<string, string> = {
 	...TKINTER_DOCS,
 	...CUSTOMTKINTER_DOCS,
 	...PYQT5_DOCS,
@@ -113,47 +112,41 @@ const ALL_DOCS = {
 };
 
 /**
- * Create hover tooltip extension for Python code
+ * Register a hover provider for Python in Monaco.
+ *
+ * Returns an IDisposable that can be used to unregister the provider.
  */
-export function createHoverTooltips() {
-	return hoverTooltip((view, pos, side) => {
-		const { state } = view;
-		const word = state.wordAt(pos);
+let hoverDisposable: monacoNs.IDisposable | null = null;
 
-		if (!word) return null;
+export function registerHoverProvider(
+	monaco: typeof monacoNs,
+): monacoNs.IDisposable {
+	if (hoverDisposable) return hoverDisposable;
+	hoverDisposable = monaco.languages.registerHoverProvider("python", {
+		provideHover(
+			model: monacoNs.editor.ITextModel,
+			position: monacoNs.Position,
+		): monacoNs.languages.Hover | null {
+			const wordInfo = model.getWordAtPosition(position);
+			if (!wordInfo) return null;
 
-		const wordText = state.doc.sliceString(word.from, word.to);
-		const doc = ALL_DOCS[wordText];
+			const doc = ALL_DOCS[wordInfo.word];
+			if (!doc) return null;
 
-		if (!doc) return null;
-
-		return {
-			pos: word.from,
-			end: word.to,
-			above: true,
-			create() {
-				const dom = document.createElement("div");
-				dom.className = "cm-tooltip-hover";
-				dom.textContent = doc;
-				return { dom };
-			},
-		};
+			return {
+				range: new monaco.Range(
+					position.lineNumber,
+					wordInfo.startColumn,
+					position.lineNumber,
+					wordInfo.endColumn,
+				),
+				contents: [
+					{
+						value: `**${wordInfo.word}**\n\n${doc}`,
+					},
+				],
+			};
+		},
 	});
+	return hoverDisposable;
 }
-
-/**
- * Theme for hover tooltips
- */
-export const hoverTooltipTheme = EditorView.baseTheme({
-	".cm-tooltip-hover": {
-		backgroundColor: "var(--surface)",
-		border: "1px solid var(--border)",
-		borderRadius: "6px",
-		padding: "6px 10px",
-		fontSize: "12px",
-		maxWidth: "400px",
-		color: "var(--foreground)",
-		boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-		lineHeight: "1.5",
-	},
-});

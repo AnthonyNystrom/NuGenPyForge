@@ -352,11 +352,17 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 					),
 				});
 				// Sync to project.json
-				setTimeout(() => {
+				queueMicrotask(() => {
 					const { updateProjectJson } = require("../projectInitializer");
 					updateProjectJson();
-				}, 0);
+				});
 			}
+
+			// Prune stale diagnostics for deleted files
+			const { useLintingStore } = require("./lintingStore");
+			const currentNodes = get().nodes;
+			const validFileIds = new Set(Object.keys(currentNodes));
+			useLintingStore.getState().pruneDeletedFiles(validFileIds);
 		}
 
 		// Clean up empty asset folders (images/, fonts/, files/, assets/)
@@ -446,10 +452,10 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 					},
 				});
 				// Sync to project.json
-				setTimeout(() => {
+				queueMicrotask(() => {
 					const { updateProjectJson } = require("../projectInitializer");
 					updateProjectJson();
-				}, 0);
+				});
 			}
 		}
 	},
@@ -672,7 +678,11 @@ if (typeof window !== "undefined" && isIndexedDBAvailable()) {
 	);
 
 	// Subscribe to changes and save with debouncing
-	useFileSystemStore.subscribe((state) => {
+	// Guard against duplicate subscriptions during HMR
+	if ((globalThis as any).__fsStoreUnsub) {
+		(globalThis as any).__fsStoreUnsub();
+	}
+	(globalThis as any).__fsStoreUnsub = useFileSystemStore.subscribe((state) => {
 		// Clear existing timeout
 		if (saveTimeout) {
 			clearTimeout(saveTimeout);

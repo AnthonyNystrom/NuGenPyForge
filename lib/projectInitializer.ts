@@ -2,7 +2,7 @@ import { useFileSystemStore } from "./stores/fileSystemStore";
 import { useProjectStore } from "./stores/projectStore";
 import { useWidgetStore } from "./stores";
 import { useResourceStore } from "./stores/resourceStore";
-import { FormDefinition } from "./types";
+import { FormDefinition, ProjectTemplate } from "./types";
 import { generateTkinterCode } from "./generators/tkinter";
 import { generatePyQtCode } from "./generators/pyqt";
 import { generateCustomTkinterCode } from "./generators/customtkinter";
@@ -133,6 +133,55 @@ export function initializeProjectFileSystem(): string {
  * Falls back to initializeProjectFileSystem() if the project has no forms
  * (legacy projects from before multi-form support).
  */
+/**
+ * Load a multi-form project template into the current project.
+ *
+ * Sets up the project's forms list, then delegates to restoreProjectFileSystem
+ * to create all the file system entries (per-form .json, .py, .ngpf).
+ *
+ * Each form in the template gets fresh UUIDs so multiple instances can coexist.
+ * Returns the new root folder ID, or null if the template has no forms.
+ */
+export function loadMultiFormTemplate(template: ProjectTemplate): string | null {
+	if (!template.forms || template.forms.length === 0) return null;
+
+	const { setForms, setActiveForm, updateFramework } = useProjectStore.getState();
+
+	// Apply framework first so generated code uses the right framework
+	updateFramework(template.framework);
+
+	// Generate fresh IDs for forms and widgets so the template can be loaded
+	// multiple times without ID collisions.
+	const freshForms: FormDefinition[] = [];
+	const ngpfData: Record<string, string> = {};
+
+	for (const fw of template.forms) {
+		const newForm: FormDefinition = {
+			...fw.form,
+			id: uuidv4(),
+		};
+		freshForms.push(newForm);
+
+		const freshWidgets = fw.widgets.map((w) => ({
+			...w,
+			id: uuidv4(),
+		}));
+		ngpfData[newForm.name] = JSON.stringify(
+			{ widgets: freshWidgets, canvasSize: newForm.canvasSize },
+			null,
+			2,
+		);
+	}
+
+	// Register forms in the project store BEFORE restoring file system,
+	// because restoreProjectFileSystem reads currentProject.forms.
+	setForms(freshForms);
+	const mainForm = freshForms.find((f) => f.isMain) || freshForms[0];
+	setActiveForm(mainForm.id);
+
+	return restoreProjectFileSystem(ngpfData);
+}
+
 export function restoreProjectFileSystem(
 	ngpfData: Record<string, string>,
 ): string {
@@ -606,6 +655,18 @@ function generateCode(
 	widgets: any[],
 	options: any,
 ): string {
+	// Auto-inject siblingForms so the MAIN form can import secondary forms.
+	// Secondary forms do NOT import other forms — they are called by main.
+	// This is one-way to prevent circular imports.
+	if (!options.siblingForms && options.isMainForm !== false) {
+		const { currentProject } = useProjectStore.getState();
+		const forms = currentProject.forms || [];
+		if (forms.length > 1) {
+			options.siblingForms = forms
+				.filter((f: any) => f.className !== options.className)
+				.map((f: any) => ({ className: f.className, pyFileName: f.pyFileName }));
+		}
+	}
 	switch (framework) {
 		case "tkinter":
 			return generateTkinterCode(widgets, options);

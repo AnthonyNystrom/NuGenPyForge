@@ -272,7 +272,7 @@ export function Canvas() {
 
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [selectedIds, widgets, push, moveWidget, selectWidget, deselectAll]);
+	}, [selectedIds, widgets, push, moveWidget, selectWidget, deselectAll, canvasSize, toggleGrid, toggleGridSnap, toggleRulers, zoomIn, zoomOut, resetZoom]);
 
 	// Zoom with mouse wheel
 	const handleWheel = useCallback((e: React.WheelEvent) => {

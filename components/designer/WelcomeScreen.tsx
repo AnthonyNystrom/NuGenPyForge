@@ -1,16 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { FolderOpen, Plus, Clock, X } from "lucide-react";
+import { FolderOpen, Plus, Clock, X, BookOpen } from "lucide-react";
 import { useProjectStore } from "@/lib/stores/projectStore";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useWidgetStore } from "@/lib/stores/widgetStore";
 import { useCodeEditorStore } from "@/lib/stores/codeEditorStore";
 import { NewProjectModal } from "@/components/modals/NewProjectModal";
+import { ExamplesModal } from "@/components/modals/ExamplesModal";
 import type { ProjectSettings } from "@/components/modals/NewProjectModal";
 
 export function WelcomeScreen() {
 	const [showNewProject, setShowNewProject] = useState(false);
+	const [showExamples, setShowExamples] = useState(false);
 	const [isElectronMac, setIsElectronMac] = useState(false);
 	const { recentProjects, openRecentProject, removeFromRecentProjects } = useProjectStore();
 
@@ -93,6 +95,13 @@ export function WelcomeScreen() {
 								<Plus size={16} />
 								New Project
 							</button>
+							<button
+								onClick={() => setShowExamples(true)}
+								className="flex items-center gap-3 px-4 py-2.5 rounded-md bg-surface border border-border hover:bg-surface-hover transition-colors text-sm font-medium text-foreground"
+							>
+								<BookOpen size={16} />
+								Browse Examples
+							</button>
 						</div>
 
 						{/* Recent projects */}
@@ -135,6 +144,11 @@ export function WelcomeScreen() {
 					onCreate={handleCreate}
 				/>
 			)}
+
+			<ExamplesModal
+				isOpen={showExamples}
+				onClose={() => setShowExamples(false)}
+			/>
 		</div>
 	);
 }

@@ -154,10 +154,10 @@ export const useProjectStore = create<ProjectState>()(
 
 				// Sync to project.json
 				if (typeof window !== "undefined") {
-					setTimeout(() => {
+					queueMicrotask(() => {
 						const { updateProjectJson } = require("../projectInitializer");
 						updateProjectJson();
-					}, 0);
+					});
 				}
 			},
 
@@ -189,11 +189,10 @@ export const useProjectStore = create<ProjectState>()(
 				// This ensures main.py updates when user changes framework dropdown
 				// But ONLY if the framework actually changed (to avoid infinite loops)
 				if (frameworkChanged && typeof window !== "undefined") {
-					// Use setTimeout to ensure state update completes first
-					setTimeout(() => {
+					queueMicrotask(() => {
 						const { syncFrameworkToFileSystem } = require("../widgetSync");
 						syncFrameworkToFileSystem();
-					}, 0);
+					});
 				}
 			},
 

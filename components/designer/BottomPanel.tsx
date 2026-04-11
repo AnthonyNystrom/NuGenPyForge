@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef, useEffect } from "react";
 import { Terminal, Code, X } from "lucide-react";
 import { useExecutionStore } from "@/lib/stores";
 import { TerminalPanel } from "./TerminalPanel";
@@ -14,6 +14,16 @@ export function BottomPanel() {
 		useExecutionStore();
 	const [activeTab, setActiveTab] = useState<BottomPanelTab>("terminal");
 	const [isResizing, setIsResizing] = useState(false);
+
+	// Cleanup refs for resize listeners (prevent leaks on unmount)
+	const cleanupFnsRef = useRef<(() => void)[]>([]);
+
+	useEffect(() => {
+		return () => {
+			cleanupFnsRef.current.forEach((fn) => fn());
+			cleanupFnsRef.current = [];
+		};
+	}, []);
 
 	const startResize = useCallback(
 		(e: React.MouseEvent) => {
@@ -29,11 +39,14 @@ export function BottomPanel() {
 				setTerminalHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setIsResizing(false);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);

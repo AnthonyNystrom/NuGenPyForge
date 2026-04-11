@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useEffect } from "react";
+import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
 import { ChevronDown, ChevronRight, ChevronUp, Bot, SquareArrowOutUpRight } from "lucide-react";
 import { Toolbar } from "./Toolbar";
 import { WidgetPalette } from "./WidgetPalette";
@@ -24,6 +24,10 @@ import { useCodeEditorStore, useExecutionStore } from "@/lib/stores";
 import { ensureProjectFileSystem, flushCurrentForm, loadWidgetsFromFileSystem } from "@/lib/widgetSync";
 import { useProjectStore } from "@/lib/stores/projectStore";
 import { QuickFileOpener } from "@/components/modals/QuickFileOpener";
+import { ExamplesModal } from "@/components/modals/ExamplesModal";
+import { ProjectHealthModal } from "@/components/modals/ProjectHealthModal";
+import { BuildWizardModal } from "@/components/modals/BuildWizardModal";
+import { GuidedTour, hasCompletedTour, resetTourCompletion } from "./GuidedTour";
 import { CommandPalette, useCommandPalette, type PaletteCommand } from "./CommandPalette";
 import { AIChatPanel } from "./AIChatPanel";
 import { ProblemsPanel } from "./ProblemsPanel";
@@ -44,7 +48,6 @@ import {
 	changeZIndex,
 } from "@/lib/widgetActions";
 import { EVENT_HANDLERS, getHandlersForWidget, generateEventHandlerCode } from "@/lib/eventHandlers";
-import { insertSnippet } from "@/lib/editorActions";
 import { useCodeEditorStore as useEditorStore } from "@/lib/stores/codeEditorStore";
 
 export function DesignerLayout() {
@@ -90,8 +93,30 @@ export function DesignerLayout() {
 	// Panel resize state
 	const [resizingPanel, setResizingPanel] = useState<'property' | 'code' | 'problems' | 'docs' | 'metrics' | 'livePreview' | null>(null);
 
+	// Cleanup refs for resize listeners (prevent leaks on unmount)
+	const cleanupFnsRef = useRef<(() => void)[]>([]);
+
+	useEffect(() => {
+		return () => {
+			cleanupFnsRef.current.forEach((fn) => fn());
+			cleanupFnsRef.current = [];
+		};
+	}, []);
+
 	// Quick file opener state
 	const [quickFileOpenerOpen, setQuickFileOpenerOpen] = useState(false);
+	const [examplesModalOpen, setExamplesModalOpen] = useState(false);
+	const [tourOpen, setTourOpen] = useState(false);
+	const [healthModalOpen, setHealthModalOpen] = useState(false);
+	const [buildModalOpen, setBuildModalOpen] = useState(false);
+
+	// Auto-open the guided tour for first-time users (after a small delay so the
+	// layout has fully rendered and target elements have stable positions).
+	useEffect(() => {
+		if (hasCompletedTour()) return;
+		const timer = setTimeout(() => setTourOpen(true), 600);
+		return () => clearTimeout(timer);
+	}, []);
 
 	// Load saved states from localStorage after mount (avoid hydration mismatch)
 	useEffect(() => {
@@ -474,6 +499,37 @@ export function DesignerLayout() {
 				action: () => setQuickFileOpenerOpen(true),
 			},
 			{
+				id: "browse-examples",
+				name: "Browse Examples",
+				description: "Open the examples gallery to learn from working projects",
+				keywords: ["examples", "templates", "learn", "tutorial", "multi-form"],
+				action: () => setExamplesModalOpen(true),
+			},
+			{
+				id: "show-tour",
+				name: "Show Guided Tour",
+				description: "Replay the welcome tour for first-time users",
+				keywords: ["tour", "welcome", "tutorial", "help", "onboarding"],
+				action: () => {
+					resetTourCompletion();
+					setTourOpen(true);
+				},
+			},
+			{
+				id: "project-health",
+				name: "Project Health",
+				description: "Scan the project for issues and view statistics",
+				keywords: ["health", "lint", "check", "diagnose", "issues", "report"],
+				action: () => setHealthModalOpen(true),
+			},
+			{
+				id: "build-app",
+				name: "Build Standalone App",
+				description: "Package the project as a standalone executable using PyInstaller",
+				keywords: ["build", "package", "pyinstaller", "exe", "executable", "distribute", "ship"],
+				action: () => setBuildModalOpen(true),
+			},
+			{
 				id: "toggle-file-explorer",
 				name: "Toggle File Explorer",
 				description: "Show/hide the file explorer panel",
@@ -703,11 +759,14 @@ export function DesignerLayout() {
 				setSidebarWidth(newWidth);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setIsResizing(false);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -732,11 +791,14 @@ export function DesignerLayout() {
 				setLeftSidebarWidth(newWidth);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setIsLeftSidebarResizing(false);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -759,11 +821,14 @@ export function DesignerLayout() {
 				setPropertyPanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -785,11 +850,14 @@ export function DesignerLayout() {
 				setLivePreviewPanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -811,11 +879,14 @@ export function DesignerLayout() {
 				setCodePanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -837,11 +908,14 @@ export function DesignerLayout() {
 				setProblemsPanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -863,11 +937,14 @@ export function DesignerLayout() {
 				setDocsPanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -889,11 +966,14 @@ export function DesignerLayout() {
 				setMetricsPanelHeight(newHeight);
 			};
 
-			const onMouseUp = () => {
+			const cleanup = () => {
 				setResizingPanel(null);
 				window.removeEventListener("mousemove", onMouseMove);
 				window.removeEventListener("mouseup", onMouseUp);
+				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
 			};
+			cleanupFnsRef.current.push(cleanup);
+			const onMouseUp = () => cleanup();
 
 			window.addEventListener("mousemove", onMouseMove);
 			window.addEventListener("mouseup", onMouseUp);
@@ -929,7 +1009,7 @@ export function DesignerLayout() {
 
 					{/* Widget Palette - Visible when Designer tab active */}
 					{isDesignerTabActive && !poppedPanels.widgets.isPopped && (
-						<div className="flex flex-col border-b border-border">
+						<div className="flex flex-col border-b border-border" data-tour="widget-palette">
 							<SectionHeader label="Widgets" panelId="widgets" isOpen={paletteOpen} onToggle={() => setPaletteOpen(!paletteOpen)} />
 							{paletteOpen && (
 								<div className="max-h-[30vh] overflow-auto">
@@ -973,7 +1053,7 @@ export function DesignerLayout() {
 				/>
 
 				{/* Center - TabBar + EditorPane(s) */}
-				<div className="flex-1 flex flex-col overflow-hidden relative">
+				<div className="flex-1 flex flex-col overflow-hidden relative" data-tour="canvas">
 					<TabBar />
 					<BreadcrumbBar />
 
@@ -1068,7 +1148,7 @@ export function DesignerLayout() {
 						{/* Property Panel - Only show in Designer mode */}
 						{isDesignerTabActive && !poppedPanels.properties.isPopped && (
 							<>
-								<div className="shrink-0 overflow-hidden" style={{ maxHeight: propertyPanelHeight }}>
+								<div className="shrink-0 overflow-hidden" style={{ maxHeight: propertyPanelHeight }} data-tour="property-panel">
 									<PropertyPanel onPopOut={() => popOut("properties")} />
 								</div>
 
@@ -1094,7 +1174,8 @@ export function DesignerLayout() {
 							<>
 								<div
 									className={`${aiChatOpen ? 'shrink-0' : 'flex-1'} overflow-auto`}
-									style={aiChatOpen ? { maxHeight: codePanelHeight } : undefined}>
+									style={aiChatOpen ? { maxHeight: codePanelHeight } : undefined}
+									data-tour="code-preview">
 									<CodePreview onPopOut={() => popOut("code-preview")} />
 								</div>
 
@@ -1283,6 +1364,27 @@ export function DesignerLayout() {
 			<QuickFileOpener
 				open={quickFileOpenerOpen}
 				onOpenChange={setQuickFileOpenerOpen}
+			/>
+
+			{/* Examples Modal */}
+			<ExamplesModal
+				isOpen={examplesModalOpen}
+				onClose={() => setExamplesModalOpen(false)}
+			/>
+
+			{/* First-run guided tour */}
+			<GuidedTour open={tourOpen} onClose={() => setTourOpen(false)} />
+
+			{/* Project health dashboard */}
+			<ProjectHealthModal
+				isOpen={healthModalOpen}
+				onClose={() => setHealthModalOpen(false)}
+			/>
+
+			{/* Build wizard */}
+			<BuildWizardModal
+				isOpen={buildModalOpen}
+				onClose={() => setBuildModalOpen(false)}
 			/>
 
 			{/* Command Palette */}

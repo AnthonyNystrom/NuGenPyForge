@@ -127,8 +127,8 @@ function mergeImports(
 	const deduped = mergedLines.filter((line) => {
 		const t = line.trim();
 		if (t.startsWith("import ") || t.startsWith("from ")) {
-			if (seenImports.has(line)) return false;
-			seenImports.add(line);
+			if (seenImports.has(t)) return false;
+			seenImports.add(t);
 		}
 		return true;
 	});

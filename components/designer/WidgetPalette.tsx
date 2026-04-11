@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import {
 	RectangleHorizontal,
 	Type,
@@ -145,30 +145,85 @@ export function WidgetPalette() {
 		[],
 	);
 
-	// Filter widget categories based on framework support
+	// Search query for filtering widgets and templates
+	const [searchQuery, setSearchQuery] = useState("");
+	const normalizedQuery = searchQuery.trim().toLowerCase();
+	const matchesQuery = (text: string) =>
+		!normalizedQuery || text.toLowerCase().includes(normalizedQuery);
+
+	// Filter widget categories based on framework support AND search query
 	const filteredCategories = useMemo(() => {
-		return widgetCategories.map((category) => ({
-			...category,
-			types: category.types.filter((widgetType) =>
-				isWidgetSupported(framework, widgetType as any)
-			),
-		})).filter((category) => category.types.length > 0);
-	}, [framework]);
+		return widgetCategories
+			.map((category) => ({
+				...category,
+				types: category.types.filter((widgetType) => {
+					if (!isWidgetSupported(framework, widgetType as any)) return false;
+					if (!normalizedQuery) return true;
+					const def = widgetDefinitions[widgetType as WidgetType];
+					if (!def) return false;
+					return (
+						matchesQuery(def.label) ||
+						matchesQuery(def.type) ||
+						matchesQuery(category.label)
+					);
+				}),
+			}))
+			.filter((category) => category.types.length > 0);
+	}, [framework, normalizedQuery, widgetDefinitions]);
 
-	// Filter templates based on framework compatibility
+	// Filter templates based on framework compatibility AND search query
 	const filteredTemplates = useMemo(() => {
-		return WIDGET_TEMPLATES.filter((template) =>
-			isTemplateCompatible(template, framework)
+		return WIDGET_TEMPLATES.filter(
+			(template) =>
+				isTemplateCompatible(template, framework) &&
+				(!normalizedQuery ||
+					matchesQuery(template.name) ||
+					matchesQuery(template.description || "")),
 		);
-	}, [framework]);
+	}, [framework, normalizedQuery]);
 
-	// Community widget submissions are web-only; no-op in desktop app
-	useEffect(() => {}, []);
+	const totalResults =
+		filteredCategories.reduce((sum, c) => sum + c.types.length, 0) +
+		filteredTemplates.length;
 
 	return (
 		<div className="flex flex-col bg-surface overflow-hidden h-full">
+			{/* Search */}
+			<div className="px-3 pt-3 pb-2 shrink-0">
+				<div className="relative">
+					<Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-foreground-muted pointer-events-none" />
+					<input
+						type="text"
+						value={searchQuery}
+						onChange={(e) => setSearchQuery(e.target.value)}
+						placeholder="Search widgets..."
+						className="w-full pl-8 pr-7 py-1.5 text-xs bg-background border border-border rounded-md text-foreground placeholder:text-foreground-muted focus:border-python-blue outline-none"
+						aria-label="Search widgets"
+					/>
+					{searchQuery && (
+						<button
+							type="button"
+							onClick={() => setSearchQuery("")}
+							className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-surface-hover text-foreground-muted"
+							title="Clear search"
+							aria-label="Clear search"
+						>
+							<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+								<path d="M18 6L6 18M6 6l12 12" />
+							</svg>
+						</button>
+					)}
+				</div>
+			</div>
+
 			{/* Widget List */}
 			<div className="flex-1 overflow-y-auto p-3">
+					{normalizedQuery && totalResults === 0 && (
+						<div className="text-xs text-foreground-muted text-center py-6">
+							No widgets match &quot;{searchQuery}&quot;
+						</div>
+					)}
+
 					{/* Templates Category - Only show if there are compatible templates */}
 					{filteredTemplates.length > 0 && (
 						<div className="mb-3">

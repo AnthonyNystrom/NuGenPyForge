@@ -1,6 +1,6 @@
 // Tkinter code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
-import { generateGenericParameters } from "./propertyFormatter";
+import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { tkinterEventMap } from "@/lib/events/tkinter-events";
 
@@ -16,7 +16,27 @@ const TK_PROPERTY_MAP: Record<string, string> = {
 	textColor: "fg",
 	borderColor: "highlightbackground",
 	borderWidth: "bd",
+	fontSize: "__SKIP__", // handled below as part of `font` tuple
+	fontWeight: "__SKIP__", // handled below as part of `font` tuple
 };
+
+/**
+ * Build a Tkinter font tuple from font/fontSize/fontWeight props.
+ * Returns null if no font props are set.
+ */
+function buildTkFont(widget: Widget): string | null {
+	const props = widget.props;
+	const family = (props.font as string) || (props.fontFamily as string);
+	const size = props.fontSize as number | undefined;
+	const weight = props.fontWeight as string | undefined;
+
+	if (!family && size == null && !weight) return null;
+
+	const familyStr = family || "TkDefaultFont";
+	const sizeStr = size != null ? `, ${size}` : "";
+	const weightStr = weight ? `, "${weight}"` : "";
+	return `("${escapePyString(familyStr)}"${sizeStr}${weightStr})`;
+}
 
 /**
  * Generate Tkinter widget properties using generic system
@@ -40,8 +60,19 @@ function generateTkProperties(
 	genericParams.forEach(param => {
 		const [key, value] = param.split('=');
 		const tkKey = TK_PROPERTY_MAP[key] || key;
+		// __SKIP__ marks props that are folded into another (e.g., fontSize → font tuple)
+		if (tkKey === "__SKIP__") return;
 		lines.push(`${indent}${tkKey}=${value},`);
 	});
+
+	// Build a single `font=("Family", size, "weight")` tuple from font/fontSize/fontWeight
+	// unless `font` is already in the special-cases skip list (handled by widget-specific code).
+	if (!specialCases.includes("font")) {
+		const fontTuple = buildTkFont(widget);
+		if (fontTuple) {
+			lines.push(`${indent}font=${fontTuple},`);
+		}
+	}
 
 	return lines;
 }
@@ -146,6 +177,7 @@ export function generateTkinterCode(
 		lines.push("pip install pillow");
 	}
 	lines.push('"""');
+	lines.push("# ruff: noqa: F401, E402");
 	lines.push("");
 	lines.push("import tkinter as tk");
 	lines.push("from tkinter import ttk");
@@ -170,6 +202,16 @@ export function generateTkinterCode(
 	lines.push("");
 	lines.push("");
 
+	// Add cross-form imports
+	if (options.siblingForms && options.siblingForms.length > 0) {
+		lines.push("# Other forms in this project");
+		for (const form of options.siblingForms) {
+			const moduleName = form.pyFileName.replace(/\.py$/, "");
+			lines.push(`from ${moduleName} import ${form.className}`);
+		}
+		lines.push("");
+	}
+
 	// Class definition
 	lines.push(`class ${options.className}:`);
 	if (options.isMainForm === false) {
@@ -179,7 +221,7 @@ export function generateTkinterCode(
 		lines.push("    def __init__(self, root):");
 		lines.push("        self.root = root");
 	}
-	lines.push(`        self.root.title("${options.windowTitle}")`);
+	lines.push(`        self.root.title("${escapePyString(options.windowTitle)}")`);
 	lines.push(
 		`        self.root.geometry("${options.windowSize.width}x${options.windowSize.height}")`,
 	);
@@ -307,9 +349,17 @@ export function generateTkinterCode(
 	widgets.forEach((widget) => {
 		const hasEvents = widget.events && Object.keys(widget.events).length > 0;
 		const command = widget.props.command as string;
-		if (command && command.trim()) {
+		const hasCommand = command && command.trim();
+		if (hasCommand) {
 			commands.add(command);
-		} else if (!hasEvents && ["button", "checkbox", "radio", "toggle", "switch", "messagebox"].includes(widget.type)) {
+		} else if (hasEvents && ["button", "checkbox", "radio", "toggle", "switch"].includes(widget.type)) {
+			// Widget has events defined in Event Editor but no explicit command prop —
+			// wire the default handler name so command= has a target
+			commands.add(`on_${widget.name}_click`);
+		}
+		// Basic widgets with NO events AND NO command: skip entirely (no auto-wiring)
+		// Specialized widgets always get stubs (their whole purpose is the handler)
+		if (!hasEvents && widget.type === "messagebox") {
 			commands.add(`on_${widget.name}_click`);
 		}
 		if (!hasEvents && widget.type === "filepicker") {
@@ -350,20 +400,38 @@ export function generateTkinterCode(
 	// Generate event handlers: use custom code if available, otherwise generate stub
 	commands.forEach((command) => {
 		if (customHandlers.has(command)) {
-			// Use custom handler code directly - it already has correct Python indentation
-			// We just need to add 4 spaces to each line for class-level indentation
 			const customCode = customHandlers.get(command)!;
+			// Detect whether the stored code already includes a `def` line
+			// (prebuilt handlers do; user-typed body-only code does not).
+			const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(customCode);
 
-			// Split by lines and add 4 spaces for class method level
-			const codeLines = customCode.split('\n');
-
-			codeLines.forEach((line) => {
-				if (line.trim()) {
-					lines.push('    ' + line);
+			if (hasDefLine) {
+				// Treat as a complete method — just re-indent to class level
+				const codeLines = customCode.split('\n');
+				codeLines.forEach((line) => {
+					if (line.trim()) {
+						lines.push('    ' + line);
+					} else {
+						lines.push('');
+					}
+				});
+			} else {
+				// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
+				lines.push(`    def ${command}(self):`);
+				const codeLines = customCode.split('\n');
+				const nonEmpty = codeLines.filter((l) => l.trim()).length > 0;
+				if (nonEmpty) {
+					codeLines.forEach((line) => {
+						if (line.trim()) {
+							lines.push('        ' + line);
+						} else {
+							lines.push('');
+						}
+					});
 				} else {
-					lines.push('');
+					lines.push('        pass');
 				}
-			});
+			}
 			lines.push("    ");
 		} else {
 			// Generate empty stub
@@ -379,14 +447,20 @@ export function generateTkinterCode(
 
 
 	// Main block
-	if (options.isMainForm !== false) {
-		lines.push("");
-		lines.push('if __name__ == "__main__":');
-		lines.push("    root = tk.Tk()");
+	lines.push("");
+	lines.push('if __name__ == "__main__":');
+	lines.push("    root = tk.Tk()");
+	if (options.isMainForm === false) {
+		// Hide the empty root window — only the Toplevel form should be visible
+		lines.push("    root.withdraw()");
 		lines.push(`    app = ${options.className}(root)`);
-		lines.push("    root.mainloop()");
-		lines.push("");
+		lines.push("    # Close the root when the form closes");
+		lines.push("    app.root.protocol('WM_DELETE_WINDOW', lambda: (app.root.destroy(), root.destroy()))");
+	} else {
+		lines.push(`    app = ${options.className}(root)`);
 	}
+	lines.push("    root.mainloop()");
+	lines.push("");
 
 	return lines.join("\n");
 }
@@ -398,9 +472,13 @@ function generateTkinterWidget(widget: Widget): string[] {
 
 	switch (widget.type) {
 		case "button":
+			// PhotoImage for image property (must be kept alive as instance attribute)
+			if (props.image) {
+				lines.push(`        self.${name}_img = tk.PhotoImage(file="${escapePyString(props.image as string)}")`);
+			}
 			lines.push(`        self.${name} = tk.Button(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Button"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Button")}",`);
 			if (props.bgColor && props.bgColor !== "#3b82f6") {
 				lines.push(`            bg="${props.bgColor}",`);
 			}
@@ -409,22 +487,33 @@ function generateTkinterWidget(widget: Widget): string[] {
 			}
 			if (props.font) {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
 			}
-			const btnCommand = (props.command as string) || `on_${name}_click`;
-			lines.push(`            command=self.${btnCommand}`);
+			if (props.image) {
+				lines.push(`            image=self.${name}_img,`);
+			}
+			const hasCommand = props.command && String(props.command).trim();
+			const hasEvents = widget.events && Object.keys(widget.events).length > 0;
+			if (hasCommand || hasEvents) {
+				const btnCommand = (props.command as string) || `on_${name}_click`;
+				lines.push(`            command=self.${btnCommand}`);
+			}
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
-			const buttonGenericProps = generateTkProperties(widget, "            ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'command']);
+			const buttonGenericProps = generateTkProperties(widget, "            ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'command', 'image']);
 			lines.push(...applyTkConfig(name, buttonGenericProps));
 						break;
 
 		case "label":
+			// PhotoImage for image property (must be kept alive as instance attribute)
+			if (props.image) {
+				lines.push(`        self.${name}_img = tk.PhotoImage(file="${escapePyString(props.image as string)}")`);
+			}
 			lines.push(`        self.${name} = tk.Label(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Label"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Label")}",`);
 			if (props.bgColor && props.bgColor !== "transparent") {
 				lines.push(`            bg="${props.bgColor}",`);
 			}
@@ -433,8 +522,11 @@ function generateTkinterWidget(widget: Widget): string[] {
 			}
 			if (props.font) {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
+			}
+			if (props.image) {
+				lines.push(`            image=self.${name}_img,`);
 			}
 			if (props.anchor) {
 				lines.push(`            anchor="${props.anchor}"`);
@@ -442,7 +534,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
-			const labelGenericProps = generateTkProperties(widget, "            ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'anchor']);
+			const labelGenericProps = generateTkProperties(widget, "            ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'anchor', 'image']);
 			lines.push(...applyTkConfig(name, labelGenericProps));
 						break;
 
@@ -451,11 +543,11 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self.root,`);
 			if (props.font) {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
 			}
 			if (props.show) {
-				lines.push(`            show="${props.show}",`);
+				lines.push(`            show="${escapePyString(props.show as string)}",`);
 			}
 			if (props.bgColor) {
 				lines.push(`            bg="${props.bgColor}",`);
@@ -467,7 +559,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(generateWidgetLayout(widget, name));
 			if (props.placeholder) {
 				lines.push(
-					`        self.${name}.insert(0, "${props.placeholder}")  # Placeholder text`,
+					`        self.${name}.insert(0, "${escapePyString(props.placeholder as string)}")  # Placeholder text`,
 				);
 			}
 // AUTO-GENERATED properties
@@ -496,12 +588,16 @@ function generateTkinterWidget(widget: Widget): string[] {
 
 		case "checkbox": {
 			const cbVarName = (props.variable as string) || `${name}_var`;
-			const cbCommand = (props.command as string) || `on_${name}_click`;
+			const hasCbCommand = props.command && String(props.command).trim();
+			const hasCbEvents = widget.events && Object.keys(widget.events).length > 0;
 			lines.push(`        self.${name} = tk.Checkbutton(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Checkbox"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Checkbox")}",`);
 			lines.push(`            variable=self.${cbVarName},`);
-			lines.push(`            command=self.${cbCommand}`);
+			if (hasCbCommand || hasCbEvents) {
+				const cbCommand = (props.command as string) || `on_${name}_click`;
+				lines.push(`            command=self.${cbCommand}`);
+			}
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
@@ -513,13 +609,17 @@ function generateTkinterWidget(widget: Widget): string[] {
 		case "radio": {
 			const rbVarName = (props.variable as string) || `${name}_var`;
 			const rbValue = (props.value as string) || name;
-			const rbCommand = (props.command as string) || `on_${name}_click`;
+			const hasRbCommand = props.command && String(props.command).trim();
+			const hasRbEvents = widget.events && Object.keys(widget.events).length > 0;
 			lines.push(`        self.${name} = tk.Radiobutton(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Radio Option"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Radio Option")}",`);
 			lines.push(`            variable=self.${rbVarName},`);
-			lines.push(`            value="${rbValue}",`);
-			lines.push(`            command=self.${rbCommand}`);
+			lines.push(`            value="${escapePyString(rbValue)}",`);
+			if (hasRbCommand || hasRbEvents) {
+				const rbCommand = (props.command as string) || `on_${name}_click`;
+				lines.push(`            command=self.${rbCommand}`);
+			}
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
@@ -552,7 +652,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self.root,`);
 			if (props.font) {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
 			}
 			if (props.wrap) {
@@ -623,7 +723,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`            selectmode="${selectMode}",`);
 			if (props.font) {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
 			}
 			if (props.bgColor) {
@@ -636,7 +736,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(generateWidgetLayout(widget, name));
 			// Insert items
 			listItems.forEach((item: string, index: number) => {
-				lines.push(`        self.${name}.insert(${index}, "${item.trim()}")`);
+				lines.push(`        self.${name}.insert(${index}, "${escapePyString(item.trim())}")`);
 			});
 // AUTO-GENERATED properties
 			const listboxGenericProps = generateTkProperties(widget, "            ", ['items', 'font', 'fontSize', 'selectMode']);
@@ -690,7 +790,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 				lines.push(`        from PIL import Image, ImageTk`);
 				lines.push(`        try:`);
 				lines.push(
-					`            self.${name}_img = Image.open("${imageSrc}")`,
+					`            self.${name}_img = Image.open("${escapePyString(imageSrc)}")`,
 				);
 				lines.push(
 					`            self.${name}_img = self.${name}_img.resize((${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}), Image.Resampling.LANCZOS)`,
@@ -730,7 +830,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			menus.forEach((menu) => {
 				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
 				lines.push(`        self.${name}_${menuVar} = tk.Menu(self.${name}, tearoff=0)`);
-				lines.push(`        self.${name}.add_cascade(label="${menu}", menu=self.${name}_${menuVar})`);
+				lines.push(`        self.${name}.add_cascade(label="${escapePyString(menu)}", menu=self.${name}_${menuVar})`);
 				const menuHandler = `on_${name}_${menuVar}_item`;
 				lines.push(`        self.${name}_${menuVar}.add_command(label="Item 1", command=self.${menuHandler})`);
 				lines.push(`        self.${name}_${menuVar}.add_command(label="Item 2", command=self.${menuHandler})`);
@@ -745,12 +845,12 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const cols = ((props.columns as string) || "Name,Value,Type").split(",").map((s) => s.trim());
 			lines.push(`        self.${name} = ttk.Treeview(`);
 			lines.push(`            self.root,`);
-			lines.push(`            columns=(${cols.map((c) => `"${c}"`).join(", ")}),`);
+			lines.push(`            columns=(${cols.map((c) => `"${escapePyString(c)}"`).join(", ")}),`);
 			lines.push(`            show="${props.heading !== false ? "headings" : "tree"}"`);
 			lines.push(`        )`);
 			cols.forEach((col) => {
-				lines.push(`        self.${name}.heading("${col}", text="${col}")`);
-				lines.push(`        self.${name}.column("${col}", width=80)`);
+				lines.push(`        self.${name}.heading("${escapePyString(col)}", text="${escapePyString(col)}")`);
+				lines.push(`        self.${name}.column("${escapePyString(col)}", width=80)`);
 			});
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
@@ -765,7 +865,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			tabs.forEach((tab, i) => {
 				const tabVar = `${name}_tab_${i}`;
 				lines.push(`        self.${tabVar} = tk.Frame(self.${name})`);
-				lines.push(`        self.${name}.add(self.${tabVar}, text="${tab}")`);
+				lines.push(`        self.${name}.add(self.${tabVar}, text="${escapePyString(tab)}")`);
 			});
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
@@ -777,7 +877,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 		case "labelframe":
 			lines.push(`        self.${name} = ttk.LabelFrame(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.labelText || "Group"}"`);
+			lines.push(`            text="${escapePyString(props.labelText as string || "Group")}"`);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 // AUTO-GENERATED properties
@@ -792,7 +892,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const msgCmd = (props.command as string) || `on_${name}_click`;
 			lines.push(`        self.${name} = tk.Button(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Show Message"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Show Message")}",`);
 			if (props.bgColor && props.bgColor !== "#3b82f6") {
 				lines.push(`            bg="${props.bgColor}",`);
 			}
@@ -804,7 +904,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(generateWidgetLayout(widget, name));
 			// Override the event handler with messagebox call
 			lines.push(`        # Note: ${msgCmd} shows a ${msgType} dialog`);
-			lines.push(`        # messagebox.show${msgType}("${msgTitle}", "${msgText}")`);
+			lines.push(`        # messagebox.show${msgType}("${escapePyString(msgTitle)}", "${escapePyString(msgText)}")`);
 // AUTO-GENERATED properties
 			const messageboxGenericProps = generateTkProperties(widget, "            ", ['text', 'bgColor', 'fgColor', 'command', 'messageType', 'messageTitle', 'messageText']);
 			lines.push(...applyTkConfig(name, messageboxGenericProps));
@@ -879,7 +979,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const sections = ((props.sections as string) || "Ready").split(",").map((s) => s.trim());
 			lines.push(`        self.${name} = tk.Label(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${sections.filter((s) => s !== "|").join("  |  ")}",`);
+			lines.push(`            text="${escapePyString(sections.filter((s) => s !== "|").join("  |  "))}",`);
 			lines.push(`            anchor="w",`);
 			lines.push(`            relief="${props.relief || "sunken"}",`);
 			lines.push(`            bd=1`);
@@ -900,7 +1000,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 					lines.push(`        ttk.Separator(self.${name}, orient="vertical").pack(side="left", fill="y", padx=2, pady=4)`);
 				} else {
 					const tbHandlerName = `on_${name}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-					lines.push(`        tk.Button(self.${name}, text="${item}", relief="flat", command=self.${tbHandlerName}).pack(side="left", padx=2, pady=2)`);
+					lines.push(`        tk.Button(self.${name}, text="${escapePyString(item)}", relief="flat", command=self.${tbHandlerName}).pack(side="left", padx=2, pady=2)`);
 				}
 			});
 // AUTO-GENERATED properties
@@ -956,7 +1056,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`        self.${name}_color = "${props.defaultColor || "#3b82f6"}"`);
 			lines.push(`        self.${name} = tk.Button(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Choose Color"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Choose Color")}",`);
 			lines.push(`            command=self.on_${name}_pick`);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -969,13 +1069,13 @@ function generateTkinterWidget(widget: Widget): string[] {
 		case "hyperlink":
 			lines.push(`        self.${name} = tk.Label(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "Click here"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "Click here")}",`);
 			lines.push(`            fg="${props.fgColor || "#3b82f6"}",`);
 			lines.push(`            cursor="hand2"`);
 			lines.push(`        )`);
 			lines.push(`        self.${name}.bind("<Button-1>", lambda e: self.on_${name}_click())`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        # Note: on_${name}_click opens webbrowser.open("${props.url || "https://example.com"}")`);
+			lines.push(`        # Note: on_${name}_click opens webbrowser.open("${escapePyString(props.url as string || "https://example.com")}")`);
 // AUTO-GENERATED properties
 			const hyperlinkGenericProps = generateTkProperties(widget, "            ", ['url', 'text', 'fgColor']);
 			lines.push(...applyTkConfig(name, hyperlinkGenericProps));
@@ -985,9 +1085,9 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`        self.${name}_seconds = 0`);
 			lines.push(`        self.${name} = tk.Label(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || "00:00:00"}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "00:00:00")}",`);
 			if (props.font) {
-				lines.push(`            font=("${props.font}", ${props.fontSize || 16}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
+				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 16}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
 			if (props.fgColor) {
 				lines.push(`            fg="${props.fgColor}",`);
@@ -1032,7 +1132,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`            highlightbackground="#d1d5db"`);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.create_text(${Math.round(widget.size.width / 2)}, ${Math.round(widget.size.height / 2)}, text="${props.chartTitle || "Chart"} (${props.chartType || "bar"})", fill="#9ca3af")`);
+			lines.push(`        self.${name}.create_text(${Math.round(widget.size.width / 2)}, ${Math.round(widget.size.height / 2)}, text="${escapePyString(String(props.chartTitle || "Chart"))} (${escapePyString(String(props.chartType || "bar"))})", fill="#9ca3af")`);
 // AUTO-GENERATED properties
 			const chartGenericProps = generateTkProperties(widget, "            ", ['bgColor', 'chartTitle', 'chartType']);
 			lines.push(...applyTkConfig(name, chartGenericProps));
@@ -1069,12 +1169,12 @@ function generateTkinterWidget(widget: Widget): string[] {
 				lines.push(`        # Table (Treeview in table mode)`);
 				lines.push(`        self.${name} = ttk.Treeview(`);
 				lines.push(`            self.root,`);
-				lines.push(`            columns=(${tableCols.map((c: string) => `"${c}"`).join(", ")}),`);
+				lines.push(`            columns=(${tableCols.map((c: string) => `"${escapePyString(c)}"`).join(", ")}),`);
 				lines.push(`            show="headings"`);
 				lines.push(`        )`);
 				tableCols.forEach((col: string) => {
-					lines.push(`        self.${name}.heading("${col}", text="${col}")`);
-					lines.push(`        self.${name}.column("${col}", width=100)`);
+					lines.push(`        self.${name}.heading("${escapePyString(col)}", text="${escapePyString(col)}")`);
+					lines.push(`        self.${name}.column("${escapePyString(col)}", width=100)`);
 				});
 				lines.push(generateWidgetLayout(widget, name));
 			}
@@ -1084,14 +1184,14 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`        # WebView placeholder - use tkinterweb: pip install tkinterweb`);
 			lines.push(`        # from tkinterweb import HtmlFrame`);
 			lines.push(`        # self.${name} = HtmlFrame(self.root, horizontal_scrollbar="auto")`);
-			lines.push(`        # self.${name}.load_url("${props.url || "https://www.example.com"}")`);
+			lines.push(`        # self.${name}.load_url("${escapePyString(props.url as string || "https://www.example.com")}")`);
 			lines.push(`        self.${name} = tk.Frame(`);
 			lines.push(`            self.root,`);
 			lines.push(`            bg="#f0f0f0",`);
 			lines.push(`            relief="sunken",`);
 			lines.push(`            bd=1`);
 			lines.push(`        )`);
-			lines.push(`        tk.Label(self.${name}, text="WebView: ${props.url || "https://example.com"}", bg="#f0f0f0").pack(pady=10)`);
+			lines.push(`        tk.Label(self.${name}, text="WebView: ${escapePyString(props.url as string || "https://example.com")}", bg="#f0f0f0").pack(pady=10)`);
 			lines.push(generateWidgetLayout(widget, name));
 			break;
 
@@ -1109,14 +1209,15 @@ function generateTkinterWidget(widget: Widget): string[] {
 		case "toggle":
 		case "switch": {
 			const tglVarName = (props.variable as string) || `${name}_var`;
-			const tglCommand = (props.command as string) || `on_${name}_click`;
+			const hasTglCommand = props.command && String(props.command).trim();
+			const hasTglEvents = widget.events && Object.keys(widget.events).length > 0;
 			lines.push(`        self.${name} = tk.Checkbutton(`);
 			lines.push(`            self.root,`);
-			lines.push(`            text="${props.text || ""}",`);
+			lines.push(`            text="${escapePyString(props.text as string || "")}",`);
 			lines.push(`            variable=self.${tglVarName},`);
 			if (props.font && props.font !== "Default") {
 				lines.push(
-					`            font=("${props.font}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
+					`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`,
 				);
 			}
 			if (props.bgColor && props.bgColor !== "transparent") {
@@ -1128,7 +1229,10 @@ function generateTkinterWidget(widget: Widget): string[] {
 			if (props.selectcolor) {
 				lines.push(`            selectcolor="${props.selectcolor}",`);
 			}
-			lines.push(`            command=self.${tglCommand}`);
+			if (hasTglCommand || hasTglEvents) {
+				const tglCommand = (props.command as string) || `on_${name}_click`;
+				lines.push(`            command=self.${tglCommand}`);
+			}
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
 			// AUTO-GENERATED properties
@@ -1141,8 +1245,8 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const omChoices = String(props.values || "Option 1,Option 2,Option 3").split(",").map((s: string) => s.trim());
 			const omSelected = String(props.selected || omChoices[0] || "Option 1");
 			lines.push(`        self.${name}_var = tk.StringVar(self)`);
-			lines.push(`        self.${name}_var.set("${omSelected}")`);
-			lines.push(`        self.${name} = tk.OptionMenu(self, self.${name}_var, ${omChoices.map((c: string) => `"${c}"`).join(", ")})`);
+			lines.push(`        self.${name}_var.set("${escapePyString(omSelected)}")`);
+			lines.push(`        self.${name} = tk.OptionMenu(self, self.${name}_var, ${omChoices.map((c: string) => `"${escapePyString(c)}"`).join(", ")})`);
 			lines.push(generateWidgetLayout(widget, name));
 			break;
 		}
@@ -1150,7 +1254,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 		case "passwordinput": {
 			lines.push(`        self.${name} = ttk.Entry(self, show="*")`);
 			if (props.placeholder) {
-				lines.push(`        # Placeholder: "${props.placeholder}"`);
+				lines.push(`        # Placeholder: "${escapePyString(props.placeholder as string)}"`);
 			}
 			lines.push(generateWidgetLayout(widget, name));
 			const passGenericProps = generateTkProperties(widget, "        ", ['placeholder']);
@@ -1180,18 +1284,18 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const idTitle = String(props.title || "Input");
 			const idPrompt = String(props.prompt || "Enter a value:");
 			const idDefault = String(props.defaultValue || "");
-			lines.push(`        self.${name} = ttk.Button(self, text="${idLabel}", command=self.${name}_handler)`);
+			lines.push(`        self.${name} = ttk.Button(self, text="${escapePyString(idLabel)}", command=self.${name}_handler)`);
 			lines.push(generateWidgetLayout(widget, name));
 			lines.push(`        # Handler for ${name}:`);
 			lines.push(`        # def ${name}_handler(self):`);
-			lines.push(`        #     result = simpledialog.askstring("${idTitle}", "${idPrompt}", initialvalue="${idDefault}")`);
+			lines.push(`        #     result = simpledialog.askstring("${escapePyString(idTitle)}", "${escapePyString(idPrompt)}", initialvalue="${escapePyString(idDefault)}")`);
 			lines.push(`        #     if result is not None:`);
 			lines.push(`        #         print(f"User entered: {result}")`);
 			break;
 		}
 
 		default:
-			lines.push(`        # TODO: Implement ${widget.type} widget`);
+			lines.push(`        # WARNING: Widget type '${widget.type}' is not supported by Tkinter`);
 	}
 
 	return lines;

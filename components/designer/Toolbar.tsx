@@ -734,6 +734,7 @@ export function Toolbar() {
 										<button
 											onClick={handleRun}
 											disabled={!selectedEnvironment}
+											data-tour="run-button"
 											className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
 											<Play className="w-4 h-4" />
 											<span>Run</span>

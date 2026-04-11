@@ -14,6 +14,7 @@ import {
 import { projectTemplates as staticTemplates } from "@/lib/templates";
 import { ProjectTemplate } from "@/lib/types";
 import { useWidgetStore, useProjectStore } from "@/lib/stores";
+import { loadMultiFormTemplate } from "@/lib/projectInitializer";
 import { v4 as uuidv4 } from "uuid";
 
 interface TemplateModalProps {
@@ -67,16 +68,22 @@ export function TemplateModal({ isOpen, onClose }: TemplateModalProps) {
 		const template = allTemplates.find((t) => t.id === templateId);
 		if (!template) return;
 
-		// Generate new IDs for widgets
-		const widgetsWithNewIds = template.widgets.map((widget) => ({
-			...widget,
-			id: uuidv4(),
-		}));
-
 		updateProjectName(template.name);
-		updateCanvasSize(template.canvasSize.width, template.canvasSize.height);
 		updateFramework(template.framework);
-		loadWidgets(widgetsWithNewIds);
+
+		if (template.forms && template.forms.length > 0) {
+			// Multi-form example: build all forms via the project initializer
+			loadMultiFormTemplate(template);
+		} else {
+			// Single-form template: load widgets onto the active form
+			const widgetsWithNewIds = template.widgets.map((widget) => ({
+				...widget,
+				id: uuidv4(),
+			}));
+			updateCanvasSize(template.canvasSize.width, template.canvasSize.height);
+			loadWidgets(widgetsWithNewIds);
+		}
+
 		onClose();
 	};
 

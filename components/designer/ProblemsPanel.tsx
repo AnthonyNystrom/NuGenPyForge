@@ -4,7 +4,7 @@ import React, { useMemo } from "react";
 import { AlertCircle, AlertTriangle, Info } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useLintingStore } from "@/lib/stores/lintingStore";
-import type { Diagnostic } from "@codemirror/lint";
+import type { EditorDiagnostic } from "@/lib/stores/lintingStore";
 
 interface Problem {
 	severity: "error" | "warning" | "info";
@@ -14,9 +14,9 @@ interface Problem {
 	fileId: string;
 }
 
-// Convert CodeMirror diagnostics to Problem format
+// Convert editor diagnostics to Problem format
 function diagnosticToProblem(
-	diagnostic: Diagnostic,
+	diagnostic: EditorDiagnostic,
 	fileName: string,
 	fileId: string,
 	content: string,

@@ -164,7 +164,9 @@ except Exception as e:
 		return NextResponse.json(
 			{
 				output: null,
-				error: error.message || "Unknown error occurred",
+				error: process.env.NODE_ENV === "development"
+					? (error.message || "Unknown error occurred")
+					: "Execution failed",
 				sessionId: null,
 			},
 			{ status: 500 }
@@ -191,5 +193,6 @@ export async function DELETE(request: NextRequest) {
 }
 
 function generateSessionId(): string {
-	return `repl-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+	const { randomBytes } = require("crypto");
+	return `repl-${randomBytes(16).toString("hex")}`;
 }

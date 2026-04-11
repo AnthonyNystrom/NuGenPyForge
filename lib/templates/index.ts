@@ -2,6 +2,7 @@
 import { ProjectTemplate, Widget } from "@/lib/types";
 import { v4 as uuidv4 } from "uuid";
 import { migrateWidgetLayouts } from "@/lib/migration/layoutMigration";
+import { multiFormExamples } from "@/lib/examples/multiFormExamples";
 
 // Login form template (migrated to add layout properties)
 const loginFormWidgets: Widget[] = migrateWidgetLayouts([
@@ -753,6 +754,8 @@ export const projectTemplates: ProjectTemplate[] = [
 		widgets: [],
 		canvasSize: { width: 800, height: 600 },
 	},
+	// Multi-form examples — one per framework
+	...multiFormExamples,
 ];
 
 export function getTemplate(templateId: string): ProjectTemplate | undefined {
