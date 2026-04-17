@@ -4,6 +4,11 @@ import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { ctkEventMap } from "@/lib/events/customtkinter-events";
 
+/** Check if a color value is valid (not transparent or empty) */
+function isValidColor(color: unknown): color is string {
+	return typeof color === 'string' && color !== '' && color !== 'transparent';
+}
+
 /**
  * Property name mappings for CustomTkinter
  * Maps generic property names to CTk-specific names
@@ -16,6 +21,7 @@ const CTK_PROPERTY_MAP: Record<string, string> = {
 	textColor: "text_color",
 	borderColor: "border_color",
 	borderWidth: "border_width",
+	placeholder: "placeholder_text",
 };
 
 /**
@@ -33,7 +39,10 @@ function generateCTkProperties(
 
 	// Convert to CustomTkinter format and map property names
 	genericParams.forEach(param => {
-		const [key, value] = param.split('=');
+		const eqIdx = param.indexOf('=');
+		if (eqIdx === -1) return;
+		const key = param.substring(0, eqIdx);
+		const value = param.substring(eqIdx + 1);
 		const ctkKey = CTK_PROPERTY_MAP[key] || key;
 		lines.push(`${indent}${ctkKey}=${value},`);
 	});
@@ -334,6 +343,9 @@ export function generateCustomTkinterCode(
 		if (!hasEvents && widget.type === "colorpicker") {
 			commands.add(`on_${widget.name}_pick`);
 		}
+		if (!hasEvents && widget.type === "datepicker") {
+			commands.add(`on_${widget.name}_pick`);
+		}
 		if (!hasEvents && widget.type === "hyperlink") {
 			commands.add(`on_${widget.name}_click`);
 		}
@@ -383,7 +395,8 @@ export function generateCustomTkinterCode(
 				});
 			} else {
 				// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
-				lines.push(`    def ${command}(self):`);
+				// Use event=None so the same handler works for both command= and .bind() callbacks
+				lines.push(`    def ${command}(self, event=None):`);
 				const codeLines = customCode.split('\n');
 				const nonEmpty = codeLines.filter((l) => l.trim()).length > 0;
 				if (nonEmpty) {
@@ -400,8 +413,8 @@ export function generateCustomTkinterCode(
 			}
 			lines.push("    ");
 		} else {
-			// Generate empty stub
-			lines.push(`    def ${command}(self):`);
+			// Generate empty stub — event=None so it works for both command= and .bind() callbacks
+			lines.push(`    def ${command}(self, event=None):`);
 			lines.push('        """');
 			lines.push(`        Handle ${command} event`);
 			lines.push("        TODO: Implement your logic here");
@@ -452,10 +465,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent" && props.bgColor !== "#3b82f6") {
+			if (isValidColor(props.bgColor) && props.bgColor !== "#3b82f6") {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor && props.fgColor !== "#ffffff") {
+			if (isValidColor(props.fgColor) && props.fgColor !== "#ffffff") {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			if (props.image && typeof props.image === 'string' && props.image !== '') {
@@ -489,10 +502,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			if (props.image && typeof props.image === 'string' && props.image !== '') {
@@ -513,10 +526,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -531,11 +544,11 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self,`);
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
 			// AUTO-GENERATED properties
-			const frameGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'bgColor']);
+			const frameGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'bgColor', 'fgColor']);
 			lines.push(...frameGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -552,10 +565,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -581,10 +594,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -610,10 +623,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -641,10 +654,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -676,10 +689,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -700,10 +713,10 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font && props.font !== "Default") {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
 			}
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 			// AUTO-GENERATED properties
@@ -718,11 +731,11 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self,`);
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
 			// AUTO-GENERATED properties
-			const progressbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'mode', 'maximum', 'bgColor']); // maximum not supported in CTkProgressBar
+			const progressbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'mode', 'maximum', 'bgColor', 'fgColor']); // maximum not supported in CTkProgressBar
 			lines.push(...progressbarGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -743,11 +756,11 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            from_=${props.from || 0},`);
 			lines.push(`            to=${props.to || 100},`);
 			lines.push(`            orientation="${ctkSliderOrient}",`);
-			if (props.bgColor && props.bgColor !== "transparent") {
+			if (isValidColor(props.bgColor)) {
 				lines.push(`            fg_color="${props.bgColor}",`);
 			}
 			// AUTO-GENERATED properties
-			const sliderGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'from', 'to', 'orient', 'orientation', 'bgColor']);
+			const sliderGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'from', 'to', 'orient', 'orientation', 'bgColor', 'fgColor']);
 			lines.push(...sliderGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -785,12 +798,13 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const listboxGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'items', 'selectMode', 'selectmode', 'values', 'columns', 'headings', 'multiple_select']);
+		const listboxGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'items', 'selectMode', 'selectmode', 'values', 'columns', 'headings', 'multiple_select', 'fgColor']);
 		lines.push(...listboxGenericProps);
 			lines.push(`        )`);
 			lines.push(
 				`        self.${name}_frame.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
 			);
+			lines.push(`        self.${name} = self.${name}_frame  # alias for event binding`);
 			lines.push(`        self.${name}_items = []`);
 			ctkListItems.forEach((item: string, index: number) => {
 				lines.push(
@@ -812,7 +826,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			);
 			lines.push(`        self.${name} = tk.Canvas(`);
 			lines.push(`            self,`);
-			if (props.canvasBgColor) {
+			if (typeof props.canvasBgColor === 'string' && props.canvasBgColor && props.canvasBgColor !== 'transparent') {
 				lines.push(`            bg="${props.canvasBgColor}",`);
 			}
 			if (props.borderWidth) {
@@ -822,7 +836,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 				lines.push(`            highlightbackground="${props.borderColor}",`);
 			}
 			// AUTO-GENERATED properties (excluding special cases handled above)
-			const canvasGenericProps = generateCTkProperties(widget, "            ", ['canvasBgColor', 'borderWidth', 'borderColor']);
+			const canvasGenericProps = generateCTkProperties(widget, "            ", ['canvasBgColor', 'borderWidth', 'borderColor', 'bgColor', 'fgColor']);
 			lines.push(...canvasGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -892,7 +906,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            columns=(${cols.map((c) => `"${escapePyString(c)}"`).join(", ")}),`);
 			lines.push(`            show="${props.heading !== false ? "headings" : "tree"}",`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const treeviewGenericProps = generateCTkProperties(widget, "            ", ['columns', 'heading']);
+		const treeviewGenericProps = generateCTkProperties(widget, "            ", ['columns', 'heading', 'bgColor', 'fgColor']);
 		lines.push(...treeviewGenericProps);
 			lines.push(`        )`);
 			cols.forEach((col) => {
@@ -926,7 +940,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const labelframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'labelText']);
+		const labelframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'labelText', 'fgColor']);
 		lines.push(...labelframeGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -987,6 +1001,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(
 				`        self.${name}_btn.place(x=${Math.round(widget.position.x + widget.size.width - 72)}, y=${Math.round(widget.position.y)})`,
 			);
+			lines.push(`        self.${name} = self.${name}_entry  # alias for event binding`);
 			break;
 		}
 
@@ -996,7 +1011,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const scrollframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height']);
+		const scrollframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'fgColor']);
 		lines.push(...scrollframeGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -1011,7 +1026,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const panedwindowGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'orientation', 'orient', 'sashWidth', 'sashwidth']);
+		const panedwindowGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'orientation', 'orient', 'sashWidth', 'sashwidth', 'fgColor']);
 		lines.push(...panedwindowGenericProps);
 			lines.push(`        )`);
 			lines.push(
@@ -1030,6 +1045,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 				lines.push(`        self.${name}_pane2 = ctk.CTkFrame(self.${name}_frame, width=${widget.size.width - 8}, height=${halfH})`);
 				lines.push(`        self.${name}_pane2.place(x=4, y=${halfH + 8})`);
 			}
+			lines.push(`        self.${name} = self.${name}_frame  # alias for event binding`);
 			break;
 		}
 
@@ -1054,7 +1070,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const toolbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'toolbarItems']);
+		const toolbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'toolbarItems', 'tools', 'fgColor']);
 		lines.push(...toolbarGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -1088,16 +1104,20 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(
 				`        self.${name}_entry.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
 			);
-			lines.push(`        self.${name}_btn = ctk.CTkButton(`);
-			lines.push(`            self,`);
-			lines.push(`            text="\\u25BC",`);
-			lines.push(`            width=32,`);
-			lines.push(`            height=${Math.round(widget.size.height)}`);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_btn.place(x=${Math.round(widget.position.x + widget.size.width - 32)}, y=${Math.round(widget.position.y)})`,
-			);
-			lines.push(`        # Consider using: pip install tkcalendar`);
+			{
+				const dpCommand = (props.command as string) || `on_${name}_pick`;
+				lines.push(`        self.${name}_btn = ctk.CTkButton(`);
+				lines.push(`            self,`);
+				lines.push(`            text="\\u25BC",`);
+				lines.push(`            width=32,`);
+				lines.push(`            height=${Math.round(widget.size.height)},`);
+				lines.push(`            command=self.${dpCommand}`);
+				lines.push(`        )`);
+				lines.push(
+					`        self.${name}_btn.place(x=${Math.round(widget.position.x + widget.size.width - 32)}, y=${Math.round(widget.position.y)})`,
+				);
+				lines.push(`        # Consider using: pip install tkcalendar`);
+			}
 			break;
 
 		case "timepicker":
@@ -1120,14 +1140,15 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`        # Format: HH:MM:SS for 24-hour or HH:MM AM/PM for 12-hour`);
 			break;
 
-		case "colorpicker":
+		case "colorpicker": {
+			const cpCommand = (props.command as string) || `on_${name}_pick`;
 			lines.push(`        self.${name}_color = "${props.defaultColor || "#3b82f6"}"`);
 			lines.push(`        self.${name} = ctk.CTkButton(`);
 			lines.push(`            self,`);
 			lines.push(`            text="${escapePyString(props.text as string || "Choose Color")}",`);
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            command=self.on_${name}_pick,`);
+			lines.push(`            command=self.${cpCommand},`);
 		// AUTO-GENERATED properties (excluding special cases)
 		const colorpickerGenericProps = generateCTkProperties(widget, "            ", ['text', 'width', 'height', 'command', 'defaultColor']);
 		lines.push(...colorpickerGenericProps);
@@ -1135,6 +1156,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(generateWidgetLayout(widget, name));
 			lines.push(`        # Note: on_${name}_pick uses colorchooser.askcolor()`);
 			break;
+		}
 
 		case "hyperlink":
 			lines.push(`        self.${name} = ctk.CTkLabel(`);
@@ -1159,7 +1181,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			if (props.font) {
 				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 16}),`);
 			}
-			if (props.fgColor) {
+			if (isValidColor(props.fgColor)) {
 				lines.push(`            text_color="${props.fgColor}",`);
 			}
 		// AUTO-GENERATED properties (excluding special cases)
@@ -1179,7 +1201,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            height=${Math.round(widget.size.height)},`);
 			lines.push(`            highlightthickness=0,`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const ledGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'ledColor', 'on']);
+		const ledGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'ledColor', 'on', 'bgColor', 'fgColor']);
 		lines.push(...ledGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -1196,13 +1218,14 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`        # pip install matplotlib`);
 			lines.push(`        # from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg`);
 			lines.push(`        # from matplotlib.figure import Figure`);
+			const chartBg = (typeof props.bgColor === 'string' && props.bgColor && props.bgColor !== 'transparent') ? props.bgColor : "#ffffff";
 			lines.push(`        self.${name} = tk.Canvas(`);
 			lines.push(`            self,`);
-			lines.push(`            bg="${props.bgColor || "#ffffff"}",`);
+			lines.push(`            bg="${chartBg}",`);
 			lines.push(`            highlightthickness=1,`);
 			lines.push(`            highlightbackground="#d1d5db",`);
 		// AUTO-GENERATED properties (excluding special cases)
-		const chartGenericProps = generateCTkProperties(widget, "            ", ['bgColor', 'chartTitle', 'chartType']);
+		const chartGenericProps = generateCTkProperties(widget, "            ", ['bgColor', 'fgColor', 'chartTitle', 'chartType']);
 		lines.push(...chartGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -1215,7 +1238,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self,`);
 			lines.push(`            orient="${orientation}",`);
 		// AUTO-GENERATED properties (excluding special cases handled above)
-		const separatorGenericProps = generateCTkProperties(widget, "            ", ['orientation']);
+		const separatorGenericProps = generateCTkProperties(widget, "            ", ['orientation', 'bgColor', 'fgColor']);
 		lines.push(...separatorGenericProps);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));

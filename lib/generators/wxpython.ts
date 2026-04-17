@@ -418,7 +418,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				? `(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`
 				: "(24, 24)";
 			lines.push(`${indent}    size=${ledSize})`);
-			lines.push(`${indent}self.${widgetName}.state = ${widget.props.state || "False"}`);
+			lines.push(`${indent}self.${widgetName}.state = ${String(widget.props.state) === "true" || String(widget.props.state) === "True" ? "True" : "False"}`);
 			lines.push(`${indent}self.${widgetName}.on_color = "${escapePyString(String(widget.props.onColor || "#00FF00"))}"`);
 			lines.push(`${indent}self.${widgetName}.off_color = "${escapePyString(String(widget.props.offColor || "#808080"))}"`);
 			lines.push(`${indent}self.${widgetName}.Bind(wx.EVT_PAINT, self.on_${widgetName}_paint)`);
@@ -470,12 +470,6 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}# WebView: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = wx.html2.WebView.New(panel, wx.ID_ANY)`);
 			lines.push(`${indent}self.${widgetName}.LoadURL("${escapePyString(String(widget.props.url || "https://www.example.com"))}")`);
-			if (widget.props.sizerProportion !== undefined || widget.props.sizerFlag || widget.props.sizerBorder !== undefined) {
-				const proportion = widget.props.sizerProportion || 0;
-				const flag = widget.props.sizerFlag || "wx.ALL|wx.EXPAND";
-				const border = widget.props.sizerBorder || 5;
-				lines.push(`${indent}sizer.Add(self.${widgetName}, ${proportion}, ${flag}, ${border})`);
-			}
 			break;
 
 		case "calendar": {
@@ -487,12 +481,6 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}    style=wx.adv.CAL_SHOW_HOLIDAYS | wx.adv.CAL_SHOW_SURROUNDING_WEEKS)`);
 			// Ensure the calendar uses its best size if default is too small
 			lines.push(`${indent}self.${widgetName}.SetSize(self.${widgetName}.GetBestSize())`);
-			if (widget.props.sizerProportion !== undefined || widget.props.sizerFlag || widget.props.sizerBorder !== undefined) {
-				const proportion = widget.props.sizerProportion || 0;
-				const flag = widget.props.sizerFlag || "wx.ALL";
-				const border = widget.props.sizerBorder || 5;
-				lines.push(`${indent}sizer.Add(self.${widgetName}, ${proportion}, ${flag}, ${border})`);
-			}
 			break;
 		}
 
@@ -506,12 +494,6 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 				lines.push(`${indent}self.${widgetName}_timer = wx.Timer(self)`);
 				lines.push(`${indent}self.Bind(wx.EVT_TIMER, lambda e: self.${widgetName}.Pulse(), self.${widgetName}_timer)`);
 				lines.push(`${indent}self.${widgetName}_timer.Start(50)  # Pulse every 50ms`);
-			}
-			if (widget.props.sizerProportion !== undefined || widget.props.sizerFlag || widget.props.sizerBorder !== undefined) {
-				const proportion = widget.props.sizerProportion || 0;
-				const flag = widget.props.sizerFlag || "wx.ALL";
-				const border = widget.props.sizerBorder || 5;
-				lines.push(`${indent}sizer.Add(self.${widgetName}, ${proportion}, ${flag}, ${border})`);
 			}
 			break;
 
@@ -802,14 +784,22 @@ export function generateWxPythonCode(
 				continue;
 			}
 
+			// Skip widgets that require wx.Frame methods when on a Dialog
+			const frameOnlyWidgets = ["statusbar", "toolbar", "menubar"];
+			if (options.isMainForm === false && frameOnlyWidgets.includes(widget.type)) {
+				lines.push(`        # ${widget.type} is not supported on Dialog forms (requires wx.Frame)`);
+				lines.push("");
+				continue;
+			}
+
 			// Handle specialized widgets
-			const specializedWidgets = ["messagebox", "statusbar", "hyperlink", "led", "chart", "timer", "webview", "calendar", "activityindicator", "table", "menubar", "toolbar", "panedwindow"];
+			const specializedWidgets = ["messagebox", "statusbar", "hyperlink", "led", "chart", "timer", "webview", "calendar", "activityindicator", "table", "menubar", "toolbar", "panedwindow", "separator", "doublespinbox", "passwordinput", "radiobox", "checklistbox", "collapsiblepane", "fontpicker", "searchctrl", "plaintextedit", "systemtrayicon"];
 			if (specializedWidgets.includes(widget.type)) {
 				const specializedLines = generateSpecializedWidget(widget, "        ");
 				lines.push(...specializedLines);
 
 				// For visual specialized widgets: apply absolute positioning or add to sizer
-				const visualSpecialized = ["hyperlink", "led", "chart", "webview", "calendar", "activityindicator", "table", "panedwindow"];
+				const visualSpecialized = ["hyperlink", "led", "chart", "webview", "calendar", "activityindicator", "table", "panedwindow", "separator", "doublespinbox", "passwordinput", "radiobox", "checklistbox", "collapsiblepane", "fontpicker", "searchctrl", "plaintextedit"];
 				if (visualSpecialized.includes(widget.type)) {
 					if (widget.layout?.type === "place" && widget.layout.x !== undefined && widget.layout.y !== undefined) {
 						lines.push(`        self.${widgetName}.SetPosition(wx.Point(${Math.round(widget.layout.x)}, ${Math.round(widget.layout.y)}))`);
@@ -1107,23 +1097,27 @@ export function generateWxPythonCode(
 				button: "wx.EVT_BUTTON",
 				checkbox: "wx.EVT_CHECKBOX",
 				radio: "wx.EVT_RADIOBUTTON",
+				toggle: "wx.EVT_TOGGLEBUTTON",
 				slider: "wx.EVT_SLIDER",
 				combobox: "wx.EVT_COMBOBOX",
 				listbox: "wx.EVT_LISTBOX",
 				spinbox: "wx.EVT_SPINCTRL",
 				entry: "wx.EVT_TEXT",
+				textarea: "wx.EVT_TEXT",
 				colorpicker: "wx.EVT_COLOURPICKER_CHANGED",
 				datepicker: "wx.adv.EVT_DATE_CHANGED",
 				timepicker: "wx.adv.EVT_TIME_CHANGED",
 			};
 			const eventType = eventTypeMap[widget.type];
 
-			// Only create default event binding if the user has defined events or
-			// an explicit command prop. A fresh widget with neither should NOT
-			// auto-wire to a non-existent handler.
+			// Only create default event binding if the user has defined a command
+			// prop (but NOT custom events). When custom events exist, they get
+			// their own Bind calls below — emitting the default binding here
+			// would reference on_${widgetName}_event which is never defined
+			// (the handler generator skips it when custom events are present).
 			const hasWxCommand = widget.props.command && String(widget.props.command).trim();
 			const hasWxEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (eventType && !["canvas", "image"].includes(widget.type) && (hasWxCommand || hasWxEvents)) {
+			if (eventType && !["canvas", "image"].includes(widget.type) && hasWxCommand && !hasWxEvents) {
 				lines.push(`        self.${widgetName}.Bind(${eventType}, self.on_${widgetName}_event)`);
 			}
 

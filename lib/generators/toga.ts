@@ -39,7 +39,7 @@ function mapWidgetToTogaClass(widgetType: string): string {
 		image: "ImageView",
 		canvas: "Canvas",
 		table: "Table",
-		treeview: "Tree",
+		treeview: "Table",  // toga.Tree was removed in Toga 0.4+
 		datepicker: "DateInput",
 		timepicker: "TimeInput",
 	};
@@ -65,8 +65,7 @@ function generatePackStyle(widget: Widget): string {
 		}
 	}
 
-	// Margin (Toga deprecated padding in favor of margin)
-	// Use framework-specific packPadding property but output as margin
+	// Margin (Toga 0.5+ Pack uses margin, padding is deprecated)
 	if (widget.props.paddingTop || widget.props.paddingRight || widget.props.paddingBottom || widget.props.paddingLeft) {
 		const top = widget.props.paddingTop ?? widget.props.packPadding ?? widget.props.padding ?? 5;
 		const right = widget.props.paddingRight ?? widget.props.packPadding ?? widget.props.padding ?? 5;
@@ -91,19 +90,8 @@ function generatePackStyle(widget: Widget): string {
 		styles.push(`height=${height}`);
 	}
 
-	// Min/Max dimensions for responsive layouts
-	if (widget.props.minWidth) {
-		styles.push(`min_width=${widget.props.minWidth}`);
-	}
-	if (widget.props.maxWidth) {
-		styles.push(`max_width=${widget.props.maxWidth}`);
-	}
-	if (widget.props.minHeight) {
-		styles.push(`min_height=${widget.props.minHeight}`);
-	}
-	if (widget.props.maxHeight) {
-		styles.push(`max_height=${widget.props.maxHeight}`);
-	}
+	// Note: Toga Pack does not support min_width/max_width/min_height/max_height.
+	// Use flex and explicit width/height for sizing control.
 
 	// Flex for responsive sizing (0 = fixed, 1 = grow to fill)
 	// Use framework-specific packFlex property
@@ -116,34 +104,30 @@ function generatePackStyle(widget: Widget): string {
 		styles.push("flex=1");
 	}
 
-	// Align items (Toga deprecated alignment in favor of align_items)
-	// Use framework-specific packAlignment property but output as align_items
-	// Valid Toga Pack align_items values: 'center', 'start', 'end'
+	// Alignment (Toga Pack uses alignment attribute)
+	// Valid Toga Pack alignment values: CENTER, LEFT, RIGHT, TOP, BOTTOM
 	if (widget.props.packAlignment || widget.props.alignment || widget.props.textAlign) {
 		const align = String(widget.props.packAlignment || widget.props.alignment || widget.props.textAlign);
 		const alignmentMap: Record<string, string> = {
-			center: "center",
-			CENTER: "center",
-			// Map top/left to start (beginning of axis)
-			left: "start",
-			LEFT: "start",
-			top: "start",
-			TOP: "start",
-			start: "start",
-			START: "start",
-			// Map bottom/right to end (end of axis)
-			right: "end",
-			RIGHT: "end",
-			bottom: "end",
-			BOTTOM: "end",
-			end: "end",
-			END: "end",
-			// Legacy flex values
-			"flex-start": "start",
-			"flex-end": "end",
+			center: "CENTER",
+			CENTER: "CENTER",
+			left: "LEFT",
+			LEFT: "LEFT",
+			top: "TOP",
+			TOP: "TOP",
+			start: "LEFT",
+			START: "LEFT",
+			right: "RIGHT",
+			RIGHT: "RIGHT",
+			bottom: "BOTTOM",
+			BOTTOM: "BOTTOM",
+			end: "RIGHT",
+			END: "RIGHT",
+			"flex-start": "LEFT",
+			"flex-end": "RIGHT",
 		};
-		const togaAlign = alignmentMap[align] || "center";
-		styles.push(`align_items='${togaAlign}'`);
+		const togaAlign = alignmentMap[align] || "CENTER";
+		styles.push(`alignment='${togaAlign}'`);
 	}
 
 	// Text alignment (for labels, buttons)
@@ -164,17 +148,20 @@ function generatePackStyle(widget: Widget): string {
 		styles.push(`text_align='${togaTextAlign}'`);
 	}
 
-	// Background color
+	// Background color (skip "transparent" — not supported by Toga Pack)
 	if (widget.props.bgColor || widget.props.backgroundColor) {
 		const color = widget.props.bgColor || widget.props.backgroundColor;
-		// Toga accepts color names or hex values
-		styles.push(`background_color='${color}'`);
+		if (color !== 'transparent') {
+			styles.push(`background_color='${color}'`);
+		}
 	}
 
-	// Foreground/text color
+	// Foreground/text color (skip "transparent")
 	if (widget.props.fgColor || widget.props.foregroundColor || widget.props.textColor) {
 		const color = widget.props.fgColor || widget.props.foregroundColor || widget.props.textColor;
-		styles.push(`color='${color}'`);
+		if (color !== 'transparent') {
+			styles.push(`color='${color}'`);
+		}
 	}
 
 	// Font properties
@@ -360,7 +347,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}# Status Bar: ${widgetName} (implemented as a Label in Toga)`);
 			lines.push(`${indent}self.${widgetName} = toga.Label(`);
 			lines.push(`${indent}    "${escapePyString((widget.props.sections as string || "Ready").split(",")[0].trim())}",`);
-			lines.push(`${indent}    style=Pack(padding=2)`);
+			lines.push(`${indent}    style=Pack(margin=2)`);
 			lines.push(`${indent})`);
 			break;
 
@@ -472,15 +459,18 @@ function generateWidgetParams(widget: Widget): string[] {
 			if (widget.props.text) {
 				params.push(`"${escapePyString(widget.props.text)}"`);
 			}
-			// Only wire on_press if the user has defined events or an explicit command.
-			// Otherwise the generated code references a non-existent handler method.
+			// Wire on_press: prefer explicit command prop, then check if custom
+			// events provide an on_press handler, and fall back to default.
 			const hasOnPressEvent = widget.events && Object.keys(widget.events).some((e: string) => {
 				const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
 				return cb === 'on_press';
 			});
 			const hasCommand = widget.props.command && String(widget.props.command).trim();
 			const hasAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (!hasOnPressEvent && (hasCommand || hasAnyEvent)) {
+			if (hasCommand) {
+				// Explicit command → wire directly to that method name
+				paramParts.push(`on_press=self.${widget.props.command}`);
+			} else if (!hasOnPressEvent && hasAnyEvent) {
 				paramParts.push(`on_press=self.${widget.name || widget.id}_handler`);
 			}
 			// Icon handled specially
@@ -658,10 +648,10 @@ function generateWidgetParams(widget: Widget): string[] {
 		}
 
 		case "image":
-			// Handle multiple image property names
+			// Handle multiple image property names — toga.ImageView expects a toga.Image object
 			if (widget.props.imageSrc || widget.props.image || widget.props.src) {
 				const imgPath = widget.props.imageSrc || widget.props.image || widget.props.src;
-				paramParts.push(`image='${escapePyString(String(imgPath))}'`);
+				paramParts.push(`image=toga.Image('${escapePyString(String(imgPath))}')`);
 			}
 			break;
 
@@ -702,6 +692,7 @@ function generateWidgetParams(widget: Widget): string[] {
 			const orientVal = (widget.props.orient as string) || (widget.props.orientation as string) || "horizontal";
 			const dirConst = orientVal === "horizontal" ? "HORIZONTAL" : "VERTICAL";
 			paramParts.push(`direction=toga.SplitContainer.${dirConst}`);
+			paramParts.push(`content=[toga.Box(), toga.Box()]`);
 			break;
 		}
 	}
@@ -831,8 +822,16 @@ export function generateTogaCode(
 				continue;
 			}
 
+			// Skip widgets that require App context when on a secondary form
+			const appOnlyWidgets = ["toolbar", "menubar", "timer"];
+			if (options.isMainForm === false && appOnlyWidgets.includes(widget.type)) {
+				lines.push(`        # ${widget.type} is not supported on secondary forms (requires toga.App)`);
+				lines.push("");
+				continue;
+			}
+
 			// Handle specialized widgets
-			const specializedWidgets = ["messagebox", "filepicker", "colorpicker", "hyperlink", "led", "chart", "timer", "toolbar", "menubar", "statusbar", "separator", "activityindicator", "webview", "table"];
+			const specializedWidgets = ["messagebox", "filepicker", "colorpicker", "hyperlink", "led", "chart", "timer", "toolbar", "menubar", "statusbar", "separator", "activityindicator", "webview", "table", "doublespinbox", "passwordinput", "detailedlist"];
 			if (specializedWidgets.includes(widget.type)) {
 				const specializedLines = generateSpecializedWidget(widget, "        ");
 				lines.push(...specializedLines);
@@ -888,10 +887,26 @@ export function generateTogaCode(
 
 				// Assign event handlers from widget.events using event map lookup
 				if (widget.events) {
+					// Default callback names per widget type for fallback
+					const defaultCallbacks: Record<string, string> = {
+						button: "on_press", toggle: "on_press",
+						checkbox: "on_change", switch: "on_change",
+						slider: "on_change", spinbox: "on_change",
+						combobox: "on_change", entry: "on_change",
+						textarea: "on_change", datepicker: "on_change",
+						timepicker: "on_change", listbox: "on_select",
+						treeview: "on_select",
+					};
 					Object.keys(widget.events).forEach((handlerName: string) => {
 						const callback = getTogaCallbackForHandler(handlerName, widgetName);
 						if (callback) {
 							lines.push(`        self.${widgetName}.${callback} = self.${handlerName}`);
+						} else {
+							// Fallback: use widget type's default callback
+							const fallback = defaultCallbacks[widget.type];
+							if (fallback) {
+								lines.push(`        self.${widgetName}.${fallback} = self.${handlerName}`);
+							}
 						}
 					});
 				}
@@ -902,7 +917,7 @@ export function generateTogaCode(
 		}
 	} else {
 		lines.push("        # No widgets added yet");
-		lines.push("        label = toga.Label('Hello, Toga!', style=Pack(padding=10))");
+		lines.push("        label = toga.Label('Hello, Toga!', style=Pack(margin=10))");
 		lines.push("        main_box.add(label)");
 		lines.push("");
 	}
@@ -972,16 +987,16 @@ export function generateTogaCode(
 			}
 
 			switch (widget.type) {
-				case "button":
-					lines.push(`    def ${widgetName}_handler(self, widget):`);
+				case "button": {
+					const btnHandlerName = widget.props.command
+						? String(widget.props.command)
+						: `${widgetName}_handler`;
+					lines.push(`    def ${btnHandlerName}(self, widget):`);
 					lines.push(`        """Handle ${widgetName} button press"""`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					} else {
-						lines.push(`        print("${widgetName} clicked")`);
-					}
+					lines.push(`        print("${widgetName} clicked")`);
 					lines.push("");
 					break;
+				}
 
 				case "checkbox":
 					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);

@@ -9,6 +9,36 @@
 import type { Widget } from '../types/widget';
 import { shouldIncludeProperty, isLayoutProperty } from './propertyCategories';
 
+/** Color property keys that need value validation */
+const COLOR_PROPERTY_KEYS = new Set([
+	'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
+	'borderColor', 'color', 'canvasBgColor', 'ledColor', 'defaultColor',
+	'onColor', 'offColor',
+]);
+
+/** Values that are not valid colors in any Python GUI framework */
+const INVALID_COLOR_VALUES = new Set([
+	'transparent', 'inherit', 'initial', 'unset', 'none', 'None',
+]);
+
+/**
+ * Check if a property value is valid for code generation.
+ * Rejects CSS-only color values, NaN/Infinity numbers, etc.
+ */
+function isValidPropertyValue(key: string, value: unknown): boolean {
+	// Reject invalid color values (transparent, inherit, etc.)
+	if (COLOR_PROPERTY_KEYS.has(key) && typeof value === 'string') {
+		if (INVALID_COLOR_VALUES.has(value)) return false;
+	}
+
+	// Reject NaN/Infinity numbers
+	if (typeof value === 'number' && (!Number.isFinite(value))) {
+		return false;
+	}
+
+	return true;
+}
+
 /**
  * Escape a string value for safe embedding inside a Python double-quoted string.
  * Does NOT add surrounding quotes — callers wrap with " or ' themselves.
@@ -184,6 +214,11 @@ export function generateGenericParameters(
 			return;
 		}
 
+		// Skip invalid/unsupported values for specific property types
+		if (!isValidPropertyValue(key, value)) {
+			return;
+		}
+
 		// Map property name to framework-specific name
 		const paramName = mapPropertyName(key, framework);
 
@@ -255,6 +290,11 @@ export function generateGenericParametersOptimized(
 		}
 
 		if (value === null || value === undefined || value === '') {
+			return;
+		}
+
+		// Skip invalid/unsupported values for specific property types
+		if (!isValidPropertyValue(key, value)) {
 			return;
 		}
 

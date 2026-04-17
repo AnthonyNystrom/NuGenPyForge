@@ -68,27 +68,29 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'borderColor', 'borderWidth', 'borderStyle',
 		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
-		'relief', 'anchor',
+		'relief', 'anchor', 'cursor',          // tkinter-only visual props
+		'show', 'variable', 'selectcolor',     // tkinter-only widget props
 	]),
 	// Toga uses Pack style for visual props
 	toga: new Set([
 		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
 		'font', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'color',
 		'borderColor', 'borderWidth', 'borderStyle',
-		'padding', 'margin', 'opacity', 'cursor',
+		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
-		'relief', 'anchor',
+		'relief', 'anchor', 'cursor',          // tkinter-only visual props
+		'show', 'variable', 'selectcolor',     // tkinter-only widget props
+		'wrap',                                // tkinter-only text wrap
 	]),
 	// Kivy uses Color/canvas instructions for visual props on most widgets.
-	// size_hint_x/y are intentionally overridden — generator uses absolute
-	// positioning via size_hint=(None, None) and pos=(x, y).
 	kivy: new Set([
 		'bgColor', 'fgColor', 'backgroundColor', 'foregroundColor', 'textColor',
 		'font', 'fontFamily', 'fontWeight', 'fontStyle', 'color',
 		'borderColor', 'borderStyle',
 		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
-		'relief', 'anchor',
+		'relief', 'anchor', 'cursor',          // tkinter-only visual props
+		'show', 'variable', 'selectcolor',     // tkinter-only widget props
 		'size_hint_x', 'size_hint_y',
 	]),
 	// wxPython uses SetBackgroundColour / SetForegroundColour / SetFont post-construction
@@ -98,18 +100,24 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'borderColor', 'borderWidth', 'borderStyle',
 		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
-		'relief', 'anchor',
+		'relief', 'anchor', 'cursor',          // tkinter-only visual props
+		'show', 'variable', 'selectcolor',     // tkinter-only widget props
 	]),
 	// Tkinter and CustomTkinter accept these as constructor kwargs (via TK_PROPERTY_MAP)
 	tkinter: new Set([
 		'fontFamily', 'fontStyle', 'fontWeight', 'color',
 		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
+		'show',                                // only valid on tk.Entry — handled explicitly
 	]),
 	customtkinter: new Set([
 		'fontFamily', 'fontStyle', 'fontWeight', 'color',
-		'margin', 'opacity',
+		'font', 'fontSize',                    // CTk expects CTkFont tuples, not raw values
+		'padding', 'margin', 'opacity',        // CTk widgets have no padding constructor param
+		'borderWidth', 'borderColor',          // Not supported on most CTk widgets
+		'relief', 'anchor', 'cursor',          // tkinter-only concepts
 		'align', 'valign', 'direction',
+		'show',                                // tkinter-only (password masking)
 	]),
 };
 

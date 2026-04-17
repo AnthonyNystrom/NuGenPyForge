@@ -328,14 +328,10 @@ function generateWidgetParams(
 			if (widget.props.text) {
 				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
-			if (widget.props.bold === true) {
-				params.push("bold=True");
-			}
-			if (widget.props.italic === true) {
-				params.push("italic=True");
-			}
-			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
-				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
+			if (widget.props.bold === true || widget.props.italic === true) {
+				// Kivy Button doesn't have bold/italic constructor kwargs.
+				// Use markup instead: wrap text in [b] / [i] tags.
+				params.push("markup=True");
 			}
 			break;
 
@@ -352,22 +348,17 @@ function generateWidgetParams(
 				};
 				params.push(`halign="${halignMap[align] || "left"}"`);
 			}
-			if (widget.props.bold === true) {
-				params.push("bold=True");
-			}
-			if (widget.props.italic === true) {
-				params.push("italic=True");
-			}
-			if (widget.props.markup !== undefined && widget.props.markup !== false) {
+			if (widget.props.bold === true || widget.props.italic === true) {
+				// Kivy Label doesn't have bold/italic constructor kwargs.
+				// Use markup instead: wrap text in [b] / [i] tags.
+				params.push("markup=True");
+			} else if (widget.props.markup !== undefined && widget.props.markup !== false) {
 				params.push(`markup=${widget.props.markup ? "True" : "False"}`);
 			}
 			if (widget.props.text_size && typeof widget.props.text_size === 'string' && widget.props.text_size !== '') {
 				params.push(`text_size=(${widget.props.text_size}, None)`);
 			} else if (typeof widget.props.text_size === 'number' && widget.props.text_size > 0) {
 				params.push(`text_size=(${widget.props.text_size}, None)`);
-			}
-			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
-				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
 			}
 			break;
 
@@ -380,25 +371,16 @@ function generateWidgetParams(
 				params.push(`text="${escapePyString(widget.props.text)}"`);
 			}
 			if (widget.props.show) {
-				params.push(`password=True  # show="${escapePyString(widget.props.show)}"`);
+				params.push(`password=True`);
 			}
 			if (widget.props.readonly === true) {
 				params.push("readonly=True");
-			}
-			if (widget.props.bold === true) {
-				params.push("bold=True");
-			}
-			if (widget.props.italic === true) {
-				params.push("italic=True");
 			}
 			if (widget.props.font_name && typeof widget.props.font_name === 'string' && widget.props.font_name !== '') {
 				params.push(`font_name="${escapePyString(widget.props.font_name)}"`);
 			}
 			if (widget.props.cursor_color && typeof widget.props.cursor_color === 'string' && widget.props.cursor_color !== '') {
 				params.push(`cursor_color=${hexToKivyRGBA(widget.props.cursor_color as string)}  # ${widget.props.cursor_color}`);
-			}
-			if (widget.props.cursor && typeof widget.props.cursor === 'string' && widget.props.cursor !== '') {
-				params.push(`cursor="${escapePyString(widget.props.cursor)}"`);
 			}
 			break;
 
@@ -667,7 +649,7 @@ function generateSpecializedWidget(
 				lines.push(`${indent}    filters=[${fileFilters}],`);
 			}
 			lines.push(`${indent})`);
-			lines.push(`${indent}self.${widgetName}.bind(on_selection=self.${widgetName}_handler)`);
+			lines.push(`${indent}self.${widgetName}.bind(selection=self.${widgetName}_handler)`);
 			lines.push(`${indent}self.${widgetName}_container.add_widget(self.${widgetName})`);
 			break;
 		}
@@ -1240,6 +1222,7 @@ export function generateKivyCode(
 		"timer", "toolbar", "menubar", "statusbar", "table", "separator",
 		"webview", "activityindicator", "scrollframe", "notebook", "treeview",
 		"canvas", "labelframe", "panedwindow", "calendar", "video", "recycleview",
+		"doublespinbox", "passwordinput",
 	];
 
 	if (isMainForm) {
@@ -1362,6 +1345,8 @@ export function generateKivyCode(
 							lines.push(`        content.add_widget(self.${widgetName}_button)`);
 						} else if (widget.type === "timer") {
 							// Timer has no visual widget
+						} else if (widget.type === "filepicker") {
+							lines.push(`        content.add_widget(self.${widgetName}_container)`);
 						} else {
 							lines.push(`        content.add_widget(self.${widgetName})`);
 						}
@@ -1460,6 +1445,12 @@ function generateEventBindings(
 			const callback = getKivyCallbackForHandler(handlerName, widgetName);
 			if (callback) {
 				lines.push(`${indent}self.${widgetName}.bind(${callback}=self.${handlerName})`);
+			} else {
+				// Fallback: use the widget type's default binding (e.g., on_press for buttons)
+				const fallbackBindings = defaultBindings[widget.type];
+				if (fallbackBindings && fallbackBindings.length > 0) {
+					lines.push(`${indent}self.${widgetName}.bind(${fallbackBindings[0]}=self.${handlerName})`);
+				}
 			}
 		});
 		return;

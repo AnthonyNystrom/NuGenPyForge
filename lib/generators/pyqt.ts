@@ -3,6 +3,11 @@ import { Widget, GeneratorOptions } from "@/lib/types";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 
+/** Check if a color value is valid (not transparent or empty) */
+function isValidColor(color: unknown): color is string {
+	return typeof color === 'string' && color !== '' && color !== 'transparent';
+}
+
 /**
  * Property name mappings for PyQt
  * Maps generic property names to PyQt-specific setter methods
@@ -425,7 +430,14 @@ export function generatePyQtCode(
 	lines.push("        # @NgPyForge:widget-begin");
 
 	// Generate widget creation code
+	const dialogOnlySkip = ["menubar", "statusbar", "toolbar", "dockwidget"];
 	widgets.forEach((widget) => {
+		// Skip widgets that require QMainWindow methods when on a QDialog
+		if (options.isMainForm === false && dialogOnlySkip.includes(widget.type)) {
+			lines.push("        ");
+			lines.push(`        # ${widget.type} is not supported on QDialog forms (requires QMainWindow)`);
+			return;
+		}
 		lines.push("        ");
 		lines.push(`        # ${widget.name}`);
 		lines.push(...generatePyQtWidget(widget));
@@ -434,6 +446,8 @@ export function generatePyQtCode(
 			Object.keys(widget.events).forEach((handlerName: string) => {
 				// Extract event suffix: "on_button_1_toggled" → "toggled"
 				const suffix = handlerName.replace(`on_${widget.name}_`, '');
+				// If suffix didn't change, the handler name doesn't follow on_{widgetname}_{event} convention — skip auto-connection
+				if (suffix === handlerName) return;
 				const signalInfo = getQtSignalForSuffix(suffix);
 				if (signalInfo && signalInfo.connectable) {
 					lines.push(`        self.${widget.name}.${signalInfo.signal}.connect(self.${handlerName})`);
@@ -492,6 +506,12 @@ export function generatePyQtCode(
 		}
 		if (!hasEvents && widget.type === "colorpicker") {
 			commands.add(`on_${widget.name}_pick`);
+		}
+		if (!hasEvents && widget.type === "fontpicker") {
+			commands.add(`${widget.name}_handler`);
+		}
+		if (!hasEvents && widget.type === "inputdialog") {
+			commands.add(`${widget.name}_handler`);
 		}
 		if (!hasEvents && widget.type === "hyperlink") {
 			commands.add(`on_${widget.name}_click`);
@@ -919,6 +939,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 				lines.push(
 					`        self.${name}_pixmap.loadFromData(QByteArray(self.${name}_data))`,
 				);
+				lines.push(`        self.${name}.setPixmap(self.${name}_pixmap.scaled(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}, Qt.KeepAspectRatio, Qt.SmoothTransformation))`);
 			} else if (pyqtImageSrc) {
 				lines.push(`        self.${name}_pixmap = QPixmap("${pyqtImageSrc}")`);
 				lines.push(`        if not self.${name}_pixmap.isNull():`);
@@ -1034,6 +1055,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 				`        self.${name}_btn.setGeometry(${Math.round(widget.position.x + fpEntryWidth + 4)}, ${Math.round(widget.position.y)}, 70, ${Math.round(widget.size.height)})`,
 			);
 			lines.push(`        self.${name}_btn.clicked.connect(self.on_${name}_browse)`);
+			lines.push(`        self.${name} = self.${name}_entry  # alias for generic property access`);
 // AUTO-GENERATED properties
 			const filepickerGenericProps = generatePyQtProperties(widget, name, "        ", ['placeholder', 'filetype']);
 			lines.push(...filepickerGenericProps);
@@ -1089,7 +1111,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 				}
 			});
 // AUTO-GENERATED properties
-			const toolbarGenericProps = generatePyQtProperties(widget, name, "        ", ['toolbarItems']);
+			const toolbarGenericProps = generatePyQtProperties(widget, name, "        ", ['toolbarItems', 'tools']);
 			lines.push(...toolbarGenericProps);
 						break;
 		}
@@ -1182,7 +1204,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 		case "chart":
 			lines.push(`        # Chart placeholder - use matplotlib for actual charts`);
 			lines.push(`        # pip install matplotlib`);
-			lines.push(`        # from matplotlib.backends.backend_qt5agg import FigureCanvasQT5Agg`);
+			lines.push(`        # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg`);
 			lines.push(`        # from matplotlib.figure import Figure`);
 			lines.push(`        self.${name} = QLabel("${escapePyString(props.chartTitle || "Chart")} (${escapePyString(props.chartType || "bar")})", self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -1368,7 +1390,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 			const lcdStyle = lcdStyleMap[String(props.segmentStyle || "Flat")] || "QLCDNumber.Flat";
 			lines.push(`        self.${name} = QLCDNumber(self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setNumDigits(${lcdDigits})`);
+			lines.push(`        self.${name}.setDigitCount(${lcdDigits})`);
 			lines.push(`        self.${name}.setSegmentStyle(${lcdStyle})`);
 			lines.push(`        self.${name}.display(${lcdVal})`);
 			break;
