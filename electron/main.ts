@@ -9,7 +9,7 @@ if (process.env.ELECTRON_DEV === "true") {
   process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = "true";
 }
 
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeImage, utilityProcess } from "electron";
+import { app, BrowserWindow, clipboard, ipcMain, dialog, shell, Menu, nativeImage, utilityProcess } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
 import crypto from "crypto";
 import fs from "fs";
@@ -297,6 +297,33 @@ ipcMain.handle(
 ipcMain.handle("shell:openExternal", async (_, url: string) => {
   await shell.openExternal(url);
 });
+
+ipcMain.handle("shell:showItemInFolder", async (_, fullPath: string) => {
+  if (typeof fullPath === "string" && fullPath.length > 0) {
+    shell.showItemInFolder(fullPath);
+  }
+});
+
+ipcMain.handle("shell:openPath", async (_, fullPath: string) => {
+  if (typeof fullPath !== "string" || fullPath.length === 0) return "";
+  return shell.openPath(fullPath);
+});
+
+ipcMain.handle("clipboard:writeText", async (_, text: string) => {
+  if (typeof text === "string") clipboard.writeText(text);
+});
+
+ipcMain.handle(
+  "dialog:openFile",
+  async (_, opts?: { filters?: Electron.FileFilter[] }) => {
+    if (!mainWindow) return null;
+    const result = await dialog.showOpenDialog(mainWindow, {
+      properties: ["openFile"],
+      filters: opts?.filters,
+    });
+    return result.canceled ? null : result.filePaths[0];
+  },
+);
 
 ipcMain.handle("app:getVersion", () => app.getVersion());
 

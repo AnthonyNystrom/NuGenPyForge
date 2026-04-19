@@ -42,6 +42,7 @@ It supports **6 Python GUI frameworks** from a single visual design: Tkinter, Cu
 - [Code Editor](#code-editor)
 - [AI Integration](#ai-integration)
 - [Keyboard Shortcuts](#keyboard-shortcuts)
+- [Build Native Executables](#build-native-executables)
 - [Docker Deployment](#docker-deployment)
 - [Electron Desktop App](#electron-desktop-app)
 - [Project Structure](#project-structure)
@@ -84,7 +85,10 @@ npm run dev
 
 ```bash
 docker compose up --build
-# Open http://localhost:3000 — Python, Ruff, and common packages pre-installed
+# Open http://localhost:3000
+# Python 3.12, Node 22, Ruff, PyInstaller, Xvfb, and all six GUI frameworks
+# (Tkinter, CustomTkinter, PyQt5, Kivy, Toga, wxPython*) pre-installed.
+# * wxPython is installed best-effort when a matching wheel is available.
 ```
 
 ### Install Python Tools (optional)
@@ -132,6 +136,7 @@ pip install wxPython                # wxPython
 
 ### Export and Deployment
 - **ZIP export** with all project files, assets, and auto-generated `requirements.txt`
+- **PyInstaller build** — compile your project into a native executable (`--onefile` or `--onedir`, windowed, optional icon) directly from the IDE
 - **Framework switching** — convert designs between all 6 frameworks instantly
 - **Auto-save** to IndexedDB (per-project databases)
 - **Import/export** projects as `.ngpf.json` or `.zip`
@@ -320,6 +325,7 @@ NuGenPyForge uses [Monaco Editor](https://microsoft.github.io/monaco-editor/) (t
 
 ### Python-Specific Features
 - **Real-time linting** powered by [Ruff](https://github.com/astral-sh/ruff) (in code editor, not code preview)
+- **Format on demand** — `Shift+Alt+F` runs `ruff format` on the current document
 - **Hover documentation** for Tkinter, CustomTkinter, PyQt5, and Python methods
 - **Code completions** — 57 snippets, stdlib, builtins, and framework-specific completions
 - **Context-aware suggestions** as you type
@@ -414,31 +420,113 @@ NuGenPyForge integrates with LLM providers for code completions and an AI chat a
 
 ---
 
+## Build Native Executables
+
+NuGenPyForge can package any project as a standalone executable using [PyInstaller](https://pyinstaller.org/) — directly from the IDE, with no command line required.
+
+### From the IDE
+
+1. Open a project.
+2. Command palette (`Ctrl+Shift+P`) → **Build Standalone App**.
+3. Pick your options and click **Build**.
+
+### Options
+
+| Option | Effect |
+|--------|--------|
+| **One-file** | Single binary (`--onefile`) vs. directory bundle (`--onedir`) |
+| **Windowed** | Suppress the console window on Windows/macOS (`--windowed`) |
+| **App icon** | Optional base64-encoded `.ico` / `.icns` / `.png` embedded via `--icon` |
+| **Hidden imports** | Extra modules PyInstaller's static analysis misses (validated against `^[a-zA-Z_][\w.]*$`) |
+
+### How It Works
+
+`/api/python/build` writes your project files into a temp workspace, invokes `python -m PyInstaller` with the selected flags, streams build progress back to the IDE over SSE, and returns the artifact path inside `/tmp/nugenpyforge-*/dist/` when the build completes. Rate-limited to 3 builds per minute to prevent runaway resource usage.
+
+The Docker image ships with PyInstaller pre-installed — builds run unchanged whether you're on a laptop or inside a container.
+
+---
+
 ## Docker Deployment
+
+NuGenPyForge ships a production-ready multi-stage Docker image with the full Python + Node.js toolchain and every supported GUI framework pre-installed.
 
 ### What's Included
 
-- **Node.js 22** (Alpine) + **Python 3** with pip
-- **Ruff** linter + **Tkinter** + **CustomTkinter** + **Pillow**
-- **bash** for terminal + **C compiler toolchain** for native pip packages
+| Layer | Contents |
+|-------|----------|
+| **Runtime** | `python:3.12-slim` base + Node.js 22 (copied from `node:22-slim`) |
+| **Linting / formatting** | [Ruff](https://github.com/astral-sh/ruff) — powers `/api/python/lint` and `/api/python/format` |
+| **Build** | [PyInstaller](https://pyinstaller.org/) — powers `/api/python/build` (single-file / one-dir executables) |
+| **GUI frameworks** | Tkinter, CustomTkinter, PyQt5, Kivy, Toga (+ toga-gtk), wxPython¹ |
+| **Headless display** | Xvfb on `:99` so `/api/python/preview` can screenshot GUIs |
+| **Common deps** | Pillow, SDL2 (Kivy), GTK3 + WebKit (Toga/wxPython), Qt XCB libs, fonts-dejavu-core |
+| **Shell / tooling** | `bash`, `curl`, `wget`, `tini` (PID-1 reaper), `build-essential` for native pip builds |
 
-### Docker Compose
+¹ wxPython wheel availability varies by architecture; installed best-effort, install manually with `pip install wxPython` at runtime if needed.
+
+### Run with Docker Compose (recommended)
 
 ```bash
-docker compose up --build
+docker compose up --build          # build + run in foreground
+docker compose up -d               # detached
+docker compose logs -f nugenpyforge
+docker compose down                # stop & remove
 ```
 
-The `docker-compose.yml` provides:
-- **tmpfs** on `/tmp` (512MB) for sandboxed Python execution
-- **Resource limits** — 2 CPUs, 1GB memory
-- **Security** — `no-new-privileges`, non-root user
-- **Health check** and auto-restart
+Then open <http://localhost:3000>.
 
-### Install Additional Packages
+The bundled `docker-compose.yml` provides:
+
+| Feature | Setting |
+|---------|---------|
+| **Port mapping** | `${PORT:-3000}:3000` |
+| **Scratch `tmpfs`** | `/tmp/nugenpyforge` (512 MB, `mode=1777`) for sandboxed Python subprocesses |
+| **Persistent volume** | `pyforge-venv` → `/opt/pyforge-venv` so pip-installed packages survive restarts |
+| **Resource limits** | 2 CPUs, 2 GB memory (reservations: 0.5 CPU / 512 MB) |
+| **Security** | `no-new-privileges`, all capabilities dropped except the minimum needed, non-root user (`nextjs:1001`) |
+| **Healthcheck** | `curl` against `/` every 30 s |
+| **LLM env vars** | Passes `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_BASE_URL` from your shell or `.env` |
+| **Optional Ollama** | Commented-out sidecar service — `docker compose --profile llm up` to start local LLM |
+
+### Environment Variables
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `PORT` | `3000` | Host port to publish |
+| `OPENAI_API_KEY` | — | Enables OpenAI provider |
+| `ANTHROPIC_API_KEY` | — | Enables Anthropic (Claude) provider |
+| `OLLAMA_BASE_URL` | `http://ollama:11434` | Local LLM endpoint |
+| `XVFB_DISABLE` | unset | Set to `1` to skip the headless X server (disables GUI preview screenshots) |
+| `NEXT_TELEMETRY_DISABLED` | `1` | Next.js telemetry off |
+
+Put secrets in a `.env` file next to `docker-compose.yml` — it is automatically loaded by Compose and excluded from the build context by `.dockerignore`.
+
+### Install Additional Packages at Runtime
+
+The container's Python environment lives at `/opt/pyforge-venv`. It is backed by a named volume so packages persist across restarts:
 
 ```bash
 docker exec nugenpyforge pip install numpy pandas matplotlib
 ```
+
+You can also install packages from inside the IDE via **Package Manager** (the `/api/python/install-package` endpoint).
+
+### Build and Run Without Compose
+
+```bash
+docker build -t nugenpyforge .
+docker run --rm -it \
+  -p 3000:3000 \
+  -v pyforge-venv:/opt/pyforge-venv \
+  --tmpfs /tmp/nugenpyforge:size=512m,mode=1777 \
+  --security-opt no-new-privileges:true \
+  nugenpyforge
+```
+
+### GUI Preview in Docker
+
+`/api/python/preview` spawns the generated program, waits for its top-level window to render, grabs a screenshot, and streams it back to the IDE. For this to work inside Docker we start an Xvfb virtual X server on display `:99` via the container entrypoint — set `XVFB_DISABLE=1` to turn it off if you only need code execution and linting.
 
 ---
 
@@ -482,13 +570,15 @@ NuGenPyForge/
 │   ├── page.tsx                  # Main page (WelcomeScreen or DesignerLayout)
 │   ├── layout.tsx                # Root layout with metadata
 │   ├── globals.css               # Global styles (Tailwind CSS 4)
-│   └── api/                      # 13 API route handlers
+│   └── api/                      # 15 API route handlers
 │       ├── python/
 │       │   ├── execute/          # Run Python code (SSE streaming)
 │       │   ├── lint/             # Ruff linting → Monaco diagnostics
+│       │   ├── format/           # Ruff format for the active document
+│       │   ├── build/            # PyInstaller build — SSE-streamed executable creation
 │       │   ├── repl/             # Interactive REPL with pickle state
 │       │   ├── parse/            # AST parsing for code import
-│       │   ├── preview/          # GUI screenshot generation
+│       │   ├── preview/          # GUI screenshot generation (Xvfb-backed in Docker)
 │       │   ├── environments/     # Python environment detection
 │       │   ├── install-package/  # pip install with name validation
 │       │   └── kill/             # Terminate running process
@@ -496,8 +586,10 @@ NuGenPyForge/
 │       ├── llm/
 │       │   ├── chat/             # AI chat (OpenAI/Anthropic/Ollama)
 │       │   └── complete/         # AI inline completions
-│       └── project/
-│           └── temp-directory/   # Temp directory for multi-file execution
+│       ├── project/
+│       │   └── temp-directory/   # Temp directory for multi-file execution
+│       └── test/
+│           └── generators/       # Internal generator regression tests
 ├── components/                   # React components
 │   ├── designer/                 # IDE shell (canvas, panels, editor, toolbars)
 │   │   ├── MonacoEditor.tsx      # Monaco Editor wrapper with themes and keybindings
@@ -570,7 +662,7 @@ NuGenPyForge/
 | Technology | Purpose |
 |------------|---------|
 | Node.js 22+ | Server runtime |
-| Next.js API Routes | 13 REST endpoints with rate limiting |
+| Next.js API Routes | 15 REST endpoints with rate limiting |
 | Python 3.8+ | Code execution via SSE streaming |
 | [Ruff](https://github.com/astral-sh/ruff) | Python linting |
 | IndexedDB | Per-project client-side persistence |

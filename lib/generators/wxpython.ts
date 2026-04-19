@@ -1182,6 +1182,41 @@ export function generateWxPythonCode(
 	}
 	lines.push("        ");
 
+	// Auto-install a default menu bar on main-form frames that don't have a
+	// user-defined MenuBar widget. Without this, macOS shows only the app name
+	// in the menu bar (no About / Quit items). The nested `_ngpf_about` closure
+	// reads live metadata from the build-generated app_info.py and falls back
+	// to the frame title when that module isn't present.
+	const hasUserMenuBar = widgets.some((w) => w.type === "menubar");
+	if (options.isMainForm !== false && !hasUserMenuBar) {
+		lines.push("        # Default menu bar (auto-generated — add a MenuBar widget to customize)");
+		lines.push("        self._ngpf_menubar = wx.MenuBar()");
+		lines.push("        _ngpf_file_menu = wx.Menu()");
+		lines.push('        _ngpf_file_menu.Append(wx.ID_EXIT, "&Quit\\tCtrl+Q")');
+		lines.push("        _ngpf_help_menu = wx.Menu()");
+		lines.push('        _ngpf_help_menu.Append(wx.ID_ABOUT, "&About")');
+		lines.push('        self._ngpf_menubar.Append(_ngpf_file_menu, "&File")');
+		lines.push('        self._ngpf_menubar.Append(_ngpf_help_menu, "&Help")');
+		lines.push("        self.SetMenuBar(self._ngpf_menubar)");
+		lines.push("");
+		lines.push("        def _ngpf_about(event):");
+		lines.push("            try:");
+		lines.push("                from app_info import APP_NAME, VERSION, DESCRIPTION, AUTHOR, COPYRIGHT");
+		lines.push("            except ImportError:");
+		lines.push('                APP_NAME = self.GetTitle() or "Application"');
+		lines.push('                VERSION = DESCRIPTION = AUTHOR = COPYRIGHT = ""');
+		lines.push("            parts = [APP_NAME]");
+		lines.push('            if VERSION: parts.append(f"Version {VERSION}")');
+		lines.push("            if DESCRIPTION: parts.append(DESCRIPTION)");
+		lines.push("            if AUTHOR: parts.append(AUTHOR)");
+		lines.push("            if COPYRIGHT: parts.append(COPYRIGHT)");
+		lines.push('            wx.MessageBox("\\n\\n".join(parts), f"About {APP_NAME}", wx.OK | wx.ICON_INFORMATION, self)');
+		lines.push("");
+		lines.push("        self.Bind(wx.EVT_MENU, lambda e: self.Close(True), id=wx.ID_EXIT)");
+		lines.push("        self.Bind(wx.EVT_MENU, _ngpf_about, id=wx.ID_ABOUT)");
+		lines.push("        ");
+	}
+
 	// Center and show
 	lines.push("        # Center and show frame");
 	lines.push("        self.Centre()");
@@ -1497,12 +1532,19 @@ export function generateWxPythonCode(
 		// Dialog needs a hidden Frame parent for standalone execution
 		lines.push("    _frame = wx.Frame(None)");
 		lines.push(`    dlg = ${options.className}(_frame)`);
+		lines.push("    app.SetTopWindow(dlg)");
+		lines.push("    dlg.Raise()");
 		lines.push("    dlg.ShowModal()");
 		lines.push("    dlg.Destroy()");
 		lines.push("    _frame.Destroy()");
 	} else {
 		lines.push(`    frame = ${options.className}(None)`);
-		lines.push("    frame.Show()");
+		// Explicit SetTopWindow + Raise() is required on macOS when launched as
+		// a PyInstaller --windowed bundle: without it the process stays in the
+		// background and the window never receives focus on first launch.
+		lines.push("    app.SetTopWindow(frame)");
+		lines.push("    frame.Raise()");
+		lines.push("    frame.RequestUserAttention()");
 		lines.push("    app.MainLoop()");
 	}
 	lines.push("");

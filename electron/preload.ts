@@ -17,6 +17,23 @@ contextBridge.exposeInMainWorld("electronAPI", {
   openExternal: (url: string): Promise<void> =>
     ipcRenderer.invoke("shell:openExternal", url),
 
+  /** Reveal a file or folder in Finder / Explorer. */
+  showItemInFolder: (fullPath: string): Promise<void> =>
+    ipcRenderer.invoke("shell:showItemInFolder", fullPath),
+
+  /** Open a file/folder with its default application. Returns "" on success. */
+  openPath: (fullPath: string): Promise<string> =>
+    ipcRenderer.invoke("shell:openPath", fullPath),
+
+  /** Write text to the system clipboard. */
+  writeClipboard: (text: string): Promise<void> =>
+    ipcRenderer.invoke("clipboard:writeText", text),
+
+  /** Open a native file picker. Returns the selected path or null. */
+  openFile: (opts?: {
+    filters?: { name: string; extensions: string[] }[];
+  }): Promise<string | null> => ipcRenderer.invoke("dialog:openFile", opts),
+
   /** Get the Electron app version string. */
   getVersion: (): Promise<string> => ipcRenderer.invoke("app:getVersion"),
 

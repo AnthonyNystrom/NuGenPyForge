@@ -29,6 +29,29 @@ interface Window {
     openExternal: (url: string) => Promise<void>;
 
     /**
+     * Reveal a file or folder in the OS file manager (Finder / Explorer).
+     */
+    showItemInFolder: (fullPath: string) => Promise<void>;
+
+    /**
+     * Open a file or folder with its default application.
+     * @returns "" on success, otherwise an error description.
+     */
+    openPath: (fullPath: string) => Promise<string>;
+
+    /**
+     * Write text to the system clipboard.
+     */
+    writeClipboard: (text: string) => Promise<void>;
+
+    /**
+     * Open a native file picker. Returns selected path or null.
+     */
+    openFile: (opts?: {
+      filters?: { name: string; extensions: string[] }[];
+    }) => Promise<string | null>;
+
+    /**
      * Get the current Electron app version (from package.json).
      */
     getVersion: () => Promise<string>;

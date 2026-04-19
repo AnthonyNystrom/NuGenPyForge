@@ -5,6 +5,7 @@ node_modules
 .pnp
 .pnp.*
 .yarn/*
+.npm
 
 # =============================================================================
 # Build output (regenerated during build)
@@ -14,12 +15,12 @@ out
 build
 standalone-pkg
 dist
+electron-dist
 
 # =============================================================================
-# Electron (not used in Docker)
+# Electron (not used in the Docker web image)
 # =============================================================================
 electron
-electron-dist
 electron-builder.config.js
 
 # =============================================================================
@@ -34,31 +35,44 @@ venv
 .ruff_cache
 .eggs
 *.egg-info
+*.spec
 
 # =============================================================================
 # Git
 # =============================================================================
 .git
 .gitignore
+.gitattributes
+.github
 
 # =============================================================================
-# Environment files
+# Environment files (never bake secrets into the image)
 # =============================================================================
-.env*
+.env
+.env.*
+!.env.example
 
 # =============================================================================
-# Development artifacts
+# Editor / OS artifacts
 # =============================================================================
 .DS_Store
 Thumbs.db
+desktop.ini
 *.pem
 .vscode
 .idea
 *.swp
 *.swo
+*.swn
+
+# =============================================================================
+# Tests and internal notes
+# =============================================================================
 coverage
 Tests
+tests
 todo list.txt
+*.log
 
 # =============================================================================
 # Debug logs
@@ -75,20 +89,25 @@ yarn-error.log*
 next-env.d.ts
 
 # =============================================================================
-# Claude
+# Claude / agent workspaces
 # =============================================================================
 .claude
+.ngpf-plans
 
 # =============================================================================
 # Docker (prevent recursive context)
 # =============================================================================
 Dockerfile
-docker-compose.yml
+Dockerfile.*
+docker-compose*.yml
 .dockerignore
 
 # =============================================================================
-# Documentation & metadata
+# Documentation & metadata (not needed inside the runtime image)
 # =============================================================================
 README.md
 LICENSE
 CHANGELOG.md
+CONTRIBUTING.md
+*.md
+!app/**/*.md

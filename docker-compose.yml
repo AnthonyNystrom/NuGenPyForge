@@ -1,37 +1,101 @@
-# docker-compose.yml - NuGenPyForge
-# Usage: docker compose up --build
-# Access: http://localhost:3000
+# ==============================================================================
+# NuGenPyForge — Docker Compose
+#
+# Quick start:
+#   docker compose up --build             # build + run
+#   docker compose up -d                  # detached
+#   docker compose logs -f nugenpyforge   # follow logs
+#   docker compose down                   # stop & remove
+#
+# Open:       http://localhost:3000
+# LLM keys:   set OPENAI_API_KEY / ANTHROPIC_API_KEY in a .env file next to this
+#             compose file (or export them in your shell before `up`).
+# Ollama:     uncomment the `ollama` service below for a local LLM backend.
+# ==============================================================================
 
 services:
   nugenpyforge:
     build:
       context: .
       dockerfile: Dockerfile
+    image: nugenpyforge:latest
     container_name: nugenpyforge
     ports:
-      - "3000:3000"
+      - "${PORT:-3000}:3000"
+
     environment:
-      - NODE_ENV=production
-      - NEXT_TELEMETRY_DISABLED=1
-    # Temp filesystem for Python script execution — fast and size-limited
+      NODE_ENV: production
+      NEXT_TELEMETRY_DISABLED: "1"
+      # Optional LLM provider keys — read from your shell / .env file.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Point at the bundled Ollama service if you enable it below.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      # Set XVFB_DISABLE=1 to skip the headless X server (saves a few MB of RAM)
+      # — the preview route will no longer render GUI screenshots.
+      XVFB_DISABLE: ${XVFB_DISABLE:-}
+
+    # Scratch volume for user Python subprocesses. tmpfs keeps it in RAM and
+    # gets wiped on container restart, which matches the sandboxed semantics.
     tmpfs:
-      - /tmp:size=512M,mode=1777
-    # Resource limits prevent runaway user scripts from consuming host resources
+      - /tmp/nugenpyforge:size=512M,mode=1777
+
+    # Persist pip-installed packages across container restarts.
+    volumes:
+      - pyforge-venv:/opt/pyforge-venv
+
+    # Cap runaway user scripts.
     deploy:
       resources:
         limits:
           cpus: "2.0"
-          memory: 1G
+          memory: 2G
         reservations:
           cpus: "0.5"
-          memory: 256M
-    restart: unless-stopped
-    # Security: prevent privilege escalation inside the container
+          memory: 512M
+
+    # Hardening.
     security_opt:
       - no-new-privileges:true
+    read_only: false
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+
+    restart: unless-stopped
+
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/"]
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/"]
       interval: 30s
       timeout: 5s
-      start_period: 10s
+      start_period: 20s
       retries: 3
+
+    # Uncomment to reach a host-network Ollama instead of the bundled service.
+    # extra_hosts:
+    #   - "host.docker.internal:host-gateway"
+
+  # ---------------------------------------------------------------------------
+  # Optional: local Ollama server for offline LLM completions / chat.
+  # Uncomment and run `docker compose --profile llm up` to start it alongside.
+  # ---------------------------------------------------------------------------
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   container_name: nugenpyforge-ollama
+  #   profiles: ["llm"]
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama-models:/root/.ollama
+  #   restart: unless-stopped
+
+volumes:
+  pyforge-venv:
+    driver: local
+  # ollama-models:
+  #   driver: local

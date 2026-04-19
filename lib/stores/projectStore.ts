@@ -2,7 +2,14 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { v4 as uuidv4 } from "uuid";
-import { FormDefinition, Framework, Project, Widget } from "@/lib/types";
+import {
+	FormDefinition,
+	Framework,
+	Project,
+	ProjectBuildSettings,
+	ProjectMetadata,
+	Widget,
+} from "@/lib/types";
 
 interface ProjectState {
 	currentProject: Project;
@@ -25,6 +32,8 @@ interface ProjectState {
 	exportProjectJSON: (widgets: Widget[]) => string;
 	importProjectJSON: (json: string) => Project | null;
 	updateProjectIcon: (icon: string | undefined) => void;
+	updateProjectMetadata: (metadata: ProjectMetadata) => void;
+	updateProjectBuildSettings: (settings: ProjectBuildSettings) => void;
 	setProjectRootId: (rootId: string | null) => void;
 	setDirectoryHandle: (handle: FileSystemDirectoryHandle | null) => void;
 	isFrameworkLocked: () => boolean;
@@ -201,6 +210,26 @@ export const useProjectStore = create<ProjectState>()(
 					currentProject: {
 						...state.currentProject,
 						icon,
+						updatedAt: new Date().toISOString(),
+					},
+				}));
+			},
+
+			updateProjectMetadata: (metadata: ProjectMetadata) => {
+				set((state) => ({
+					currentProject: {
+						...state.currentProject,
+						metadata: { ...state.currentProject.metadata, ...metadata },
+						updatedAt: new Date().toISOString(),
+					},
+				}));
+			},
+
+			updateProjectBuildSettings: (settings: ProjectBuildSettings) => {
+				set((state) => ({
+					currentProject: {
+						...state.currentProject,
+						buildSettings: { ...state.currentProject.buildSettings, ...settings },
 						updatedAt: new Date().toISOString(),
 					},
 				}));

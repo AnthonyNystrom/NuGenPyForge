@@ -255,6 +255,43 @@ export interface FormDefinition {
 	pyFileName: string; // Generated .py file name (snake_case)
 }
 
+export interface ProjectMetadata {
+	displayName?: string;
+	version?: string;
+	description?: string;
+	author?: string;
+	copyright?: string;
+	/** macOS bundle identifier (reverse DNS, e.g. "com.example.myapp") */
+	bundleId?: string;
+}
+
+export type BuildProfile = "dev" | "release" | "custom";
+
+export type OptimizationLevel = 0 | 1 | 2;
+
+export interface ProjectBuildSettings {
+	/** Absolute filesystem path the user last picked for build artifacts */
+	outputDir?: string;
+	oneFile?: boolean;
+	windowed?: boolean;
+	/** Comma-separated modules PyInstaller should try to include explicitly */
+	hiddenImports?: string;
+	/** Comma-separated modules PyInstaller should omit (e.g. "tests, docs") */
+	excludeModules?: string;
+	/** 0 = no optimisation, 1 = -O (strip asserts), 2 = -OO (strip asserts + docstrings) */
+	optimizationLevel?: OptimizationLevel;
+	/** Auto-bundle files under assets/, images/, fonts/, resources/ via --add-data */
+	bundleProjectAssets?: boolean;
+	/** Base64 data URL of the splash image (PNG/JPEG). Only applies to --onefile. */
+	splashImage?: string;
+	/** Run `pip install -r requirements.txt` in the selected env before building. */
+	installRequirements?: boolean;
+	/** Zip the successful build output for easy distribution. */
+	autoZipOutput?: boolean;
+	/** Last profile applied — reset to "custom" on any manual toggle change. */
+	profile?: BuildProfile;
+}
+
 export interface Project {
 	id: string;
 	name: string;
@@ -263,6 +300,8 @@ export interface Project {
 	framework: Framework;
 	icon?: string; // Base64 encoded icon
 	forms?: FormDefinition[]; // Multi-form support
+	metadata?: ProjectMetadata;
+	buildSettings?: ProjectBuildSettings;
 	createdAt: string;
 	updatedAt: string;
 }
