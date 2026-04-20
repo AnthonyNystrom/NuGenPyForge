@@ -144,8 +144,8 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 							disabled={!enabled}
 							className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50">
 							<option value="none">None</option>
-							<option value="openai">OpenAI (GPT-4, GPT-3.5)</option>
-							<option value="anthropic">Anthropic (Claude)</option>
+							<option value="openai">OpenAI (GPT-5, GPT-4.1, GPT-4o)</option>
+							<option value="anthropic">Anthropic (Claude 4.x)</option>
 							<option value="ollama">Ollama (Local Models)</option>
 						</select>
 					</div>
@@ -186,9 +186,13 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									value={openaiModel}
 									onChange={(e) => setOpenAIModel(e.target.value)}
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary">
-									<option value="gpt-4-turbo-preview">GPT-4 Turbo</option>
-									<option value="gpt-4">GPT-4</option>
-									<option value="gpt-3.5-turbo">GPT-3.5 Turbo</option>
+									<option value="gpt-5">GPT-5</option>
+									<option value="gpt-5-mini">GPT-5 mini</option>
+									<option value="gpt-4.1">GPT-4.1</option>
+									<option value="gpt-4.1-mini">GPT-4.1 mini</option>
+									<option value="gpt-4o">GPT-4o</option>
+									<option value="gpt-4o-mini">GPT-4o mini</option>
+									<option value="o3-mini">o3-mini (reasoning)</option>
 								</select>
 							</div>
 
@@ -248,14 +252,11 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									value={anthropicModel}
 									onChange={(e) => setAnthropicModel(e.target.value)}
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary">
-									<option value="claude-3-5-sonnet-20241022">
-										Claude 3.5 Sonnet
-									</option>
-									<option value="claude-3-opus-20240229">Claude 3 Opus</option>
-									<option value="claude-3-sonnet-20240229">
-										Claude 3 Sonnet
-									</option>
-									<option value="claude-3-haiku-20240307">Claude 3 Haiku</option>
+									<option value="claude-opus-4-7">Claude Opus 4.7</option>
+									<option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+									<option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+									<option value="claude-opus-4-5">Claude Opus 4.5</option>
+									<option value="claude-sonnet-4-5">Claude Sonnet 4.5</option>
 								</select>
 							</div>
 						</div>
@@ -290,11 +291,12 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									type="text"
 									value={ollamaModel}
 									onChange={(e) => setOllamaModel(e.target.value)}
-									placeholder="nemotron-3-nano"
+									placeholder="llama3.3"
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 								/>
 								<p className="text-xs text-foreground-muted">
-									Examples: llama2, codellama, mistral, nemotron-3-nano
+									Examples: llama3.3, qwen2.5-coder, deepseek-coder-v2,
+									codestral, codellama, mistral
 								</p>
 							</div>
 						</div>

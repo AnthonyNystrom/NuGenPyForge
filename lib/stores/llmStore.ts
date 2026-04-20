@@ -67,14 +67,14 @@ const defaultSettings: LLMSettings = {
 	enabled: false,
 
 	openaiApiKey: "",
-	openaiModel: "gpt-4-turbo-preview",
+	openaiModel: "gpt-5",
 	openaiBaseUrl: "https://api.openai.com/v1",
 
 	anthropicApiKey: "",
-	anthropicModel: "claude-3-5-sonnet-20241022",
+	anthropicModel: "claude-sonnet-4-6",
 
 	ollamaBaseUrl: "http://localhost:11434",
-	ollamaModel: "llama3",
+	ollamaModel: "llama3.3",
 
 	enableCompletions: true,
 	enableChat: true,

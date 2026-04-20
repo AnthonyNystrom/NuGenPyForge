@@ -356,11 +356,11 @@ Type a prefix and accept the completion:
 
 NuGenPyForge integrates with LLM providers for code completions and an AI chat assistant.
 
-| Provider | Default Model | Configuration |
-|----------|---------------|---------------|
-| **OpenAI** | gpt-4-turbo-preview | API key + optional base URL |
-| **Anthropic** | claude-3-5-sonnet-20241022 | API key |
-| **Ollama** | llama3 (local) | Base URL only |
+| Provider | Default Model | Available Models | Configuration |
+|----------|---------------|------------------|---------------|
+| **OpenAI** | `gpt-5` | GPT-5, GPT-5 mini, GPT-4.1, GPT-4.1 mini, GPT-4o, GPT-4o mini, o3-mini | API key + optional base URL |
+| **Anthropic** | `claude-sonnet-4-6` | Claude Opus 4.7, Sonnet 4.6, Haiku 4.5, Opus 4.5, Sonnet 4.5 | API key |
+| **Ollama** | `llama3.3` (local) | Any pulled model — e.g. llama3.3, qwen2.5-coder, deepseek-coder-v2, codestral | Base URL only |
 
 ### Setup
 

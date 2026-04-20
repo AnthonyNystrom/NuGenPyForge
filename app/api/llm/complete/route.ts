@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
 			case "openai":
 				completion = await getOpenAICompletion({
 					apiKey: apiKey || "",
-					model: model || "gpt-4-turbo-preview",
+					model: model || "gpt-5",
 					baseUrl: baseUrl || "https://api.openai.com/v1",
 					prompt,
 					context,
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
 			case "anthropic":
 				completion = await getAnthropicCompletion({
 					apiKey: apiKey || "",
-					model: model || "claude-3-5-sonnet-20241022",
+					model: model || "claude-sonnet-4-6",
 					prompt,
 					context,
 					maxTokens,
@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
 			case "ollama":
 				completion = await getOllamaCompletion({
 					baseUrl: baseUrl || "http://localhost:11434",
-					model: model || "llama2",
+					model: model || "llama3.3",
 					prompt,
 					context,
 					maxTokens,

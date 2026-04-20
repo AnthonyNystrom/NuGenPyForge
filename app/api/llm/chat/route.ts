@@ -76,7 +76,7 @@ export async function POST(request: NextRequest) {
 			case "openai":
 				response = await getOpenAIChat({
 					apiKey: apiKey || "",
-					model: model || "gpt-4-turbo-preview",
+					model: model || "gpt-5",
 					baseUrl: baseUrl || "https://api.openai.com/v1",
 					messages: enhancedMessages,
 					maxTokens,
@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
 			case "anthropic":
 				response = await getAnthropicChat({
 					apiKey: apiKey || "",
-					model: model || "claude-3-5-sonnet-20241022",
+					model: model || "claude-sonnet-4-6",
 					messages: enhancedMessages,
 					maxTokens,
 					temperature,
@@ -97,7 +97,7 @@ export async function POST(request: NextRequest) {
 			case "ollama":
 				response = await getOllamaChat({
 					baseUrl: baseUrl || "http://localhost:11434",
-					model: model || "llama2",
+					model: model || "llama3.3",
 					messages: enhancedMessages,
 					maxTokens,
 					temperature,
