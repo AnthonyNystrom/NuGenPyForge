@@ -54,7 +54,7 @@ export function Canvas() {
 		toggleRulers,
 	} = useCanvasToolsStore();
 
-	const { widgets, selectedIds, deselectAll, moveWidget, selectWidget, selectMultiple } =
+	const { widgets, selectedIds, deselectAll, moveWidget, selectMultiple } =
 		useWidgetStore();
 	const { currentProject, activeFormId } = useProjectStore();
 	const { push } = useHistoryStore();
@@ -169,7 +169,9 @@ export function Canvas() {
 			// Undo: Ctrl+Z
 			if (e.ctrlKey && e.key === "z" && !e.shiftKey) {
 				e.preventDefault();
-				const previousState = useHistoryStore.getState().undo();
+				const previousState = useHistoryStore
+					.getState()
+					.undo(useWidgetStore.getState().widgets);
 				if (previousState) {
 					useWidgetStore.getState().loadWidgets(previousState);
 				}
@@ -181,7 +183,9 @@ export function Canvas() {
 				(e.ctrlKey && e.key === "y")
 			) {
 				e.preventDefault();
-				const nextState = useHistoryStore.getState().redo();
+				const nextState = useHistoryStore
+					.getState()
+					.redo(useWidgetStore.getState().widgets);
 				if (nextState) {
 					useWidgetStore.getState().loadWidgets(nextState);
 				}
@@ -221,9 +225,9 @@ export function Canvas() {
 			// Select all: Ctrl+A
 			if (e.ctrlKey && e.key === "a") {
 				e.preventDefault();
-				widgets.forEach((widget) => {
-					selectWidget(widget.id, true);
-				});
+				// Use selectMultiple (a set operation) instead of toggling each id —
+				// toggling would deselect any widgets that were already selected.
+				selectMultiple(widgets.map((w) => w.id));
 			}
 
 			// Group: Ctrl+G
@@ -272,7 +276,7 @@ export function Canvas() {
 
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [selectedIds, widgets, push, moveWidget, selectWidget, deselectAll, canvasSize, toggleGrid, toggleGridSnap, toggleRulers, zoomIn, zoomOut, resetZoom]);
+	}, [selectedIds, widgets, push, moveWidget, selectMultiple, deselectAll, canvasSize, toggleGrid, toggleGridSnap, toggleRulers, zoomIn, zoomOut, resetZoom]);
 
 	// Zoom with mouse wheel
 	const handleWheel = useCallback((e: React.WheelEvent) => {
@@ -288,6 +292,10 @@ export function Canvas() {
 
 	// Pan with middle mouse button; marquee-select with left drag on canvas bg
 	const handleMouseDown = useCallback((e: React.MouseEvent) => {
+		// Clear any stale drag flag from a prior gesture whose click never fired
+		// (e.g. a marquee that ended over a widget), so it can't swallow this
+		// gesture's deselect click.
+		wasDragRef.current = false;
 		if (e.button === 1) {
 			e.preventDefault();
 			setIsPanning(true);

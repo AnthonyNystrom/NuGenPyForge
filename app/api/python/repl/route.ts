@@ -61,12 +61,17 @@ export async function POST(request: NextRequest) {
 		// Note: In Electron, we'll use a persistent Python process instead
 		// Use forward slashes in the Python string — Python handles them on all platforms
 		const sessionFilePath = path.join(tempDir, "session.pkl").replace(/\\/g, "/");
+		// Pass the user's code as base64 to avoid any quote/backslash/newline
+		// escaping bugs (a stray triple-quote or backslash would otherwise break
+		// out of the embedded string literal).
+		const codeB64 = Buffer.from(code, "utf-8").toString("base64");
 		const script = `
 import sys
 import json
 import traceback
 import pickle
 import os
+import base64
 
 # Restore session globals from previous executions
 globals_dict = {}
@@ -79,8 +84,8 @@ if os.path.exists(session_file):
     except Exception:
         pass
 
-# Execute user code
-code = """${code.replace(/"/g, '\\"').replace(/\n/g, "\\n")}"""
+# Execute user code (decoded from base64 — see route handler)
+code = base64.b64decode("${codeB64}").decode("utf-8")
 
 try:
     # Capture stdout

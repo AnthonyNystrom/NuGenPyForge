@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { execFile } from "child_process";
-import { writeFileSync, unlinkSync, mkdtempSync, rmdirSync, readdirSync } from "fs";
-import { join } from "path";
+import { writeFileSync, mkdtempSync, rmSync } from "fs";
+import { join, basename } from "path";
 import { tmpdir } from "os";
 import { promisify } from "util";
 
@@ -100,6 +100,9 @@ export async function POST(request: NextRequest) {
 		// Write project files alongside so Ruff can resolve cross-file imports
 		if (projectFiles && typeof projectFiles === "object") {
 			for (const [name, content] of Object.entries(projectFiles)) {
+				// Reject any name with path separators or traversal — only flat
+				// .py filenames are written into the temp dir.
+				if (basename(name) !== name) continue;
 				if (name !== targetFileName && name.endsWith(".py") && typeof content === "string") {
 					writeFileSync(join(tempDir, name), content, "utf-8");
 				}
@@ -170,13 +173,9 @@ export async function POST(request: NextRequest) {
 			};
 		});
 
-		// Cleanup temp files
+		// Cleanup temp files (recursive — handles any nested dirs)
 		try {
-			const files = readdirSync(tempDir);
-			for (const f of files) {
-				unlinkSync(join(tempDir, f));
-			}
-			rmdirSync(tempDir);
+			rmSync(tempDir, { recursive: true, force: true });
 		} catch {
 			// Ignore cleanup errors
 		}
@@ -188,11 +187,7 @@ export async function POST(request: NextRequest) {
 	} catch (error: unknown) {
 		// Cleanup on error
 		try {
-			const files = readdirSync(tempDir);
-			for (const f of files) {
-				unlinkSync(join(tempDir, f));
-			}
-			rmdirSync(tempDir);
+			rmSync(tempDir, { recursive: true, force: true });
 		} catch {
 			// Ignore cleanup errors
 		}

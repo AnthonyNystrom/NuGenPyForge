@@ -5,7 +5,7 @@ import { join } from "path";
 import { v4 as uuidv4 } from "uuid";
 import { getSafeEnv } from "@/lib/safeEnv";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { registerProcess, removeProcess } from "@/lib/processManager";
+import { registerProcess, removeProcess, killProcess } from "@/lib/processManager";
 
 function sseEvent(event: string, data: object): string {
 	return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -107,6 +107,10 @@ export async function POST(request: NextRequest) {
 					// Stream already closed
 				}
 			});
+		},
+		// Client disconnected: kill the spawned shell process so it doesn't linger.
+		cancel() {
+			killProcess(processId);
 		},
 	});
 

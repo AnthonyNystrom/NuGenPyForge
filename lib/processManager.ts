@@ -6,6 +6,12 @@ const processTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
 
 export function registerProcess(id: string, proc: ChildProcess, timeoutMs = DEFAULT_TIMEOUT_MS) {
+	// If this id is being reused (e.g. a multi-phase build registers pip then
+	// PyInstaller under the same processId), clear the previous timer so it
+	// doesn't leak and fire against the new process.
+	const existing = processTimers.get(id);
+	if (existing) clearTimeout(existing);
+
 	activeProcesses.set(id, proc);
 
 	// Auto-kill after timeout to prevent runaway processes
@@ -27,6 +33,11 @@ export function removeProcess(id: string) {
 }
 
 export function killProcess(id: string): boolean {
+	// Clear the auto-kill timer so it doesn't fire later against a reused id.
+	const timer = processTimers.get(id);
+	if (timer) clearTimeout(timer);
+	processTimers.delete(id);
+
 	const proc = activeProcesses.get(id);
 	if (!proc || !proc.pid) return false;
 

@@ -327,7 +327,7 @@ NuGenPyForge uses [Monaco Editor](https://microsoft.github.io/monaco-editor/) (t
 - **Real-time linting** powered by [Ruff](https://github.com/astral-sh/ruff) (in code editor, not code preview)
 - **Format on demand** — `Shift+Alt+F` runs `ruff format` on the current document
 - **Hover documentation** for Tkinter, CustomTkinter, PyQt5, and Python methods
-- **Code completions** — 57 snippets, stdlib, builtins, and framework-specific completions
+- **Code completions** — 200+ snippets, stdlib, builtins, and framework-specific completions
 - **Context-aware suggestions** as you type
 
 ### Code Snippets
@@ -348,7 +348,7 @@ Type a prefix and accept the completion:
 | `tkcommand` | Tkinter command binding |
 | `pyqtslot` | PyQt5 slot decorator |
 
-57 snippets total, including framework-specific patterns for all 6 frameworks.
+214 snippets total — 118 general-purpose plus 96 framework-specific patterns across all 6 frameworks.
 
 ---
 
@@ -570,12 +570,13 @@ NuGenPyForge/
 │   ├── page.tsx                  # Main page (WelcomeScreen or DesignerLayout)
 │   ├── layout.tsx                # Root layout with metadata
 │   ├── globals.css               # Global styles (Tailwind CSS 4)
-│   └── api/                      # 15 API route handlers
+│   └── api/                      # 16 API route handlers
 │       ├── python/
 │       │   ├── execute/          # Run Python code (SSE streaming)
 │       │   ├── lint/             # Ruff linting → Monaco diagnostics
 │       │   ├── format/           # Ruff format for the active document
 │       │   ├── build/            # PyInstaller build — SSE-streamed executable creation
+│       │   ├── preflight-build/  # Probe env for PyInstaller + zip before a build
 │       │   ├── repl/             # Interactive REPL with pickle state
 │       │   ├── parse/            # AST parsing for code import
 │       │   ├── preview/          # GUI screenshot generation (Xvfb-backed in Docker)
@@ -622,7 +623,7 @@ NuGenPyForge/
 │   ├── widgetSync.ts             # Canvas → file system synchronization
 │   ├── widgetCapabilities.ts     # Widget/framework support matrix
 │   ├── eventHandlers.ts          # 100+ event handler templates
-│   ├── pythonSnippets.ts         # 57 code snippets + stdlib completions
+│   ├── pythonSnippets.ts         # 214 code snippets + stdlib completions
 │   ├── processManager.ts         # Process lifecycle with auto-kill timeout
 │   ├── rateLimit.ts              # API rate limiting
 │   ├── safeEnv.ts                # Environment variable sanitization
@@ -661,8 +662,8 @@ NuGenPyForge/
 
 | Technology | Purpose |
 |------------|---------|
-| Node.js 22+ | Server runtime |
-| Next.js API Routes | 15 REST endpoints with rate limiting |
+| Node.js 20+ (22 in Docker) | Server runtime |
+| Next.js API Routes | 16 REST endpoints with rate limiting |
 | Python 3.8+ | Code execution via SSE streaming |
 | [Ruff](https://github.com/astral-sh/ruff) | Python linting |
 | IndexedDB | Per-project client-side persistence |

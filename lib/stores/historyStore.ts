@@ -14,8 +14,8 @@ interface HistoryState {
 
 	// Actions
 	push: (widgets: Widget[]) => void;
-	undo: () => Widget[] | null;
-	redo: () => Widget[] | null;
+	undo: (current: Widget[]) => Widget[] | null;
+	redo: (current: Widget[]) => Widget[] | null;
 	clear: () => void;
 	canUndo: () => boolean;
 	canRedo: () => boolean;
@@ -45,7 +45,7 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
 		});
 	},
 
-	undo: () => {
+	undo: (current: Widget[]) => {
 		const { past, future } = get();
 		if (past.length === 0) return null;
 
@@ -53,21 +53,29 @@ export const useHistoryStore = create<HistoryState>((set, get) => ({
 
 		set({
 			past: past.slice(0, -1),
-			future: [previousEntry, ...future],
+			// Capture the current (pre-undo) state so redo can restore it.
+			future: [
+				{ widgets: JSON.parse(JSON.stringify(current)), timestamp: Date.now() },
+				...future,
+			],
 		});
 
 		// Return the state we're restoring to
 		return previousEntry.widgets;
 	},
 
-	redo: () => {
+	redo: (current: Widget[]) => {
 		const { past, future } = get();
 		if (future.length === 0) return null;
 
 		const nextEntry = future[0];
 
 		set({
-			past: [...past, nextEntry],
+			// Capture the current (pre-redo) state so undo can restore it.
+			past: [
+				...past,
+				{ widgets: JSON.parse(JSON.stringify(current)), timestamp: Date.now() },
+			],
 			future: future.slice(1),
 		});
 

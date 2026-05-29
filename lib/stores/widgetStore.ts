@@ -525,6 +525,28 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 			widgets.length > 0 ? Math.max(...widgets.map((w) => w.zIndex)) : 0;
 		const frameCount = widgets.filter((w) => w.type === "frame").length;
 
+		// Inherit the first selected widget's parent — but NOT if any selected
+		// widget is an ancestor of that parent. Such a widget gets reparented into
+		// this frame, so nesting the frame under `inheritedParent` would create a
+		// cycle (frame → inheritedParent → … → selectedAncestor → frame). Walk the
+		// ancestor chain; if any link is in the selection, nest the frame at root.
+		const inheritedParent = selectedWidgets[0].parentId;
+		let safeParentId = inheritedParent;
+		if (inheritedParent) {
+			let cursor: Widget | undefined = widgets.find(
+				(w) => w.id === inheritedParent,
+			);
+			while (cursor) {
+				if (selectedIds.includes(cursor.id)) {
+					safeParentId = undefined;
+					break;
+				}
+				cursor = cursor.parentId
+					? widgets.find((w) => w.id === cursor!.parentId)
+					: undefined;
+			}
+		}
+
 		// Create Frame
 		const newFrameId = uuidv4();
 		const frameX = minX - 10;
@@ -544,7 +566,7 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 			},
 			props: { ...widgetDefinitions.frame.defaultProps },
 			zIndex: maxZIndex + 1,
-			parentId: selectedWidgets[0].parentId, // Inherit parent if they share one? Simplified: just take first.
+			parentId: safeParentId,
 		};
 
 		set((state) => {

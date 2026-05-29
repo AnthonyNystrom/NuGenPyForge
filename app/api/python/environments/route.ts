@@ -70,7 +70,7 @@ function getFullShellPath(): string {
 	const userShell = process.env.SHELL || "/bin/bash";
 	try {
 		const shellPath = execSync(
-			`${userShell} -ilc 'echo "__PATH__=$PATH"`,
+			`${userShell} -ilc 'echo "__PATH__=$PATH"'`,
 			{ encoding: "utf-8", timeout: 5000 },
 		);
 		const match = shellPath.match(/__PATH__=(.+)/);

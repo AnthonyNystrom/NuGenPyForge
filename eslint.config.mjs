@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Build / packaging artifacts and vendored deps — not source we lint.
+    "node_modules/**",
+    "dist/**",
+    "electron-dist/**",
+    "standalone-pkg/**",
+    "standalone/**",
   ]),
 ]);
 

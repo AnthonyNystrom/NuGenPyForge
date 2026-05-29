@@ -89,7 +89,7 @@ export function formatPropertyValue(key: string, value: any): string {
 		// Format array items recursively
 		const items = value.map((item) => {
 			if (typeof item === 'string') {
-				return `"${item.replace(/"/g, '\\"')}"`;
+				return `"${escapePyString(item)}"`;
 			}
 			return formatPropertyValue(key, item);
 		});
@@ -105,10 +105,8 @@ export function formatPropertyValue(key: string, value: any): string {
 		return `{${entries.join(', ')}}`;
 	}
 
-	// Handle strings (quote them and escape internal quotes)
-	const stringValue = String(value);
-	const escaped = stringValue.replace(/"/g, '\\"').replace(/\n/g, '\\n');
-	return `"${escaped}"`;
+	// Handle strings (quote them and fully escape — backslash, quotes, \r, \n, \t)
+	return `"${escapePyString(String(value))}"`;
 }
 
 /**

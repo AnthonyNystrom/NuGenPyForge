@@ -114,12 +114,28 @@ function mergeImports(
 
 	const allToAdd = [...missingNew, ...missingCustom];
 	if (allToAdd.length > 0) {
+		// Only anchor to TOP-LEVEL imports (no leading whitespace). Some generators
+		// emit indented imports inside methods (e.g. `from PIL import ...` inside
+		// _create_widgets); anchoring to those would splice an unindented import
+		// into an indented block → IndentationError.
 		let lastImportIdx = -1;
 		for (let i = 0; i < mergedLines.length; i++) {
-			const t = mergedLines[i].trim();
-			if (t.startsWith("import ") || t.startsWith("from ")) lastImportIdx = i;
+			const line = mergedLines[i];
+			if (
+				line === line.trimStart() &&
+				(line.startsWith("import ") || line.startsWith("from "))
+			) {
+				lastImportIdx = i;
+			}
 		}
-		if (lastImportIdx >= 0) mergedLines.splice(lastImportIdx + 1, 0, ...allToAdd);
+		if (lastImportIdx >= 0) {
+			mergedLines.splice(lastImportIdx + 1, 0, ...allToAdd);
+		} else {
+			// No top-level import to anchor to: insert at the top of the file,
+			// after any shebang line.
+			const insertAt = mergedLines[0]?.startsWith("#!") ? 1 : 0;
+			mergedLines.splice(insertAt, 0, ...allToAdd);
+		}
 	}
 
 	// 3. Deduplicate imports (removes extras from repeated merges)

@@ -158,14 +158,14 @@ export function Toolbar() {
 	}, [setEnvironments, selectEnvironment, setIsLoadingEnvironments, setEnvironmentError]);
 
 	const handleUndo = () => {
-		const previousState = undo();
+		const previousState = undo(widgets);
 		if (previousState) {
 			loadWidgets(previousState);
 		}
 	};
 
 	const handleRedo = () => {
-		const nextState = redo();
+		const nextState = redo(widgets);
 		if (nextState) {
 			loadWidgets(nextState);
 		}

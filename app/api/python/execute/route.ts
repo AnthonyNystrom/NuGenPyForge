@@ -9,10 +9,10 @@ import {
 	readdirSync,
 	statSync,
 } from "fs";
-import { join, dirname, resolve } from "path";
+import { join, dirname, resolve, sep } from "path";
 import { tmpdir } from "os";
 import { v4 as uuidv4 } from "uuid";
-import { registerProcess, removeProcess } from "@/lib/processManager";
+import { registerProcess, removeProcess, killProcess } from "@/lib/processManager";
 import { getSafeEnv } from "@/lib/safeEnv";
 import { checkRateLimit } from "@/lib/rateLimit";
 
@@ -89,7 +89,10 @@ export async function POST(request: NextRequest) {
 			for (const file of files!) {
 				const filePath = join(tempDir, file.path);
 				const resolved = resolve(filePath);
-				if (!resolved.startsWith(resolve(tempDir))) {
+				const base = resolve(tempDir);
+				// Require a path separator boundary so a sibling dir sharing the
+				// prefix (e.g. "<base>-evil") can't pass the check.
+				if (resolved !== base && !resolved.startsWith(base + sep)) {
 					return NextResponse.json(
 						{ error: "Invalid file path" },
 						{ status: 400 },
@@ -201,6 +204,12 @@ export async function POST(request: NextRequest) {
 				// Clean up temp directory recursively
 				cleanupTempDir(tempDir);
 			});
+		},
+		// Client disconnected (tab closed, reload, fetch aborted): kill the
+		// spawned process and clean up so it doesn't run to completion orphaned.
+		cancel() {
+			killProcess(processId);
+			cleanupTempDir(tempDir);
 		},
 	});
 

@@ -9,13 +9,13 @@ import {
 	statSync,
 	readdirSync,
 } from "fs";
-import { join, dirname, resolve, basename, relative } from "path";
+import { join, dirname, resolve, basename, relative, sep } from "path";
 import { tmpdir, platform as osPlatform } from "os";
 import { v4 as uuidv4 } from "uuid";
 import { promisify } from "util";
 
 const execFileAsync = promisify(execFile);
-import { registerProcess, removeProcess } from "@/lib/processManager";
+import { registerProcess, removeProcess, killProcess } from "@/lib/processManager";
 import { getSafeEnv } from "@/lib/safeEnv";
 import { checkRateLimit } from "@/lib/rateLimit";
 
@@ -319,7 +319,10 @@ export async function POST(request: NextRequest) {
 		for (const file of files) {
 			const filePath = join(workDir, file.path);
 			const resolved = resolve(filePath);
-			if (!resolved.startsWith(resolve(workDir))) {
+			const base = resolve(workDir);
+			// Require a path separator boundary so a sibling dir sharing the
+			// prefix can't pass the check.
+			if (resolved !== base && !resolved.startsWith(base + sep)) {
 				rmSync(workDir, { recursive: true, force: true });
 				return NextResponse.json(
 					{ error: "Invalid file path" },
@@ -488,7 +491,9 @@ export async function POST(request: NextRequest) {
 		for (const entry of options.addData) {
 			if (!entry || typeof entry.src !== "string") continue;
 			const srcAbs = resolve(join(workDir, entry.src));
-			if (!srcAbs.startsWith(resolve(workDir))) continue;
+			const wdBase = resolve(workDir);
+			// Require a separator boundary so a sibling-prefix dir can't slip in.
+			if (srcAbs !== wdBase && !srcAbs.startsWith(wdBase + sep)) continue;
 			if (!existsSync(srcAbs)) continue;
 			const dest = typeof entry.dest === "string" && entry.dest.length > 0 ? entry.dest : ".";
 			pyiArgs.push("--add-data", `${srcAbs}${DATA_SEP}${dest}`);
@@ -685,6 +690,16 @@ export async function POST(request: NextRequest) {
 				} catch {
 					/* ignore */
 				}
+			}
+		},
+		// Client disconnected mid-build: kill the active pip/PyInstaller child and
+		// remove the temp build workspace so it doesn't linger or finish orphaned.
+		cancel() {
+			killProcess(processId);
+			try {
+				rmSync(workDir, { recursive: true, force: true });
+			} catch {
+				/* ignore */
 			}
 		},
 	});

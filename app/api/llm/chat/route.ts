@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isValidHttpUrl } from "@/lib/llmValidation";
 
 /**
  * LLM Chat API
@@ -44,6 +45,14 @@ export async function POST(request: NextRequest) {
 		if (!messages || messages.length === 0) {
 			return NextResponse.json(
 				{ error: "Messages are required" },
+				{ status: 400 },
+			);
+		}
+
+		// Reject a malformed custom baseUrl before we attach the API key to it.
+		if (baseUrl && !isValidHttpUrl(baseUrl)) {
+			return NextResponse.json(
+				{ error: "Invalid baseUrl: must be a valid http(s) URL" },
 				{ status: 400 },
 			);
 		}

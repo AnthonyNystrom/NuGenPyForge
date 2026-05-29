@@ -285,9 +285,13 @@ function auditProperty(
 		};
 	}
 
-	// For string-typed sentinels, also verify the actual value made it into the output.
+	// For text/image sentinels, also verify the actual value made it into the output.
 	// This catches cases where the generator emits a placeholder but ignores the value.
-	if ((prop.type === "text" || prop.type === "color" || prop.type === "image") && typeof sentinel === "string") {
+	// NOTE: `color` is intentionally excluded — some frameworks convert hex to a native
+	// representation (e.g. Kivy hex → RGBA float tuple), so the literal hex won't appear
+	// even when the color is correctly applied. The `codeChanged` check above already
+	// proves the color value affects the output.
+	if ((prop.type === "text" || prop.type === "image") && typeof sentinel === "string") {
 		if (!sentinelAppears(prop, sentinel, probedCode)) {
 			return {
 				framework,

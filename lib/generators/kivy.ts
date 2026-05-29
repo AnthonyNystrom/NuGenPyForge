@@ -380,7 +380,9 @@ function generateWidgetParams(
 				params.push(`font_name="${escapePyString(widget.props.font_name)}"`);
 			}
 			if (widget.props.cursor_color && typeof widget.props.cursor_color === 'string' && widget.props.cursor_color !== '') {
-				params.push(`cursor_color=${hexToKivyRGBA(widget.props.cursor_color as string)}  # ${widget.props.cursor_color}`);
+				// No trailing comment: params are joined with ",\n", which would land
+				// the separating comma inside the comment and break the next arg.
+				params.push(`cursor_color=${hexToKivyRGBA(widget.props.cursor_color as string)}`);
 			}
 			break;
 

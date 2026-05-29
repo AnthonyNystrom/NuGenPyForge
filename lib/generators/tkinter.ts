@@ -64,7 +64,11 @@ function generateTkProperties(
 	});
 
 	genericParams.forEach(param => {
-		const [key, value] = param.split('=');
+		// Split on the FIRST '=' only — values may themselves contain '='
+		// (e.g. a label/button text of "x = y").
+		const eq = param.indexOf('=');
+		const key = param.slice(0, eq);
+		const value = param.slice(eq + 1);
 		const tkKey = TK_PROPERTY_MAP[key] || key;
 		// __SKIP__ marks props that are folded into another (e.g., fontSize → font tuple)
 		if (tkKey === "__SKIP__") return;
