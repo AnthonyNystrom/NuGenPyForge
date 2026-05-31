@@ -14,7 +14,8 @@ import { migrateWidgetLayouts } from "@/lib/migration/layoutMigration";
 
 const onBackHandlers: Record<Framework, string> = {
 	tkinter:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent and parent != self.current_path:
     self.current_path = parent
@@ -52,7 +53,8 @@ if parent and parent != self.current_path:
     self.status_bar.config(text=f"  {count} items")`,
 
 	customtkinter:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent and parent != self.current_path:
     self.current_path = parent
@@ -87,7 +89,8 @@ if parent and parent != self.current_path:
         pass`,
 
 	pyqt:
-`import os, datetime
+`import os
+import datetime
 from PyQt5.QtWidgets import QTableWidgetItem
 parent = os.path.dirname(self.current_path)
 if parent and parent != self.current_path:
@@ -128,7 +131,8 @@ if parent and parent != self.current_path:
     self.statusBar().showMessage(f"{count} items")`,
 
 	wxpython:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent and parent != self.current_path:
     self.current_path = parent
@@ -179,7 +183,8 @@ if parent and parent != self.current_path:
 
 const onUpHandlers: Record<Framework, string> = {
 	tkinter:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent:
     self.current_path = parent
@@ -217,7 +222,8 @@ if parent:
     self.status_bar.config(text=f"  {count} items")`,
 
 	customtkinter:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent:
     self.current_path = parent
@@ -252,7 +258,8 @@ if parent:
         pass`,
 
 	pyqt:
-`import os, datetime
+`import os
+import datetime
 from PyQt5.QtWidgets import QTableWidgetItem
 parent = os.path.dirname(self.current_path)
 if parent:
@@ -293,7 +300,8 @@ if parent:
     self.statusBar().showMessage(f"{count} items")`,
 
 	wxpython:
-`import os, datetime
+`import os
+import datetime
 parent = os.path.dirname(self.current_path)
 if parent:
     self.current_path = parent

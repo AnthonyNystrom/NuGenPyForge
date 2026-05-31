@@ -1206,10 +1206,14 @@ export function generateWxPythonCode(
 		lines.push('                APP_NAME = self.GetTitle() or "Application"');
 		lines.push('                VERSION = DESCRIPTION = AUTHOR = COPYRIGHT = ""');
 		lines.push("            parts = [APP_NAME]");
-		lines.push('            if VERSION: parts.append(f"Version {VERSION}")');
-		lines.push("            if DESCRIPTION: parts.append(DESCRIPTION)");
-		lines.push("            if AUTHOR: parts.append(AUTHOR)");
-		lines.push("            if COPYRIGHT: parts.append(COPYRIGHT)");
+		lines.push("            if VERSION:");
+		lines.push('                parts.append(f"Version {VERSION}")');
+		lines.push("            if DESCRIPTION:");
+		lines.push("                parts.append(DESCRIPTION)");
+		lines.push("            if AUTHOR:");
+		lines.push("                parts.append(AUTHOR)");
+		lines.push("            if COPYRIGHT:");
+		lines.push("                parts.append(COPYRIGHT)");
 		lines.push('            wx.MessageBox("\\n\\n".join(parts), f"About {APP_NAME}", wx.OK | wx.ICON_INFORMATION, self)');
 		lines.push("");
 		lines.push("        self.Bind(wx.EVT_MENU, lambda e: self.Close(True), id=wx.ID_EXIT)");

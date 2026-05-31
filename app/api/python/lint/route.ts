@@ -121,9 +121,15 @@ export async function POST(request: NextRequest) {
 		// Run ruff with JSON output using execFile (no shell) so paths with
 		// spaces and backslashes (Windows) are handled correctly.
 		// Note: ruff exits with non-zero when it finds issues, so we catch that.
+		//
+		// Rule selection: only report problems that matter for a visual GUI
+		// builder — `F` (Pyflakes: undefined names, unused imports/vars, real
+		// correctness issues) and `E9` (syntax/runtime errors). We intentionally
+		// skip cosmetic pycodestyle nits (E4 multiple-imports, E7 one-line
+		// statements, etc.) so valid generated/example code isn't flagged.
 		const { stdout } = await execFileAsync(
 			"ruff",
-			["check", "--output-format=json", "--quiet", scriptPath],
+			["check", "--select", "E9,F", "--output-format=json", "--quiet", scriptPath],
 			{ timeout: 5000 },
 		);
 		ruffOutput = stdout;
