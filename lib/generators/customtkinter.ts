@@ -363,7 +363,7 @@ export function generateCustomTkinterCode(
 			const menus = ((widget.props.menus as string) || "File,Edit,View,Help")
 				.split(",").map((s: string) => s.trim());
 			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				commands.add(`on_${widget.name}_${menuVar}_item`);
 			});
 		}
@@ -888,7 +888,7 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`        self.${name} = tk.Menu(self)`);
 			lines.push(`        self.config(menu=self.${name})`);
 			menus.forEach((menu) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				lines.push(`        self.${name}_${menuVar} = tk.Menu(self.${name}, tearoff=0)`);
 				lines.push(`        self.${name}.add_cascade(label="${escapePyString(menu)}", menu=self.${name}_${menuVar})`);
 				const menuHandler = `on_${name}_${menuVar}_item`;

@@ -81,6 +81,8 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'relief', 'anchor', 'cursor',          // tkinter-only visual props
 		'show', 'variable', 'selectcolor',     // tkinter-only widget props
 		'wrap',                                // tkinter-only text wrap
+		'minDate', 'maxDate',                  // not toga DateInput kwargs (need date objects)
+		'validators',                          // toga expects a list of callables, not a string
 	]),
 	// Kivy uses Color/canvas instructions for visual props on most widgets.
 	kivy: new Set([
@@ -109,6 +111,12 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'padding', 'margin', 'opacity',
 		'align', 'valign', 'direction',
 		'show',                                // only valid on tk.Entry — handled explicitly
+		'placeholder',                         // not a tk option — handled via .insert() for Entry
+		// Design-only props with NO tk/ttk widget option — must not pass through
+		// as `-option` kwargs (tk raises "unknown option").
+		'troughColor', 'barColor', 'progressColor', 'timeFormat', 'dateFormat',
+		'onColor', 'offColor', 'interval', 'running', 'animated', 'speed',
+		'dialogType', 'pickerType', 'buttonText', 'multiple', 'multiple_select',
 	]),
 	customtkinter: new Set([
 		'fontFamily', 'fontStyle', 'fontWeight', 'color',
@@ -118,6 +126,10 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'relief', 'anchor', 'cursor',          // tkinter-only concepts
 		'align', 'valign', 'direction',
 		'show',                                // tkinter-only (password masking)
+		'placeholder',                         // CTkEntry uses placeholder_text — handled explicitly
+		'troughColor',                         // not a CTk constructor kwarg
+		'checked',                             // not a CTk kwarg — state set via .select()/variable
+		'timeFormat',                          // design-only; no CTk kwarg
 	]),
 };
 

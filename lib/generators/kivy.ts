@@ -1698,8 +1698,8 @@ function generateEventHandlers(
 					toolbarItems.forEach((item: string) => {
 						const safeItem = item.toLowerCase().replace(/[^a-z0-9]/g, "_");
 						lines.push(`    def on_${widgetName}_${safeItem}(self, instance):`);
-						lines.push(`        """Handle toolbar '${item}' button"""`);
-						lines.push(`        print("Toolbar '${item}' clicked")`);
+						lines.push(`        """Handle toolbar '${escapePyString(item)}' button"""`);
+						lines.push(`        print("Toolbar '${escapePyString(item)}' clicked")`);
 						lines.push("");
 					});
 					break;
@@ -1711,8 +1711,8 @@ function generateEventHandlers(
 					menus.forEach((menu: string) => {
 						const safeMenu = menu.toLowerCase().replace(/[^a-z0-9]/g, "_");
 						lines.push(`    def on_${widgetName}_${safeMenu}(self, instance):`);
-						lines.push(`        """Handle menu '${menu}' click"""`);
-						lines.push(`        print("Menu '${menu}' clicked")`);
+						lines.push(`        """Handle menu '${escapePyString(menu)}' click"""`);
+						lines.push(`        print("Menu '${escapePyString(menu)}' clicked")`);
 						lines.push("");
 					});
 					break;

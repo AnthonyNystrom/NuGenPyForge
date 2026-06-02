@@ -458,12 +458,9 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}self.${widgetName} = wx.StaticLine(panel, wx.ID_ANY,`);
 			lines.push(`${indent}    pos=wx.DefaultPosition, size=wx.DefaultSize,`);
 			lines.push(`${indent}    style=${sepStyle})`);
-			if (widget.props.sizerProportion !== undefined || widget.props.sizerFlag || widget.props.sizerBorder !== undefined) {
-				const proportion = widget.props.sizerProportion || 0;
-				const flag = widget.props.sizerFlag || "wx.ALL";
-				const border = widget.props.sizerBorder || 5;
-				lines.push(`${indent}sizer.Add(self.${widgetName}, ${proportion}, ${flag}, ${border})`);
-			}
+			// NOTE: no inline sizer.Add here — this generator uses absolute
+			// positioning (SetPosition), so no `sizer` variable exists. Sizer
+			// placement (when used) is handled by the shared layout path below.
 			break;
 
 		case "webview":
@@ -524,7 +521,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent}# Menu Bar: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = wx.MenuBar()`);
 			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				lines.push(`${indent}self.${widgetName}_${menuVar} = wx.Menu()`);
 				lines.push(`${indent}self.${widgetName}_${menuVar}.Append(wx.ID_ANY, "Item 1")`);
 				lines.push(`${indent}self.${widgetName}_${menuVar}.Append(wx.ID_ANY, "Item 2")`);

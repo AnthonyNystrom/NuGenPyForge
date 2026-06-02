@@ -45,6 +45,24 @@ function buildTkFont(widget: Widget): string | null {
 }
 
 /**
+ * Order a (from, to) numeric range so that to > from, which tk.Scale/Spinbox
+ * require. Falls back to the given defaults for non-numeric input, and bumps
+ * `to` by 1 when the two are equal.
+ */
+function orderRange(
+	fromRaw: unknown,
+	toRaw: unknown,
+	defFrom: number,
+	defTo: number,
+): [number, number] {
+	const f = Number.isFinite(Number(fromRaw)) ? Number(fromRaw) : defFrom;
+	const t = Number.isFinite(Number(toRaw)) ? Number(toRaw) : defTo;
+	const lo = Math.min(f, t);
+	const hi = Math.max(f, t);
+	return [lo, hi > lo ? hi : lo + 1];
+}
+
+/**
  * Generate Tkinter widget properties using generic system
  * Tkinter uses constructor keyword arguments
  *
@@ -72,6 +90,12 @@ function generateTkProperties(
 		const tkKey = TK_PROPERTY_MAP[key] || key;
 		// __SKIP__ marks props that are folded into another (e.g., fontSize → font tuple)
 		if (tkKey === "__SKIP__") return;
+		// `compound` only accepts a fixed set of tk values; the designer also
+		// offers text/image, which tk rejects ("bad compound"). Drop invalid ones.
+		if (tkKey === "compound") {
+			const v = value.replace(/^["']|["']$/g, "");
+			if (!["none", "bottom", "top", "left", "right", "center"].includes(v)) return;
+		}
 		lines.push(`${indent}${tkKey}=${value},`);
 	});
 
@@ -405,7 +429,7 @@ export function generateTkinterCode(
 			const menus = ((widget.props.menus as string) || "File,Edit,View,Help")
 				.split(",").map((s: string) => s.trim());
 			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				commands.add(`on_${widget.name}_${menuVar}_item`);
 			});
 		}
@@ -708,12 +732,14 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(...applyTkConfig(name, progressbarGenericProps, "        ", true));
 						break;
 
-		case "slider":
+		case "slider": {
 			const sliderOrient = props.orient || "horizontal";
+			// tk.Scale requires to > from — order them defensively (a user can set from > to).
+			const [sFrom, sTo] = orderRange(props.from, props.to, 0, 100);
 			lines.push(`        self.${name} = tk.Scale(`);
 			lines.push(`            self.root,`);
-			lines.push(`            from_=${props.from || 0},`);
-			lines.push(`            to=${props.to || 100},`);
+			lines.push(`            from_=${sFrom},`);
+			lines.push(`            to=${sTo},`);
 			lines.push(`            orient="${sliderOrient}"`);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -721,12 +747,15 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const sliderGenericProps = generateTkProperties(widget, "            ", ['orient', 'from', 'to']);
 			lines.push(...applyTkConfig(name, sliderGenericProps));
 						break;
+		}
 
-		case "spinbox":
+		case "spinbox": {
+			// tk.Spinbox requires to > from — order them defensively.
+			const [spFrom, spTo] = orderRange(props.from, props.to, 0, 100);
 			lines.push(`        self.${name} = tk.Spinbox(`);
 			lines.push(`            self.root,`);
-			lines.push(`            from_=${props.from || 0},`);
-			lines.push(`            to=${props.to || 100},`);
+			lines.push(`            from_=${spFrom},`);
+			lines.push(`            to=${spTo},`);
 			lines.push(`            increment=${props.increment || 1}`);
 			lines.push(`        )`);
 			lines.push(generateWidgetLayout(widget, name));
@@ -734,6 +763,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			const spinboxGenericProps = generateTkProperties(widget, "            ", ['from', 'to', 'increment']);
 			lines.push(...applyTkConfig(name, spinboxGenericProps));
 						break;
+		}
 
 		case "listbox":
 			const listItems = Array.isArray(props.items)
@@ -852,7 +882,7 @@ function generateTkinterWidget(widget: Widget): string[] {
 			lines.push(`        self.${name} = tk.Menu(self.root)`);
 			lines.push(`        self.root.config(menu=self.${name})`);
 			menus.forEach((menu) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				lines.push(`        self.${name}_${menuVar} = tk.Menu(self.${name}, tearoff=0)`);
 				lines.push(`        self.${name}.add_cascade(label="${escapePyString(menu)}", menu=self.${name}_${menuVar})`);
 				const menuHandler = `on_${name}_${menuVar}_item`;

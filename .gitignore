@@ -114,3 +114,6 @@ todo list.txt
 # Vercel
 # =============================================================================
 .vercel
+
+# Fuzz test repro artifacts
+scripts/.fuzz-failures/

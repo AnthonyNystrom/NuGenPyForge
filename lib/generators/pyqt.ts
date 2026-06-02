@@ -530,7 +530,7 @@ export function generatePyQtCode(
 			const menus = ((widget.props.menus as string) || "File,Edit,View,Help")
 				.split(",").map((s: string) => s.trim());
 			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				commands.add(`on_${widget.name}_${menuVar}_item`);
 			});
 		}
@@ -957,7 +957,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 			const menus = ((props.menus as string) || "File,Edit,View,Help").split(",").map((s) => s.trim());
 			lines.push(`        self.${name} = self.menuBar()`);
 			menus.forEach((menu) => {
-				const menuVar = menu.toLowerCase().replace(/\s+/g, "_");
+				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
 				lines.push(`        self.${name}_${menuVar} = QMenu("${escapePyString(menu)}", self)`);
 				lines.push(`        self.${name}.addMenu(self.${name}_${menuVar})`);
 				const menuHandler = `on_${name}_${menuVar}_item`;

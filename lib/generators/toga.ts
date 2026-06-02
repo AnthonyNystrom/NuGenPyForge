@@ -104,30 +104,19 @@ function generatePackStyle(widget: Widget): string {
 		styles.push("flex=1");
 	}
 
-	// Alignment (Toga Pack uses alignment attribute)
-	// Valid Toga Pack alignment values: CENTER, LEFT, RIGHT, TOP, BOTTOM
+	// Alignment (Toga Pack `alignment` attribute).
+	// Only `center` is safe across Toga's layout directions. The cross-axis
+	// values (left/right/top/bottom) trip Toga's deprecated `alignment`→
+	// `align_items` conversion, which errors (`None`) when the value doesn't
+	// apply to the container's direction (e.g. 'left' inside a COLUMN box).
+	// Emitting only `center` guarantees the app runs.
 	if (widget.props.packAlignment || widget.props.alignment || widget.props.textAlign) {
-		const align = String(widget.props.packAlignment || widget.props.alignment || widget.props.textAlign);
-		const alignmentMap: Record<string, string> = {
-			center: "CENTER",
-			CENTER: "CENTER",
-			left: "LEFT",
-			LEFT: "LEFT",
-			top: "TOP",
-			TOP: "TOP",
-			start: "LEFT",
-			START: "LEFT",
-			right: "RIGHT",
-			RIGHT: "RIGHT",
-			bottom: "BOTTOM",
-			BOTTOM: "BOTTOM",
-			end: "RIGHT",
-			END: "RIGHT",
-			"flex-start": "LEFT",
-			"flex-end": "RIGHT",
-		};
-		const togaAlign = alignmentMap[align] || "CENTER";
-		styles.push(`alignment='${togaAlign}'`);
+		const align = String(
+			widget.props.packAlignment || widget.props.alignment || widget.props.textAlign,
+		).toLowerCase();
+		if (align === "center" || align === "middle") {
+			styles.push(`alignment='center'`);
+		}
 	}
 
 	// Text alignment (for labels, buttons)
@@ -282,13 +271,18 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			lines.push(`${indent})`);
 			break;
 
-		case "webview":
+		case "webview": {
+			// Toga WebView only accepts http(s) URLs — fall back to a valid one
+			// if the configured value isn't a proper URL.
+			const rawUrl = String(widget.props.url ?? "");
+			const wvUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "https://www.example.com";
 			lines.push(`${indent}# WebView: ${widgetName}`);
 			lines.push(`${indent}self.${widgetName} = toga.WebView(`);
-			lines.push(`${indent}    url="${escapePyString(widget.props.url || "https://www.example.com")}",`);
+			lines.push(`${indent}    url="${escapePyString(wvUrl)}",`);
 			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
 			lines.push(`${indent})`);
 			break;
+		}
 
 		case "toolbar": {
 			// Toga toolbar uses toga.Command objects added to self.commands
@@ -381,14 +375,14 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			const dsbVal = widget.props.value ?? 0;
 			const dsbStep = widget.props.singleStep ?? 0.1;
 			lines.push(`${indent}self.${widgetName} = toga.NumberInput(min=${dsbMin}, max=${dsbMax}, step=${dsbStep}, value=${dsbVal})`);
-			lines.push(`${indent}self.box.add(self.${widgetName})`);
+			lines.push(`${indent}main_box.add(self.${widgetName})`);
 			break;
 		}
 
 		case "passwordinput": {
 			const passPlaceholder = String(widget.props.placeholder || "Enter password...");
 			lines.push(`${indent}self.${widgetName} = toga.PasswordInput(placeholder="${escapePyString(passPlaceholder)}")`);
-			lines.push(`${indent}self.box.add(self.${widgetName})`);
+			lines.push(`${indent}main_box.add(self.${widgetName})`);
 			break;
 		}
 
@@ -402,7 +396,7 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			}
 			lines.push(`${indent}    ]`);
 			lines.push(`${indent})`);
-			lines.push(`${indent}self.box.add(self.${widgetName})`);
+			lines.push(`${indent}main_box.add(self.${widgetName})`);
 			break;
 		}
 
