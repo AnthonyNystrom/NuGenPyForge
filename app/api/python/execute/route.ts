@@ -129,6 +129,10 @@ export async function POST(request: NextRequest) {
 		);
 	}
 
+	// Cap total streamed output so a runaway print loop can't flood the client
+	// with gigabytes before the 5-minute process timeout fires.
+	const MAX_OUTPUT_BYTES = 10 * 1024 * 1024; // 10 MB
+
 	const stream = new ReadableStream({
 		start(controller) {
 			const encoder = new TextEncoder();
@@ -143,31 +147,43 @@ export async function POST(request: NextRequest) {
 				encoder.encode(sseEvent("started", { processId })),
 			);
 
-			proc.stdout.on("data", (data: Buffer) => {
-				const text = data.toString();
-				try {
-					controller.enqueue(
-						encoder.encode(
-							sseEvent("output", { stream: "stdout", text }),
-						),
-					);
-				} catch {
-					// Stream already closed
-				}
-			});
+			let outputBytes = 0;
+			let capped = false;
 
-			proc.stderr.on("data", (data: Buffer) => {
-				const text = data.toString();
+			const forwardOutput = (streamName: "stdout" | "stderr", data: Buffer) => {
+				if (capped) return;
+				outputBytes += data.length;
+				if (outputBytes > MAX_OUTPUT_BYTES) {
+					capped = true;
+					try {
+						controller.enqueue(
+							encoder.encode(
+								sseEvent("output", {
+									stream: "system",
+									text: `\n[NGPF] Output limit reached (${MAX_OUTPUT_BYTES / (1024 * 1024)} MB) — process terminated.\n`,
+								}),
+							),
+						);
+					} catch {
+						// Stream already closed
+					}
+					// Kill the child; its `close` handler emits the exit event and cleans up.
+					killProcess(processId);
+					return;
+				}
 				try {
 					controller.enqueue(
 						encoder.encode(
-							sseEvent("output", { stream: "stderr", text }),
+							sseEvent("output", { stream: streamName, text: data.toString() }),
 						),
 					);
 				} catch {
 					// Stream already closed
 				}
-			});
+			};
+
+			proc.stdout.on("data", (data: Buffer) => forwardOutput("stdout", data));
+			proc.stderr.on("data", (data: Buffer) => forwardOutput("stderr", data));
 
 			proc.on("close", (exitCode: number | null) => {
 				try {
