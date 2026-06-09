@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState, useEffect, useCallback } from "react";
+import { toast } from "@/components/ui/Toast";
 import {
 	Save,
 	FolderOpen,
@@ -173,7 +174,7 @@ export function Toolbar() {
 
 	const handleSave = () => {
 		saveProject(widgets);
-		alert("Project saved to browser storage!");
+		toast.success("Project saved to browser storage.");
 	};
 
 	const handleExport = async () => {
@@ -192,7 +193,7 @@ export function Toolbar() {
 			push(widgets);
 			resetCodeEditor();
 		} else {
-			alert("Failed to import project. Please check the file format.");
+			toast.error("Failed to import project. Please check the file format.");
 		}
 
 		e.target.value = "";

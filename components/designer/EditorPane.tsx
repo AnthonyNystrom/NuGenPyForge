@@ -7,6 +7,7 @@ import { useEditorLayoutStore } from "@/lib/stores/editorLayoutStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
 import { useCodeEditorStore } from "@/lib/stores";
 import { Canvas } from "./Canvas";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CodeEditor } from "./CodeEditor";
 
 interface EditorPaneProps {
@@ -78,7 +79,9 @@ export function EditorPane({ paneId = "left" }: EditorPaneProps) {
 	if (activeNode.name.endsWith(".ngpf")) {
 		return (
 			<div className="flex-1 w-full flex flex-col overflow-hidden">
-				<Canvas />
+				<ErrorBoundary label="Canvas">
+					<Canvas />
+				</ErrorBoundary>
 			</div>
 		);
 	}

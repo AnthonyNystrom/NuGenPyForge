@@ -1,5 +1,6 @@
 // Kivy code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
@@ -1168,6 +1169,7 @@ export function generateKivyCode(
 	widgets: Widget[],
 	options: GeneratorOptions
 ): string {
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 	const windowWidth = options.windowSize.width;
 	const windowHeight = options.windowSize.height;

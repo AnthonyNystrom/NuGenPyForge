@@ -1,5 +1,6 @@
 // CustomTkinter code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { ctkEventMap } from "@/lib/events/customtkinter-events";
@@ -121,6 +122,7 @@ export function generateCustomTkinterCode(
 	widgets: Widget[],
 	options: GeneratorOptions,
 ): string {
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 	const usesPIL = options.icon || widgets.some((w) => w.type === "image" || (w.props.image && typeof w.props.image === 'string' && w.props.image !== ''));
 	const usesFiledialog = widgets.some((w) => w.type === "filepicker");
@@ -797,9 +799,9 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self,`);
 			lines.push(`            width=${Math.round(widget.size.width)},`);
 			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const listboxGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'items', 'selectMode', 'selectmode', 'values', 'columns', 'headings', 'multiple_select', 'fgColor']);
-		lines.push(...listboxGenericProps);
+		// CTkScrollableFrame only accepts a few kwargs (width/height set above);
+		// emit no other widget props here — data/selection props (selectionMode,
+		// alternatingRowColors, …) would crash, especially after a framework switch.
 			lines.push(`        )`);
 			lines.push(
 				`        self.${name}_frame.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
@@ -905,9 +907,8 @@ function generateCustomTkinterWidget(widget: Widget): string[] {
 			lines.push(`            self,`);
 			lines.push(`            columns=(${cols.map((c) => `"${escapePyString(c)}"`).join(", ")}),`);
 			lines.push(`            show="${props.heading !== false ? "headings" : "tree"}",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const treeviewGenericProps = generateCTkProperties(widget, "            ", ['columns', 'heading', 'bgColor', 'fgColor']);
-		lines.push(...treeviewGenericProps);
+		// ttk.Treeview accepts only a few options (columns/show set above); other
+		// widget props (selectionMode, alternatingRowColors, …) raise errors.
 			lines.push(`        )`);
 			cols.forEach((col) => {
 				lines.push(`        self.${name}.heading("${escapePyString(col)}", text="${escapePyString(col)}")`);

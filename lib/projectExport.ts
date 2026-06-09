@@ -2,6 +2,24 @@ import JSZip from "jszip";
 import { useFileSystemStore } from "./stores/fileSystemStore";
 import { useProjectStore } from "./stores/projectStore";
 import { initializeProjectFileSystem } from "./projectInitializer";
+import { toast } from "@/components/ui/Toast";
+
+/** Binary file extensions → MIME type. Used so import preserves bytes (base64)
+ *  rather than reading them as text (which corrupts images/fonts). */
+const BINARY_MIME: Record<string, string> = {
+	png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif",
+	bmp: "image/bmp", webp: "image/webp", ico: "image/x-icon", tiff: "image/tiff",
+	icns: "image/icns",
+	ttf: "font/ttf", otf: "font/otf", woff: "font/woff", woff2: "font/woff2",
+	eot: "application/vnd.ms-fontobject",
+	pdf: "application/pdf", zip: "application/zip",
+	mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg",
+	mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+};
+function binaryMimeFor(name: string): string | null {
+	const ext = name.split(".").pop()?.toLowerCase() || "";
+	return BINARY_MIME[ext] ?? null;
+}
 
 /**
  * Export project as ZIP file with full folder structure
@@ -11,7 +29,7 @@ export async function exportProjectAsZip(): Promise<void> {
 	const { currentProject } = useProjectStore.getState();
 
 	if (!rootId || !nodes[rootId]) {
-		alert("No project to export. Please create a project first.");
+		toast.error("No project to export. Please create a project first.");
 		return;
 	}
 
@@ -24,8 +42,14 @@ export async function exportProjectAsZip(): Promise<void> {
 		if (!node) return;
 
 		if (node.type === "file") {
-			// Add file with content
-			zipFolder.file(node.name, node.content || "");
+			// Binary resources (images, fonts) store bytes in `binaryContent` as a
+			// base64 data URL — decode and add as binary, not as empty text.
+			if (node.isBinary && node.binaryContent) {
+				const b64 = node.binaryContent.split(";base64,")[1] || "";
+				zipFolder.file(node.name, b64, { base64: true });
+			} else {
+				zipFolder.file(node.name, node.content || "");
+			}
 		} else if (node.type === "folder") {
 			// Create folder and recurse for children
 			const folder = zipFolder.folder(node.name);
@@ -40,7 +64,12 @@ export async function exportProjectAsZip(): Promise<void> {
 		rootNode.children.forEach((childId) => {
 			const childNode = nodes[childId];
 			if (childNode.type === "file") {
-				zip.file(childNode.name, childNode.content || "");
+				if (childNode.isBinary && childNode.binaryContent) {
+					const b64 = childNode.binaryContent.split(";base64,")[1] || "";
+					zip.file(childNode.name, b64, { base64: true });
+				} else {
+					zip.file(childNode.name, childNode.content || "");
+				}
 			} else if (childNode.type === "folder") {
 				const folder = zip.folder(childNode.name);
 				if (folder && childNode.children) {
@@ -63,7 +92,7 @@ export async function exportProjectAsZip(): Promise<void> {
 		URL.revokeObjectURL(url);
 	} catch (error) {
 		console.error("Failed to generate zip:", error);
-		alert("Failed to export project. Please try again.");
+		toast.error("Failed to export project. Please try again.");
 	}
 }
 
@@ -90,7 +119,7 @@ export function exportProjectAsLegacyJSON(): void {
 export async function importProjectFromZip(file: File): Promise<boolean> {
 	try {
 		const zip = await JSZip.loadAsync(file);
-		const { createFolder, createFile } = useFileSystemStore.getState();
+		const { createFolder, createFile, createBinaryFile } = useFileSystemStore.getState();
 		const { setProjectRootId } = useProjectStore.getState();
 
 		// Create root folder with project name
@@ -138,8 +167,16 @@ export async function importProjectFromZip(file: File): Promise<boolean> {
 				const parentId = folderMap.get(folderPath) || rootId;
 
 				if (fileName) {
-					const content = await zipEntry.async("text");
-					createFile(parentId, fileName, content);
+					const mime = binaryMimeFor(fileName);
+					if (mime) {
+						// Preserve binary bytes via a base64 data URL (mirrors how
+						// the Resource Manager stores images/fonts).
+						const b64 = await zipEntry.async("base64");
+						createBinaryFile(parentId, fileName, `data:${mime};base64,${b64}`);
+					} else {
+						const content = await zipEntry.async("text");
+						createFile(parentId, fileName, content);
+					}
 				}
 			}
 		}
@@ -227,7 +264,7 @@ export async function importProject(file: File): Promise<boolean> {
 			reader.readAsText(file);
 		});
 	} else {
-		alert("Unsupported file format. Please use .zip, .ngpf.json, or .pydesign.json files.");
+		toast.error("Unsupported file format. Please use .zip, .ngpf.json, or .pydesign.json files.");
 		return false;
 	}
 }

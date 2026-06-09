@@ -27,6 +27,7 @@ import { QuickFileOpener } from "@/components/modals/QuickFileOpener";
 import { ExamplesModal } from "@/components/modals/ExamplesModal";
 import { ProjectHealthModal } from "@/components/modals/ProjectHealthModal";
 import { BuildWizardModal } from "@/components/modals/BuildWizardModal";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { GuidedTour, hasCompletedTour, resetTourCompletion } from "./GuidedTour";
 import { CommandPalette, useCommandPalette, type PaletteCommand } from "./CommandPalette";
 import { AIChatPanel } from "./AIChatPanel";
@@ -1149,7 +1150,9 @@ export function DesignerLayout() {
 						{isDesignerTabActive && !poppedPanels.properties.isPopped && (
 							<>
 								<div className="shrink-0 overflow-hidden" style={{ maxHeight: propertyPanelHeight }} data-tour="property-panel">
-									<PropertyPanel onPopOut={() => popOut("properties")} />
+									<ErrorBoundary label="Properties">
+										<PropertyPanel onPopOut={() => popOut("properties")} />
+									</ErrorBoundary>
 								</div>
 
 								{/* Resize handle between Property and Code Preview */}
@@ -1176,7 +1179,9 @@ export function DesignerLayout() {
 									className={`${aiChatOpen ? 'shrink-0' : 'flex-1'} overflow-auto`}
 									style={aiChatOpen ? { maxHeight: codePanelHeight } : undefined}
 									data-tour="code-preview">
-									<CodePreview onPopOut={() => popOut("code-preview")} />
+									<ErrorBoundary label="Code Preview">
+										<CodePreview onPopOut={() => popOut("code-preview")} />
+									</ErrorBoundary>
 								</div>
 
 								{/* Resize handle between Code Preview and AI Chat - only show when AI Chat is open */}

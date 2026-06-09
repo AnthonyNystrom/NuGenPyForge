@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { X, Image as ImageIcon, FolderOpen } from "lucide-react";
+import { toast } from "@/components/ui/Toast";
 import { Framework } from "@/lib/types";
 
 interface NewProjectModalProps {
@@ -74,17 +75,17 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 				// User cancelled or error occurred
 				if ((error as Error).name !== 'AbortError') {
 					console.error('Error selecting directory:', error);
-					alert('Could not select directory. You can manually enter the path instead.');
+					toast.error('Could not select directory. You can manually enter the path instead.');
 				}
 			}
 		} else {
-			alert('Directory picker is not supported in your browser. Please use Chrome, Edge, or another Chromium-based browser, or manually enter the path.');
+			toast.error('Directory picker is not supported in your browser. Please use Chrome, Edge, or another Chromium-based browser, or manually enter the path.');
 		}
 	};
 
 	const handleCreate = () => {
 		if (!name.trim()) {
-			alert("Please enter a project name");
+			toast.error("Please enter a project name");
 			return;
 		}
 

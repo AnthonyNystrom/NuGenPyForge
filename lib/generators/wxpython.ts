@@ -1,8 +1,16 @@
 // wxPython code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
+
+/** Coerce a (possibly string/foreign) value to a finite number, else the default —
+ *  prevents `SetValue(Item)` / `initial=Item` crashes after a framework switch. */
+const num = (v: unknown, d: number): number => {
+	const n = Number(v);
+	return Number.isFinite(n) ? n : d;
+};
 import { wxPythonEventMap } from "@/lib/events/wxpython-events";
 
 /**
@@ -566,10 +574,10 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 		}
 
 		case "doublespinbox": {
-			const dsbFrom = widget.props.from ?? 0;
-			const dsbTo = widget.props.to ?? 100;
-			const dsbVal = widget.props.value ?? 0;
-			const dsbStep = widget.props.singleStep ?? 0.1;
+			const dsbFrom = num(widget.props.from, 0);
+			const dsbTo = num(widget.props.to, 100);
+			const dsbVal = num(widget.props.value, 0);
+			const dsbStep = num(widget.props.singleStep, 0.1);
 			const dsbW = Math.round(widget.size?.width ?? 120);
 			const dsbH = Math.round(widget.size?.height ?? 30);
 			lines.push(`${indent}self.${widgetName} = wx.SpinCtrlDouble(panel, wx.ID_ANY, min=${dsbFrom}, max=${dsbTo}, initial=${dsbVal}, inc=${dsbStep}, pos=wx.DefaultPosition, size=(${dsbW}, ${dsbH}))`); 
@@ -686,6 +694,7 @@ export function generateWxPythonCode(
 	widgets: Widget[],
 	options: GeneratorOptions
 ): string {
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 
 	// Header comment
@@ -920,13 +929,13 @@ export function generateWxPythonCode(
 					const sliderMin = widget.props.minValue ?? widget.props.min ?? widget.props.from;
 					const sliderMax = widget.props.maxValue ?? widget.props.max ?? widget.props.to;
 					if (sliderMin !== undefined) {
-						lines.push(`        self.${widgetName}.SetMin(${sliderMin})`);
+						lines.push(`        self.${widgetName}.SetMin(${num(sliderMin, 0)})`);
 					}
 					if (sliderMax !== undefined) {
-						lines.push(`        self.${widgetName}.SetMax(${sliderMax})`);
+						lines.push(`        self.${widgetName}.SetMax(${num(sliderMax, 100)})`);
 					}
 					if (widget.props.value !== undefined) {
-						lines.push(`        self.${widgetName}.SetValue(${widget.props.value})`);
+						lines.push(`        self.${widgetName}.SetValue(${num(widget.props.value, 0)})`);
 					}
 					// AUTO-GENERATED properties
 					const sliderGenericProps = generateWxProperties(widget, widgetName, "        ", ['orient', 'from', 'to', 'minValue', 'maxValue', 'style', 'value']);
@@ -940,13 +949,13 @@ export function generateWxPythonCode(
 					const spinMax = widget.props.max ?? widget.props.to;
 					const spinInitial = widget.props.initial ?? widget.props.value;
 					if (spinMin !== undefined) {
-						lines.push(`        self.${widgetName}.SetMin(${spinMin})`);
+						lines.push(`        self.${widgetName}.SetMin(${num(spinMin, 0)})`);
 					}
 					if (spinMax !== undefined) {
-						lines.push(`        self.${widgetName}.SetMax(${spinMax})`);
+						lines.push(`        self.${widgetName}.SetMax(${num(spinMax, 100)})`);
 					}
 					if (spinInitial !== undefined) {
-						lines.push(`        self.${widgetName}.SetValue(${spinInitial})`);
+						lines.push(`        self.${widgetName}.SetValue(${num(spinInitial, 0)})`);
 					}
 					// AUTO-GENERATED properties
 					const spinboxGenericProps = generateWxProperties(widget, widgetName, "        ", ['from', 'to', 'increment', 'min', 'max', 'initial', 'value']);
@@ -956,10 +965,10 @@ export function generateWxPythonCode(
 
 				case "progressbar":
 					if (widget.props.max !== undefined) {
-						lines.push(`        self.${widgetName}.SetRange(${widget.props.max})`);
+						lines.push(`        self.${widgetName}.SetRange(${num(widget.props.max, 100)})`);
 					}
 					if (widget.props.value !== undefined) {
-						lines.push(`        self.${widgetName}.SetValue(${widget.props.value})`);
+						lines.push(`        self.${widgetName}.SetValue(${num(widget.props.value, 0)})`);
 					}
 					// AUTO-GENERATED properties
 					const progressbarGenericProps = generateWxProperties(widget, widgetName, "        ", ['maximum']);
@@ -1441,7 +1450,7 @@ export function generateWxPythonCode(
 		for (const item of tbItems) {
 			const handlerName = `on_${tbName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
 			lines.push(`    def ${handlerName}(self, event):`);
-			lines.push(`        """Handle ${tbName} toolbar ${item} action"""`);
+			lines.push(`        """Handle ${tbName} toolbar ${escapePyString(item)} action"""`);
 			lines.push(`        pass`);
 			lines.push("");
 		}
@@ -1455,7 +1464,7 @@ export function generateWxPythonCode(
 		for (const menu of menus) {
 			const menuKey = menu.toLowerCase().replace(/[^a-z0-9]/g, "_");
 			lines.push(`    def on_${mbName}_${menuKey}_item(self, event):`);
-			lines.push(`        """Handle ${mbName} ${menu} menu item"""`);
+			lines.push(`        """Handle ${mbName} ${escapePyString(menu)} menu item"""`);
 			lines.push(`        pass`);
 			lines.push("");
 		}

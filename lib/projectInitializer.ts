@@ -10,19 +10,7 @@ import { generateTogaCode } from "./generators/toga";
 import { generateWxPythonCode } from "./generators/wxpython";
 import { generateKivyCode } from "./generators/kivy";
 import { v4 as uuidv4 } from "uuid";
-
-/**
- * Convert a form name to snake_case for Python file names
- */
-function toSnakeCase(name: string): string {
-	return name
-		.replace(/[-\s]+/g, "_")
-		.replace(/([A-Z])/g, "_$1")
-		.toLowerCase()
-		.replace(/^_/, "")
-		.replace(/__+/g, "_")
-		.replace(/[^a-z0-9_]/g, "");
-}
+import { toPyClassName, toPyIdentifier } from "./pythonNames";
 
 /**
  * Initialize file system structure for a new project
@@ -481,9 +469,16 @@ export function addFormToProject(formName: string): string | null {
 
 	const rootNode = nodes[projectRootId];
 
-	// Derive class name and file name
-	const className = formName;
-	const pyFileName = toSnakeCase(formName) + ".py";
+	// Derive a VALID, UNIQUE Python class name + module file name from the
+	// (possibly messy) display name, so the generated `class`, filename, and
+	// cross-form imports all agree and compile.
+	const existingClasses = new Set(existingForms.map((f) => f.className));
+	const existingFiles = new Set(existingForms.map((f) => f.pyFileName));
+	let className = toPyClassName(formName, "Form");
+	for (let n = 2; existingClasses.has(className); n++) className = `${toPyClassName(formName, "Form")}${n}`;
+	let pyBase = toPyIdentifier(formName, "form");
+	let pyFileName = `${pyBase}.py`;
+	for (let n = 2; existingFiles.has(pyFileName); n++) pyFileName = `${pyBase}_${n}.py`;
 
 	// Create FormDefinition
 	const form: FormDefinition = {

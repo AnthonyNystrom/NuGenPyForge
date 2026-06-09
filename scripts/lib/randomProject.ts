@@ -12,6 +12,7 @@
 import { getWidgetDefinitions } from "../../lib/types/definitions";
 import { isWidgetSupported } from "../../lib/widgetCapabilities";
 import { migrateWidgetLayouts } from "../../lib/migration/layoutMigration";
+import { toPyClassName, toPyIdentifier } from "../../lib/pythonNames";
 import type {
 	Framework,
 	Widget,
@@ -53,6 +54,17 @@ export function makeRng(seed: number): Rng {
 const int = (r: Rng, lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
 const pick = <T>(r: Rng, xs: T[]): T => xs[Math.floor(r() * xs.length)];
 const chance = (r: Rng, p: number) => r() < p;
+
+// Messy, user-plausible names that are NOT valid Python identifiers — used to
+// exercise the identifier sanitization (rename + form names + generator backstop).
+const MESSY_NAMES = [
+	"my button", "Save As", "2nd", "class", "def", "import", "my-widget",
+	"button #1", "café", "  ", "", "lambda", "print", "123abc", "name.with.dots",
+	"UPPER CASE", "tab\tname", "return",
+];
+/** Sometimes return a messy name, else a safe default — to test sanitization. */
+const maybeMessyName = (r: Rng, fallback: string) =>
+	chance(r, 0.3) ? pick(r, MESSY_NAMES) : fallback;
 
 // ─── Random valid property value honoring PropertyDefinition.type ────────────
 function randomString(r: Rng): string {
@@ -188,7 +200,11 @@ function randomFormWidgets(
 		// Bias a few widgets toward containers so nesting gets exercised.
 		const type =
 			containerTypes.length && chance(r, 0.2) ? pick(r, containerTypes) : pick(r, types);
-		widgets.push(randomWidget(r, framework, type, `w${i}`, canvas));
+		// Sometimes give widgets messy (invalid-identifier) names to exercise the
+		// generator's normalizeWidgetNames backstop.
+		const w = randomWidget(r, framework, type, maybeMessyName(r, `w${i}`), canvas);
+		w.id = `w_${i}`; // unique id regardless of (possibly duplicate) display name
+		widgets.push(w);
 	}
 
 	// Acyclic container nesting: a widget may be parented only to an EARLIER
@@ -238,16 +254,28 @@ export function randomProject(
 		widgets: randomFormWidgets(r, framework, canvasSize),
 	});
 
-	// Secondary forms.
+	// Secondary forms. Names may be messy; derive className/pyFileName through the
+	// SAME sanitizers the app uses (addFormToProject), with dedup, so class def +
+	// filename + cross-form imports stay valid and consistent.
+	const usedClasses = new Set(["MainWindow"]);
+	const usedFiles = new Set(["main.py"]);
 	for (let i = 1; i <= secondaryCount; i++) {
+		const displayName = maybeMessyName(r, `Dialog${i}`);
+		let className = toPyClassName(displayName, "Form");
+		for (let n = 2; usedClasses.has(className); n++) className = `${toPyClassName(displayName, "Form")}${n}`;
+		usedClasses.add(className);
+		let base = toPyIdentifier(displayName, "form");
+		let pyFileName = `${base}.py`;
+		for (let n = 2; usedFiles.has(pyFileName); n++) pyFileName = `${base}_${n}.py`;
+		usedFiles.add(pyFileName);
 		forms.push({
 			form: {
 				id: `form_${i}`,
-				name: `Dialog${i}`,
-				className: `Dialog${i}`,
+				name: displayName || `Dialog${i}`,
+				className,
 				isMain: false,
 				canvasSize,
-				pyFileName: `dialog${i}.py`,
+				pyFileName,
 			},
 			widgets: randomFormWidgets(r, framework, canvasSize),
 		});

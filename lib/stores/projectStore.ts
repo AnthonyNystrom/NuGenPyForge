@@ -312,7 +312,17 @@ export const useProjectStore = create<ProjectState>()(
 			},
 
 			loadProject: (project: Project) => {
-				set({ currentProject: project, isProjectActive: true });
+				// Defensively backfill missing fields — old/corrupt projects may lack
+				// widgets/canvasSize/framework, which would crash generators/canvas.
+				const safe: Project = {
+					...defaultProject,
+					...project,
+					id: project?.id || uuidv4(),
+					widgets: Array.isArray(project?.widgets) ? project.widgets : [],
+					canvasSize: project?.canvasSize ?? defaultProject.canvasSize,
+					framework: project?.framework ?? defaultProject.framework,
+				};
+				set({ currentProject: safe, isProjectActive: true });
 			},
 
 			createNewProject: () => {

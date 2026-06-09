@@ -5,6 +5,7 @@ import { X, FileCode, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
 import { useWidgetStore, useProjectStore } from "@/lib/stores";
 import { Widget, Framework } from "@/lib/types/widget";
 import { v4 as uuidv4 } from "uuid";
+import { toast } from "@/components/ui/Toast";
 
 interface ImportCodeModalProps {
 	onClose: () => void;
@@ -70,11 +71,16 @@ export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
 
 		// Convert parsed widgets to our Widget interface
 		let importCount = 0;
+		const skipped: string[] = [];
 
 		for (const parsed of parseResult.widgets) {
 			// Map widget type to our types
 			const widgetType = mapWidgetType(parsed.type);
-			if (!widgetType) continue;
+			if (!widgetType) {
+				// Don't silently drop — record unsupported widgets to report below.
+				skipped.push(parsed.type);
+				continue;
+			}
 
 			// Add widget using the store's addWidget method
 			const x = parsed.position?.x || 100;
@@ -85,7 +91,14 @@ export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
 			importCount++;
 		}
 
-		alert(`Successfully imported ${importCount} widget(s)!`);
+		if (skipped.length > 0) {
+			const kinds = [...new Set(skipped)].join(", ");
+			toast.info(
+				`Imported ${importCount} widget(s). Skipped ${skipped.length} unsupported: ${kinds}`,
+			);
+		} else {
+			toast.success(`Imported ${importCount} widget(s).`);
+		}
 		onClose();
 	};
 

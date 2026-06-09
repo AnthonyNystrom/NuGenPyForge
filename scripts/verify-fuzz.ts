@@ -50,6 +50,9 @@ const BASE_SEED = Number(arg("seed") ?? (Date.now() & 0xffffffff)) >>> 0;
 const TIMEOUT = Number(arg("timeout") ?? 2500);
 const FW_FILTER = arg("framework") as Framework | undefined;
 const KEEP = flag("keep");
+// --switch: take each generated design and re-target EVERY framework (proves a
+// design that runs in X still runs after switching to Y).
+const SWITCH = flag("switch");
 const SHRINK_BUDGET = Number(arg("shrink-budget") ?? 80);
 const FAIL_DIR = join(process.cwd(), "scripts", ".fuzz-failures");
 
@@ -220,39 +223,46 @@ async function main() {
 	}[] = [];
 	const byFramework: Record<string, { pass: number; fail: number }> = {};
 
+	let runTotal = 0;
 	for (let i = 0; i < COUNT; i++) {
 		const seed = seedForProject(BASE_SEED, i);
-		const project = randomProject(makeRng(seed), FW_FILTER ? { framework: FW_FILTER } : {});
-		byFramework[project.framework] ??= { pass: 0, fail: 0 };
+		const base = randomProject(makeRng(seed), FW_FILTER ? { framework: FW_FILTER } : {});
+		// Same design, re-targeted to every framework in --switch mode.
+		const candidates = SWITCH ? FRAMEWORKS.map((fw) => ({ ...base, framework: fw })) : [base];
 
-		const fail = await runProject(project);
-		if (!fail) {
-			byFramework[project.framework].pass++;
-			if ((i + 1) % 25 === 0) process.stdout.write(`  …${i + 1}/${COUNT} ok\n`);
-			continue;
+		for (const project of candidates) {
+			runTotal++;
+			byFramework[project.framework] ??= { pass: 0, fail: 0 };
+			const fail = await runProject(project);
+			if (!fail) {
+				byFramework[project.framework].pass++;
+				continue;
+			}
+
+			byFramework[project.framework].fail++;
+			const signature = sig(fail.detail);
+			console.log(
+				`  ✗ FAIL #${failures.length + 1}  seed=${seed}  ${project.framework}${SWITCH ? " (switch)" : ""}  ${fail.fileName}\n      ${fail.detail}`,
+			);
+			const minimal = await shrink(project, fail.fileName, signature);
+			const wcount = minimal.forms.reduce((n, f) => n + f.widgets.length, 0);
+			console.log(`      shrunk → ${minimal.forms.length} form(s), ${wcount} widget(s)`);
+
+			// Persist repro (framework in the dir name so switch-mode variants don't collide).
+			const slug = `seed-${seed}${SWITCH ? `-${project.framework}` : ""}`;
+			const dir = join(FAIL_DIR, slug);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "original.json"), JSON.stringify(project, null, 2));
+			writeFileSync(join(dir, "minimal.json"), JSON.stringify(minimal, null, 2));
+			writeFileSync(join(dir, "traceback.txt"), fail.detail + "\n");
+			for (const f of generateProjectFiles(minimal)) {
+				writeFileSync(join(dir, `minimal_${f.fileName}`), f.code);
+			}
+			console.log(`      repro saved: ${join("scripts/.fuzz-failures", slug)}`);
+
+			failures.push({ seed, framework: project.framework, failFile: fail.fileName, detail: fail.detail, minimal });
 		}
-
-		byFramework[project.framework].fail++;
-		const signature = sig(fail.detail);
-		console.log(
-			`  ✗ FAIL #${failures.length + 1}  seed=${seed}  ${project.framework}  ${fail.fileName}\n      ${fail.detail}`,
-		);
-		const minimal = await shrink(project, fail.fileName, signature);
-		const wcount = minimal.forms.reduce((n, f) => n + f.widgets.length, 0);
-		console.log(`      shrunk → ${minimal.forms.length} form(s), ${wcount} widget(s)`);
-
-		// Persist repro.
-		const dir = join(FAIL_DIR, `seed-${seed}`);
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(join(dir, "original.json"), JSON.stringify(project, null, 2));
-		writeFileSync(join(dir, "minimal.json"), JSON.stringify(minimal, null, 2));
-		writeFileSync(join(dir, "traceback.txt"), fail.detail + "\n");
-		for (const f of generateProjectFiles(minimal)) {
-			writeFileSync(join(dir, `minimal_${f.fileName}`), f.code);
-		}
-		console.log(`      repro saved: ${join("scripts/.fuzz-failures", `seed-${seed}`)}`);
-
-		failures.push({ seed, framework: project.framework, failFile: fail.fileName, detail: fail.detail, minimal });
+		if ((i + 1) % 25 === 0) process.stdout.write(`  …${i + 1}/${COUNT}\n`);
 	}
 
 	// ─── report ────────────────────────────────────────────────────────────────
@@ -262,7 +272,7 @@ async function main() {
 			.filter((f) => byFramework[f])
 			.map((f) => ({ Framework: f, Pass: byFramework[f].pass, Fail: byFramework[f].fail })),
 	);
-	console.log(`Total: ${COUNT}, Passed: ${COUNT - failures.length}, Failed: ${failures.length}`);
+	console.log(`Total: ${runTotal}${SWITCH ? ` (${COUNT} designs × ${FRAMEWORKS.length} frameworks)` : ""}, Passed: ${runTotal - failures.length}, Failed: ${failures.length}`);
 
 	if (failures.length) {
 		console.log(`\nFailures (replay with --seed <seed> --count 1):`);
@@ -274,7 +284,7 @@ async function main() {
 		}
 		process.exitCode = 1;
 	} else {
-		console.log(`\nAll ${COUNT} random projects started cleanly. ✓`);
+		console.log(`\nAll ${runTotal} runs started cleanly. ✓`);
 	}
 }
 

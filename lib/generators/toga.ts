@@ -1,8 +1,16 @@
 // Toga (BeeWare) code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
+
+/** Coerce a (possibly string/foreign) value to a finite number, else the default —
+ *  prevents `NumberInput(value=Hello)` style crashes after a framework switch. */
+const num = (v: unknown, d: number): number => {
+	const n = Number(v);
+	return Number.isFinite(n) ? n : d;
+};
 import { togaEventMap } from "@/lib/events/toga-events";
 
 /**
@@ -122,18 +130,17 @@ function generatePackStyle(widget: Widget): string {
 	// Text alignment (for labels, buttons)
 	// Use framework-specific textAlignment property (lowercase for Toga)
 	if ((widget.props.textAlignment || widget.props.textAlign) && ["label", "button"].includes(widget.type)) {
-		const textAlign = String(widget.props.textAlignment || widget.props.textAlign);
+		// Toga text_align valid values: center, justify, left, right (lowercase).
 		const textAlignMap: Record<string, string> = {
 			left: "left",
-			LEFT: "left",
 			center: "center",
-			CENTER: "center",
 			right: "right",
-			RIGHT: "right",
-			justify: "justified",
-			JUSTIFIED: "justified",
+			justify: "justify",
+			justified: "justify",
+			start: "left",
+			end: "right",
 		};
-		const togaTextAlign = textAlignMap[textAlign] || "left";
+		const togaTextAlign = textAlignMap[String(widget.props.textAlignment || widget.props.textAlign).toLowerCase()] || "left";
 		styles.push(`text_align='${togaTextAlign}'`);
 	}
 
@@ -370,10 +377,10 @@ function generateSpecializedWidget(widget: Widget, indent: string = "        "):
 			break;
 
 		case "doublespinbox": {
-			const dsbMin = widget.props.from ?? 0;
-			const dsbMax = widget.props.to ?? 100;
-			const dsbVal = widget.props.value ?? 0;
-			const dsbStep = widget.props.singleStep ?? 0.1;
+			const dsbMin = num(widget.props.from, 0);
+			const dsbMax = num(widget.props.to, 100);
+			const dsbVal = num(widget.props.value, 0);
+			const dsbStep = num(widget.props.singleStep, 0.1);
 			lines.push(`${indent}self.${widgetName} = toga.NumberInput(min=${dsbMin}, max=${dsbMax}, step=${dsbStep}, value=${dsbVal})`);
 			lines.push(`${indent}main_box.add(self.${widgetName})`);
 			break;
@@ -526,13 +533,13 @@ function generateWidgetParams(widget: Widget): string[] {
 		case "spinbox": {
 			// Map tkinter-style props to toga.NumberInput params
 			if (widget.props.increment !== undefined) {
-				paramParts.push(`step=${widget.props.increment}`);
+				paramParts.push(`step=${num(widget.props.increment, 1)}`);
 			}
 			if (widget.props.from !== undefined) {
-				paramParts.push(`min=${widget.props.from}`);
+				paramParts.push(`min=${num(widget.props.from, 0)}`);
 			}
 			if (widget.props.to !== undefined) {
-				paramParts.push(`max=${widget.props.to}`);
+				paramParts.push(`max=${num(widget.props.to, 100)}`);
 			}
 			// Only wire on_change if user has defined events or an explicit command
 			const hasSpinCommand = widget.props.command && String(widget.props.command).trim();
@@ -552,7 +559,7 @@ function generateWidgetParams(widget: Widget): string[] {
 		case "progressbar":
 			// Map maximum→max; mode is tkinter-only (toga uses running=True for indeterminate)
 			if (widget.props.maximum !== undefined) {
-				paramParts.push(`max=${widget.props.maximum}`);
+				paramParts.push(`max=${num(widget.props.maximum, 100)}`);
 			}
 			break;
 
@@ -735,6 +742,7 @@ export function generateTogaCode(
 	widgets: Widget[],
 	options: GeneratorOptions
 ): string {
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 
 	// Header comment
@@ -1180,8 +1188,8 @@ export function generateTogaCode(
 					toolbarItems2.forEach((item: string) => {
 						const handlerName = `on_${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
 						lines.push(`    def ${handlerName}(self, widget, **kwargs):`);
-						lines.push(`        """Handle ${widgetName} toolbar '${item}' command"""`);
-						lines.push(`        print("Toolbar '${item}' clicked")`);
+						lines.push(`        """Handle ${widgetName} toolbar '${escapePyString(item)}' command"""`);
+						lines.push(`        print("Toolbar '${escapePyString(item)}' clicked")`);
 						lines.push("");
 					});
 					break;
@@ -1204,8 +1212,8 @@ export function generateTogaCode(
 							const safeItem2 = itemName.toLowerCase().replace(/[^a-z0-9]/g, "_");
 							const handlerName2 = `on_${widgetName}_${safeItem2}`;
 							lines.push(`    def ${handlerName2}(self, widget, **kwargs):`);
-							lines.push(`        """Handle ${widgetName} menu '${itemName}' command"""`);
-							lines.push(`        print("Menu '${itemName}' selected")`);
+							lines.push(`        """Handle ${widgetName} menu '${escapePyString(itemName)}' command"""`);
+							lines.push(`        print("Menu '${escapePyString(itemName)}' selected")`);
 							lines.push("");
 						});
 					});

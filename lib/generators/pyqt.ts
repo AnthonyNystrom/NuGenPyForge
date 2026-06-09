@@ -1,7 +1,16 @@
 // PyQt5/PySide6 code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
+
+/** Coerce a (possibly string/foreign) value to a finite number, else the default.
+ *  Prevents `setValue(Hello)` / `setMinimum("x")` style crashes when a numeric
+ *  Qt setter receives a non-numeric value (e.g. after a framework switch). */
+const num = (v: unknown, d: number): number => {
+	const n = Number(v);
+	return Number.isFinite(n) ? n : d;
+};
 
 /** Check if a color value is valid (not transparent or empty) */
 function isValidColor(color: unknown): color is string {
@@ -159,7 +168,7 @@ function generatePyQtProperties(
 		} else if (key === 'tickInterval') {
 			lines.push(`${indent}self.${widgetName}.setTickInterval(${val})`);
 		} else if (key === 'singleStep') {
-			lines.push(`${indent}self.${widgetName}.setSingleStep(${val})`);
+			lines.push(`${indent}self.${widgetName}.setSingleStep(${num(val, 1)})`);
 
 		// ── SpinBox (QSpinBox) ───────────────────────────────────────────
 		} else if (key === 'suffix') {
@@ -312,6 +321,7 @@ export function generatePyQtCode(
 	widgets: Widget[],
 	options: GeneratorOptions,
 ): string {
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 
 	// Imports
@@ -856,7 +866,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 		case "progressbar":
 			lines.push(`        self.${name} = QProgressBar(self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMaximum(${props.maximum || 100})`);
+			lines.push(`        self.${name}.setMaximum(${num(props.maximum, 100)})`);
 			lines.push(`        # Set value: self.${name}.setValue(50)`);
 // AUTO-GENERATED properties
 			const progressbarGenericProps = generatePyQtProperties(widget, name, "        ", ['maximum']);
@@ -867,8 +877,8 @@ function generatePyQtWidget(widget: Widget): string[] {
 			const pyqtSliderOrient = props.orient === "vertical" ? "Qt.Vertical" : "Qt.Horizontal";
 			lines.push(`        self.${name} = QSlider(${pyqtSliderOrient}, self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${props.from || 0})`);
-			lines.push(`        self.${name}.setMaximum(${props.to || 100})`);
+			lines.push(`        self.${name}.setMinimum(${num(props.from, 0)})`);
+			lines.push(`        self.${name}.setMaximum(${num(props.to, 100)})`);
 // AUTO-GENERATED properties
 			const sliderGenericProps = generatePyQtProperties(widget, name, "        ", ['orient', 'from', 'to']);
 			lines.push(...sliderGenericProps);
@@ -877,8 +887,8 @@ function generatePyQtWidget(widget: Widget): string[] {
 		case "spinbox":
 			lines.push(`        self.${name} = QSpinBox(self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${props.from || 0})`);
-			lines.push(`        self.${name}.setMaximum(${props.to || 99})`);
+			lines.push(`        self.${name}.setMinimum(${num(props.from, 0)})`);
+			lines.push(`        self.${name}.setMaximum(${num(props.to, 99)})`);
 // AUTO-GENERATED properties (handles singleStep, suffix, prefix, wrapping)
 			const spinboxGenericProps = generatePyQtProperties(widget, name, "        ", ['from', 'to']);
 			lines.push(...spinboxGenericProps);
@@ -1343,11 +1353,11 @@ function generatePyQtWidget(widget: Widget): string[] {
 		}
 
 		case "doublespinbox": {
-			const dsbFrom = props.from ?? 0;
-			const dsbTo = props.to ?? 99.99;
-			const dsbVal = props.value ?? 0;
-			const dsbDec = props.decimals ?? 2;
-			const dsbStep = props.singleStep ?? 0.1;
+			const dsbFrom = num(props.from, 0);
+			const dsbTo = num(props.to, 99.99);
+			const dsbVal = num(props.value, 0);
+			const dsbDec = num(props.decimals, 2);
+			const dsbStep = num(props.singleStep, 0.1);
 			lines.push(`        self.${name} = QDoubleSpinBox(self.central_widget)`);
 			lines.push(generateWidgetLayout(widget, name));
 			lines.push(`        self.${name}.setMinimum(${dsbFrom})`);
@@ -1368,9 +1378,9 @@ function generatePyQtWidget(widget: Widget): string[] {
 		}
 
 		case "dial": {
-			const dialFrom = props.from ?? 0;
-			const dialTo = props.to ?? 100;
-			const dialVal = props.value ?? 0;
+			const dialFrom = num(props.from, 0);
+			const dialTo = num(props.to, 100);
+			const dialVal = num(props.value, 0);
 			const dialNotches = props.notchesVisible !== false;
 			const dialWrapping = props.wrapping === true;
 			lines.push(`        self.${name} = QDial(self.central_widget)`);
@@ -1384,7 +1394,7 @@ function generatePyQtWidget(widget: Widget): string[] {
 		}
 
 		case "lcdnumber": {
-			const lcdVal = props.value ?? 0;
+			const lcdVal = num(props.value, 0);
 			const lcdDigits = props.digits ?? 5;
 			const lcdStyleMap: Record<string, string> = { Flat: "QLCDNumber.Flat", Outline: "QLCDNumber.Outline", Filled: "QLCDNumber.Filled" };
 			const lcdStyle = lcdStyleMap[String(props.segmentStyle || "Flat")] || "QLCDNumber.Flat";

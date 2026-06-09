@@ -8,6 +8,70 @@
 
 import type { Widget } from '../types/widget';
 import { shouldIncludeProperty, isLayoutProperty } from './propertyCategories';
+import { getWidgetDefinitions } from '../types/definitions';
+
+// Memoized per-framework allowlist of property keys each widget type recognizes.
+// Used to skip FOREIGN props left over from a framework switch (valid in another
+// framework but not this one) so they don't leak as invalid kwargs.
+const _allowedPropsCache: Partial<Record<string, Record<string, Set<string>>>> = {};
+function allowedPropsFor(framework: string, widgetType: string): Set<string> | null {
+	let perFramework = _allowedPropsCache[framework];
+	if (!perFramework) {
+		perFramework = {};
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const defs = getWidgetDefinitions(framework as any) as Record<string, any>;
+		for (const [type, def] of Object.entries(defs)) {
+			perFramework[type] = new Set<string>([
+				// eslint-disable-next-line @typescript-eslint/no-explicit-any
+				...(def.properties || []).map((p: any) => p.key),
+				...Object.keys(def.defaultProps || {}),
+			]);
+		}
+		_allowedPropsCache[framework] = perFramework;
+	}
+	return perFramework[widgetType] ?? null;
+}
+
+// Memoized per-framework PropertyDefinition lookup (key → {type, options}).
+// Used to validate a prop's VALUE against the target framework's expected type,
+// so value-contamination from a framework switch (e.g. a string in a numeric
+// prop, or a foreign option) is dropped instead of emitting code that crashes.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const _propDefCache: Partial<Record<string, Record<string, Record<string, any>>>> = {};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function propDefFor(framework: string, widgetType: string, key: string): any | null {
+	let perFramework = _propDefCache[framework];
+	if (!perFramework) {
+		perFramework = {};
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		const defs = getWidgetDefinitions(framework as any) as Record<string, any>;
+		for (const [type, def] of Object.entries(defs)) {
+			// eslint-disable-next-line @typescript-eslint/no-explicit-any
+			const m: Record<string, any> = {};
+			for (const p of def.properties || []) m[p.key] = p;
+			perFramework[type] = m;
+		}
+		_propDefCache[framework] = perFramework;
+	}
+	return perFramework[widgetType]?.[key] ?? null;
+}
+
+/** Does `value` match the PropertyDefinition's expected type/options for the target framework? */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function valueMatchesDef(def: any, value: unknown): boolean {
+	if (!def) return true; // unknown prop — leave to other checks
+	if (def.type === 'number') {
+		return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && isFinite(Number(value)));
+	}
+	if (def.type === 'select' && Array.isArray(def.options) && def.options.length > 0) {
+		const allowed = def.options.map((o: { value: unknown }) => String(o.value));
+		return allowed.includes(String(value));
+	}
+	if (def.type === 'boolean') {
+		return typeof value === 'boolean' || value === 'true' || value === 'false';
+	}
+	return true;
+}
 
 /** Color property keys that need value validation */
 const COLOR_PROPERTY_KEYS = new Set([
@@ -195,8 +259,25 @@ export function generateGenericParameters(
 	// Get special case properties for this widget type
 	const specialProps = specialCases[widget.type] || [];
 
+	// Allowlist of props this framework's definition recognizes for this widget.
+	// Native props come FROM this definition (so nothing is stripped); foreign
+	// props left over from a framework switch are skipped instead of leaking.
+	const allowed = allowedPropsFor(framework, widget.type);
+
 	// Iterate through all widget properties
 	Object.entries(widget.props || {}).forEach(([key, value]) => {
+		// Skip props foreign to this framework (e.g. residue from a framework switch).
+		if (allowed && !allowed.has(key)) {
+			return;
+		}
+
+		// Skip VALUE-contaminated props: the key is valid here, but the value came
+		// from another framework and doesn't match this framework's expected type
+		// (e.g. a string in a numeric prop, or an option this framework doesn't have).
+		if (!valueMatchesDef(propDefFor(framework, widget.type, key), value)) {
+			return;
+		}
+
 		// Skip if shouldn't be included (layout properties, always-excluded properties)
 		if (!shouldIncludeProperty(key, framework)) {
 			return;

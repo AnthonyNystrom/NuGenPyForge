@@ -723,4 +723,27 @@ if (typeof window !== "undefined" && isIndexedDBAvailable()) {
 			// Non-critical — project may already be saved
 		}
 	});
+
+	// `visibilitychange`→hidden fires more reliably than `beforeunload` (incl.
+	// tab switches, mobile, app backgrounding), so flush the pending debounced
+	// save immediately rather than risk losing edits inside the 500ms window.
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState !== "hidden") return;
+		if (saveTimeout) {
+			clearTimeout(saveTimeout);
+			saveTimeout = null;
+		}
+		const state = useFileSystemStore.getState();
+		saveFileSystem({
+			nodes: state.nodes,
+			rootId: state.rootId,
+			openFileIds: state.openFileIds,
+			activeFileId: state.activeFileId,
+		}).catch(() => { /* non-critical */ });
+		try {
+			const { useProjectStore } = require("./projectStore");
+			const { useWidgetStore } = require("./widgetStore");
+			useProjectStore.getState().saveProject(useWidgetStore.getState().widgets);
+		} catch { /* non-critical */ }
+	});
 }

@@ -1,5 +1,6 @@
 // Tkinter code generator
 import { Widget, GeneratorOptions } from "@/lib/types";
+import { normalizeWidgetNames } from "@/lib/pythonNames";
 import { generateGenericParameters, escapePyString } from "./propertyFormatter";
 import type { SpecialCasesMap } from "./propertyFormatter";
 import { tkinterEventMap } from "@/lib/events/tkinter-events";
@@ -205,6 +206,10 @@ export function generateTkinterCode(
 	widgets: Widget[],
 	options: GeneratorOptions,
 ): string {
+	// Backstop: guarantee every widget name is a valid, unique Python identifier
+	// so `self.<name>` / derived handler names always compile (covers UI renames,
+	// imported and legacy projects).
+	widgets = normalizeWidgetNames(widgets);
 	const lines: string[] = [];
 	const usesPIL = options.icon || widgets.some((w) => w.type === "image");
 	const usesFiledialog = widgets.some((w) => w.type === "filepicker");
@@ -576,7 +581,9 @@ function generateTkinterWidget(widget: Widget): string[] {
 			if (props.image) {
 				lines.push(`            image=self.${name}_img,`);
 			}
-			if (props.anchor) {
+			// tk anchor only accepts these values; a foreign value (e.g. a Qt
+			// alignment carried over from a framework switch) raises "bad anchor".
+			if (props.anchor && ["n","ne","e","se","s","sw","w","nw","center"].includes(String(props.anchor))) {
 				lines.push(`            anchor="${props.anchor}"`);
 			}
 			lines.push(`        )`);

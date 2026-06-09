@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { Bot, Send, X, Trash2, Copy, Code, Loader2 } from "lucide-react";
 import { useLLMStore } from "@/lib/stores/llmStore";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
+import { toast } from "@/components/ui/Toast";
 
 interface Message {
 	role: "user" | "assistant";
@@ -49,7 +50,7 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 		if (!input.trim() || isLoading) return;
 
 		if (!enabled || !enableChat || provider === "none") {
-			alert("Please configure AI Assistant in settings (🤖 icon) first!");
+			toast.info("Please configure AI Assistant in settings (🤖 icon) first.");
 			return;
 		}
 

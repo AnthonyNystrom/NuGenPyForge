@@ -114,9 +114,12 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'placeholder',                         // not a tk option — handled via .insert() for Entry
 		// Design-only props with NO tk/ttk widget option — must not pass through
 		// as `-option` kwargs (tk raises "unknown option").
-		'troughColor', 'barColor', 'progressColor', 'timeFormat', 'dateFormat',
+		'troughColor', 'barColor', 'progressColor', 'progress_color', 'timeFormat', 'dateFormat',
 		'onColor', 'offColor', 'interval', 'running', 'animated', 'speed',
 		'dialogType', 'pickerType', 'buttonText', 'multiple', 'multiple_select',
+		'checked', 'value',                    // tk uses a variable, not -checked/-value options
+		'cursor',                              // foreign cursor values (e.g. Qt "IBeam") aren't valid tk cursors
+		'selectionMode', 'switch_width', 'switch_height', 'button_color', 'style', // foreign (Qt/kivy/ttk-style) — crash as tk options
 	]),
 	customtkinter: new Set([
 		'fontFamily', 'fontStyle', 'fontWeight', 'color',
@@ -130,6 +133,13 @@ const FRAMEWORK_SPECIAL_PROPERTIES: Record<string, ReadonlySet<string>> = {
 		'troughColor',                         // not a CTk constructor kwarg
 		'checked',                             // not a CTk kwarg — state set via .select()/variable
 		'timeFormat',                          // design-only; no CTk kwarg
+		// CTk sliders/spinboxes use from_/to/.set() — these are not valid CTk
+		// constructor kwargs (they only crash if emitted, e.g. after a framework switch).
+		'min', 'max', 'value', 'step', 'readonly',
+		'activestyle', 'style',                // tk/ttk-only; not CTk constructor kwargs
+		'selectionMode', 'selectbackground', 'selectforeground', 'switch_width', 'switch_height', 'button_color', // foreign list/switch props
+		'alternatingRowColors', 'sortingEnabled', 'selectmode', 'selectMode', // data-grid props
+		'initial', 'initialColor',             // colorpicker design props; no CTk kwarg
 	]),
 };
 
@@ -148,10 +158,42 @@ export const ALWAYS_EXCLUDE_PROPERTIES = [
  * @param framework - The target framework
  * @returns true if property should be included in generic generation
  */
+/**
+ * Layout props that are SPECIFIC to one framework and read EXPLICITLY by that
+ * framework's generator (never via generic kwargs). They must be excluded from
+ * generic emission for ALL frameworks, otherwise switching a design from e.g.
+ * Toga→Tkinter leaks `packDirection=...` as an invalid Tk option.
+ */
+const CROSS_FRAMEWORK_LAYOUT_PROPS = new Set<string>([
+	...FRAMEWORK_LAYOUT_PROPERTIES.toga,       // packDirection / packPadding / packFlex / packAlignment
+	...FRAMEWORK_LAYOUT_PROPERTIES.wxpython,   // sizerProportion / sizerFlag / sizerBorder / ...
+	'size_hint', 'size_hint_x', 'size_hint_y', // Kivy
+]);
+
+/**
+ * Qt(PyQt)-specific properties. These are valid only for PyQt (set via Qt
+ * setters); for every other framework they're foreign and crash if emitted as a
+ * constructor kwarg (common after a framework switch). PyQt itself handles them.
+ */
+const QT_SPECIFIC_PROPS = new Set<string>([
+	'toolTip', 'checkable', 'minimumWidth', 'minimumHeight',
+	'singleStep', 'suffix', 'prefix', 'wrapping', 'sortingEnabled',
+]);
+
 export function shouldIncludeProperty(
 	propKey: string,
 	framework: 'tkinter' | 'pyqt' | 'customtkinter' | 'toga' | 'wxpython' | 'kivy'
 ): boolean {
+	// Foreign framework-specific layout props never belong in generic kwargs.
+	if (CROSS_FRAMEWORK_LAYOUT_PROPS.has(propKey)) {
+		return false;
+	}
+
+	// Qt-only props are foreign to every non-PyQt framework.
+	if (framework !== 'pyqt' && QT_SPECIFIC_PROPS.has(propKey)) {
+		return false;
+	}
+
 	// Exclude framework-specific layout properties
 	if (framework === 'toga' && FRAMEWORK_LAYOUT_PROPERTIES.toga.includes(propKey as any)) {
 		return false;

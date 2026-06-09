@@ -36,13 +36,20 @@ function saveWidgetBackup(
 	canvasSize: { width: number; height: number },
 ): void {
 	if (typeof window === "undefined") return;
+	const key = getWidgetBackupKey(projectId, formName);
 	try {
-		localStorage.setItem(
-			getWidgetBackupKey(projectId, formName),
-			JSON.stringify({ widgets, canvasSize }),
-		);
+		const payload = JSON.stringify({ widgets, canvasSize });
+		// localStorage caps ~5MB total; a form with embedded base64 images can
+		// blow that. Skip the (optional) backup for large payloads — IndexedDB
+		// remains the source of truth — and clear any stale backup so we don't
+		// hoard quota that would evict other projects' data.
+		if (payload.length > 1_500_000) {
+			try { localStorage.removeItem(key); } catch { /* ignore */ }
+			return;
+		}
+		localStorage.setItem(key, payload);
 	} catch {
-		// localStorage unavailable or quota exceeded — non-critical
+		// localStorage unavailable or quota exceeded — non-critical (IndexedDB wins)
 	}
 }
 
