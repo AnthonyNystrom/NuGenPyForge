@@ -19,6 +19,9 @@ import { ZoomControls } from "./canvas/ZoomControls";
 import { CanvasToolbar } from "./canvas/CanvasToolbar";
 import { readableOn, withReadableText } from "@/lib/generators/backdrop";
 import { dragGuide } from "@/lib/guideDrag";
+import { findProjectNode } from "@/lib/projectFiles";
+import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
+import { titleInCode } from "@/lib/windowTitle";
 import { recordHistory, redoEdit, undoEdit } from "@/lib/widgetActions";
 import { NumberField } from "@/components/ui/NumberField";
 import { Magnet } from "lucide-react";
@@ -26,6 +29,8 @@ import { Magnet } from "lucide-react";
 const BIG_NUDGE = 10;
 /** Height of the bar above the canvas. */
 const TOOLBAR_HEIGHT = 40;
+/** Title bar drawn above the design area, in design pixels. */
+const TITLE_BAR_HEIGHT = 28;
 
 /** True while keys belong to a text field, the code editor or an open dialog. */
 function isTypingElsewhere(): boolean {
@@ -299,6 +304,13 @@ export function Canvas() {
 		[widgets, isKivy],
 	);
 
+	const isLightWindow = readableOn(windowColor) === "#000000";
+	// The title is the user's to change in the code, so it is read from there.
+	const formCode = useFileSystemStore(() => activeForm && findProjectNode(activeForm.pyFileName)?.content);
+	const windowTitle =
+		(activeForm && titleInCode(currentProject.framework, activeForm, formCode)) ??
+		(activeForm && !activeForm.isMain ? activeForm.name : currentProject.name);
+
 	// Sort widgets by zIndex for proper layering
 	const sortedWidgets = [...widgets].sort((a, b) => a.zIndex - b.zIndex);
 
@@ -343,86 +355,104 @@ export function Canvas() {
 					paddingTop: rulerSettings.enabled ? "60px" : "32px",
 					paddingLeft: rulerSettings.enabled ? "60px" : "32px",
 				}}>
-				{/* Canvas (design area) */}
+				{/* The window that will run: its title bar and the design area */}
 				<div
-					data-canvas
-					data-canvas-bg="true"
-					ref={(node) => {
-						setNodeRef(node);
-						(
-							canvasRef as React.MutableRefObject<HTMLDivElement | null>
-						).current = node;
-					}}
-					className={`
-            relative shrink-0 overflow-hidden canvas-grid ring-2 shadow-xl
-            transition-shadow duration-200
-            ${isOver ? "ring-python-yellow shadow-python-yellow/20" : "ring-canvas-border"}
-          `}
-					style={{
-						width: canvasSize.width,
-						height: canvasSize.height,
-						backgroundColor: windowColor,
-						color: readableOn(windowColor),
-						colorScheme: "light",
-						["--canvas-grid" as string]: readableOn(windowColor) === "#000000" ? "#e0e4ea" : "#334155",
-						transform: `scale(${zoomSettings.level / 100})`,
-						transformOrigin: "center center",
-					}}>
-					{/* Grid Overlay */}
-					<GridOverlay
-						width={canvasSize.width}
-						height={canvasSize.height}
-					/>
+					className={`shrink-0 overflow-hidden rounded-t-lg ring-2 shadow-xl transition-shadow duration-200 ${
+						isOver ? "ring-python-yellow shadow-python-yellow/20" : "ring-canvas-border"
+					}`}
+					style={{ transform: `scale(${zoomSettings.level / 100})`, transformOrigin: "center center" }}>
+					<div
+						data-canvas-bg="true"
+						className="flex items-center gap-1.5 px-3 select-none"
+						style={{
+							width: canvasSize.width,
+							height: TITLE_BAR_HEIGHT,
+							backgroundColor: isLightWindow ? "#d6d9de" : "#374151",
+							color: isLightWindow ? "#374151" : "#e5e7eb",
+						}}>
+						{[0, 1, 2].map((dot) => (
+							<span key={dot} className="w-2.5 h-2.5 shrink-0 rounded-full bg-current opacity-30 pointer-events-none" />
+						))}
+						{/* As wide as the dots on the right, so that the title is in the middle */}
+						<span className="flex-1 min-w-0 truncate text-center text-xs font-medium pr-[42px] pointer-events-none">
+							{windowTitle}
+						</span>
+					</div>
+					{/* Canvas (design area) */}
+					<div
+						data-canvas
+						data-canvas-bg="true"
+						ref={(node) => {
+							setNodeRef(node);
+							(
+								canvasRef as React.MutableRefObject<HTMLDivElement | null>
+							).current = node;
+						}}
+						className="relative overflow-hidden canvas-grid"
+						style={{
+							width: canvasSize.width,
+							height: canvasSize.height,
+							backgroundColor: windowColor,
+							color: readableOn(windowColor),
+							colorScheme: "light",
+							["--canvas-grid" as string]: isLightWindow ? "#e0e4ea" : "#334155",
+						}}>
+						{/* Grid Overlay */}
+						<GridOverlay
+							width={canvasSize.width}
+							height={canvasSize.height}
+						/>
 
-					{/* Guide Lines */}
-					<GuideLines />
+						{/* Guide Lines */}
+						<GuideLines />
 
-					{/* Widgets */}
-					{sortedWidgets.map(
-						(widget) =>
-							widget.props.visible !== false && (
-								<WidgetRenderer
-									key={widget.id}
-									widget={widget}
-									isSelected={selectedIds.includes(widget.id)}
-								/>
-							),
-					)}
+						{/* Widgets */}
+						{sortedWidgets.map(
+							(widget) =>
+								widget.props.visible !== false && (
+									<WidgetRenderer
+										key={widget.id}
+										widget={widget}
+										isSelected={selectedIds.includes(widget.id)}
+									/>
+								),
+						)}
 
-					{/* Alignment Guides */}
-					<AlignmentGuides />
+						{/* Alignment Guides */}
+						<AlignmentGuides />
 
-					{/* Empty state */}
-					{widgets.length === 0 && (
-						<div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-							<div className="text-center p-8 bg-surface/95 rounded-xl backdrop-blur-sm">
-								<div className="w-16 h-16 mx-auto mb-4 bg-accent-light rounded-full flex items-center justify-center">
-									<svg
-										className="w-8 h-8 text-python-blue"
-										fill="none"
-										viewBox="0 0 24 24"
-										stroke="currentColor">
-										<path
-											strokeLinecap="round"
-											strokeLinejoin="round"
-											strokeWidth={1.5}
-											d="M12 4v16m8-8H4"
-										/>
-									</svg>
+						{/* Empty state */}
+						{widgets.length === 0 && (
+							<div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+								<div className="text-center p-8 bg-surface/95 rounded-xl backdrop-blur-sm">
+									<div className="w-16 h-16 mx-auto mb-4 bg-accent-light rounded-full flex items-center justify-center">
+										<svg
+											className="w-8 h-8 text-python-blue"
+											fill="none"
+											viewBox="0 0 24 24"
+											stroke="currentColor">
+											<path
+												strokeLinecap="round"
+												strokeLinejoin="round"
+												strokeWidth={1.5}
+												d="M12 4v16m8-8H4"
+											/>
+										</svg>
+									</div>
+									<h3 className="text-lg font-semibold text-foreground mb-2">
+										Start Designing
+									</h3>
+									<p className="text-sm text-foreground-muted max-w-xs">
+										Drag widgets from the left panel and drop them here to start
+										building your Python GUI
+									</p>
+									<p className="text-sm text-foreground-muted/70 max-w-xs mt-2 italic">
+										Not every application need be a web application
+									</p>
 								</div>
-								<h3 className="text-lg font-semibold text-foreground mb-2">
-									Start Designing
-								</h3>
-								<p className="text-sm text-foreground-muted max-w-xs">
-									Drag widgets from the left panel and drop them here to start
-									building your Python GUI
-								</p>
-								<p className="text-sm text-foreground-muted/70 max-w-xs mt-2 italic">
-									Not every application need be a web application
-								</p>
 							</div>
-						</div>
-					)}
+						)}
+					</div>
 				</div>
 			</div>
 
@@ -442,7 +472,7 @@ export function Canvas() {
 
 		{/* Zoom Controls */}
 			<ZoomControls
-				canvasSize={canvasSize}
+				canvasSize={{ width: canvasSize.width, height: canvasSize.height + TITLE_BAR_HEIGHT }}
 				viewportWidth={containerSize.width}
 				viewportHeight={containerSize.height}
 			/>

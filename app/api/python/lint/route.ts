@@ -89,8 +89,11 @@ export async function POST(request: NextRequest) {
 
 		// F (undefined names, unused imports, …) and E9 (syntax errors) are real
 		// problems. Style rules would only flag valid generated code.
+		// Generated files import what the next widget may need. New ones say so with
+		// a "ruff: noqa" line; the ones made by earlier versions don't have it.
+		const ignored = /^\s*# @NgPyForge:/m.test(code) ? ["--ignore", "F401"] : [];
 		const output = await runRuff(
-			["check", "--isolated", "--no-cache", "--select", "E9,F", "--output-format=json", "--quiet", scriptPath],
+			["check", "--isolated", "--no-cache", "--select", "E9,F", ...ignored, "--output-format=json", "--quiet", scriptPath],
 			typeof pythonPath === "string" ? pythonPath : undefined,
 		);
 
