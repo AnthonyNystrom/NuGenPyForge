@@ -1,6 +1,5 @@
 // Resource Store - Centralized asset management for images, fonts, and other resources
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import { useFileSystemStore } from "./fileSystemStore";
 import { useProjectStore } from "./projectStore";
 
@@ -33,17 +32,14 @@ interface ResourceState {
 	getResource: (id: string) => Resource | undefined;
 	getResourceByPath: (path: string) => Resource | undefined;
 
-	// Bulk Operations
 	importResources: (files: File[], basePath?: string) => Promise<string[]>;
-	exportResources: () => Blob; // Export all resources as ZIP
-	clearResources: () => void;
+
+	/** List the open project's assets. `names` maps a path to the file's original name. */
+	loadFromProject: (names?: Record<string, string>) => void;
 
 	// Search and Filter
 	getResourcesByType: (type: ResourceType) => Resource[];
 	searchResources: (query: string) => Resource[];
-
-	// File System Sync
-	syncResourcesToFileSystem: () => void;
 }
 
 /**
@@ -109,18 +105,21 @@ function ensureAssetFolder(type: ResourceType): string | null {
 	return subfolderNode?.id || null;
 }
 
-export const useResourceStore = create<ResourceState>()(
-	persist(
-	(set, get) => ({
+export const useResourceStore = create<ResourceState>((set, get) => ({
 	resources: [],
 
 	addResource: async (file: File, type: ResourceType, path?: string) => {
 		const dataUrl = await fileToDataURL(file);
 
-		// Generate path if not provided
-		const sanitizedName = sanitizeFilename(file.name);
-		const resourcePath =
-			path || `assets/${type}s/${sanitizedName}`;
+		// Re-importing a file replaces it, but a different file whose name happens to
+		// sanitize to the same path gets a path of its own.
+		const wanted = path || `assets/${type}s/${sanitizeFilename(file.name)}`;
+		const [, stem, extension] = wanted.match(/^(.*?)(\.[^./]*)?$/) ?? [wanted, wanted, ""];
+		let resourcePath = wanted;
+		for (let n = 2; get().resources.some((r) => r.path === resourcePath && r.name !== file.name); n++) {
+			resourcePath = `${stem}_${n}${extension ?? ""}`;
+		}
+		const sanitizedName = resourcePath.slice(resourcePath.lastIndexOf("/") + 1);
 
 		// Check for existing resource with same path
 		const existing = get().resources.find((r) => r.path === resourcePath);
@@ -238,15 +237,38 @@ export const useResourceStore = create<ResourceState>()(
 		return ids;
 	},
 
-	exportResources: () => {
-		// Export resources as JSON blob for project export
-		const resources = get().resources;
-		const json = JSON.stringify(resources, null, 2);
-		return new Blob([json], { type: "application/json" });
-	},
+	loadFromProject: (names = {}) => {
+		const { nodes } = useFileSystemStore.getState();
+		const root = nodes[useProjectStore.getState().projectRootId ?? ""];
+		const assets = root?.children?.find((id) => nodes[id]?.name === "assets");
+		const resources: Resource[] = [];
 
-	clearResources: () => {
-		set({ resources: [] });
+		const visit = (id: string) => {
+			const node = nodes[id];
+			if (!node) return;
+			node.children?.forEach(visit);
+			if (!node.isBinary || !node.binaryContent) return;
+			const path = node.path.slice(root.path.length + 1);
+			const [header, data = ""] = node.binaryContent.split(",", 2);
+			resources.push({
+				id: node.id,
+				name: names[path] ?? node.name,
+				type: path.startsWith("assets/images/")
+					? "image"
+					: path.startsWith("assets/fonts/")
+						? "font"
+						: "file",
+				path,
+				dataUrl: node.binaryContent,
+				size: Math.floor((data.length * 3) / 4) - (data.match(/=*$/)?.[0].length ?? 0),
+				mimeType: header.match(/^data:([^;]*)/)?.[1] ?? "",
+				fileNodeId: node.id,
+				createdAt: node.createdAt,
+				updatedAt: node.updatedAt,
+			});
+		};
+		if (assets) visit(assets);
+		set({ resources });
 	},
 
 	getResourcesByType: (type: ResourceType) => {
@@ -261,66 +283,12 @@ export const useResourceStore = create<ResourceState>()(
 				resource.path.toLowerCase().includes(lowerQuery),
 		);
 	},
+}));
 
-	syncResourcesToFileSystem: () => {
-		const resources = get().resources;
-		const { createBinaryFile, findNodeByPath } = useFileSystemStore.getState();
-		const { projectRootId } = useProjectStore.getState();
-		const nodes = useFileSystemStore.getState().nodes;
-
-		if (!projectRootId || !nodes[projectRootId]) return;
-		const rootNode = nodes[projectRootId];
-
-		const updatedResources: Resource[] = [];
-
-		for (const resource of resources) {
-			// Check if already synced
-			const fullPath = `${rootNode.path}/${resource.path}`;
-			const existingNode = findNodeByPath(fullPath);
-			if (existingNode) {
-				updatedResources.push({ ...resource, fileNodeId: existingNode.id });
-				continue;
-			}
-
-			// Create the file in FileSystemStore
-			const folderId = ensureAssetFolder(resource.type);
-			if (folderId) {
-				const sanitizedName = sanitizeFilename(resource.name);
-				const fileNodeId = createBinaryFile(folderId, sanitizedName, resource.dataUrl);
-				updatedResources.push({ ...resource, fileNodeId });
-			} else {
-				updatedResources.push(resource);
-			}
-		}
-
-		set({ resources: updatedResources });
-	},
-}),
-	{
-		name: "nugenpyforge-resources",
-		partialize: (state) => ({
-			// Strip dataUrl from localStorage to avoid QuotaExceededError.
-			// The dataUrl is reconstructed from FileSystemStore on rehydration.
-			resources: state.resources.map((r: Resource) => ({
-				...r,
-				dataUrl: "",
-			})),
-		}),
-		onRehydrateStorage: () => {
-			return (state) => {
-				if (!state) return;
-				// Reconstruct dataUrl from FileSystemStore binary files
-				const { nodes } = useFileSystemStore.getState();
-				const restored = state.resources.map((r: Resource) => {
-					if (r.dataUrl) return r; // Already has data
-					if (r.fileNodeId && nodes[r.fileNodeId]) {
-						const node = nodes[r.fileNodeId];
-						return { ...r, dataUrl: node.binaryContent || "" };
-					}
-					return r;
-				});
-				useResourceStore.setState({ resources: restored });
-			};
-		},
-	},
-));
+// Drop resources whose file was deleted, or whose project was closed.
+useFileSystemStore.subscribe((state, previous) => {
+	if (state.nodes === previous.nodes) return;
+	const { resources } = useResourceStore.getState();
+	const remaining = resources.filter((r) => !r.fileNodeId || state.nodes[r.fileNodeId]);
+	if (remaining.length !== resources.length) useResourceStore.setState({ resources: remaining });
+});

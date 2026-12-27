@@ -1,7 +1,14 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import {
+	DEFAULT_MAX_TOKENS,
+	DEFAULT_MODELS,
+	OLLAMA_DEFAULT_URL,
+	OPENAI_DEFAULT_URL,
+	type LLMApiProvider,
+} from "@/lib/llmModels";
 
-export type LLMProvider = "openai" | "anthropic" | "ollama" | "none";
+export type LLMProvider = LLMApiProvider | "none";
 
 export interface LLMSettings {
 	// Provider selection
@@ -67,20 +74,20 @@ const defaultSettings: LLMSettings = {
 	enabled: false,
 
 	openaiApiKey: "",
-	openaiModel: "gpt-5",
-	openaiBaseUrl: "https://api.openai.com/v1",
+	openaiModel: DEFAULT_MODELS.openai,
+	openaiBaseUrl: OPENAI_DEFAULT_URL,
 
 	anthropicApiKey: "",
-	anthropicModel: "claude-sonnet-4-6",
+	anthropicModel: DEFAULT_MODELS.anthropic,
 
-	ollamaBaseUrl: "http://localhost:11434",
-	ollamaModel: "llama3.3",
+	ollamaBaseUrl: OLLAMA_DEFAULT_URL,
+	ollamaModel: DEFAULT_MODELS.ollama,
 
-	enableCompletions: true,
+	enableCompletions: false, // sends the open file to the provider while typing, so opt-in
 	enableChat: true,
 
 	completionDelay: 500,
-	maxTokens: 2000,
+	maxTokens: DEFAULT_MAX_TOKENS,
 	temperature: 0.7,
 };
 
@@ -113,6 +120,30 @@ export const useLLMStore = create<LLMStore>()(
 		}),
 		{
 			name: "nugenpyforge-llm-settings",
+			version: 2,
+			// The old default model moves along with the new one. A model the user
+			// picked themselves stays.
+			migrate: (persisted, version) => {
+				const settings = persisted as LLMStore;
+				// Completions used to be "on" by default without doing anything.
+				if (version < 2) settings.enableCompletions = false;
+				if (settings.anthropicModel === "claude-sonnet-4-6") {
+					settings.anthropicModel = DEFAULT_MODELS.anthropic;
+				}
+				return settings;
+			},
 		},
 	),
 );
+
+/** Provider, model and credentials in the form the /api/llm routes expect. */
+export function connectionSettings() {
+	const s = useLLMStore.getState();
+	const byProvider = {
+		openai: { apiKey: s.openaiApiKey, model: s.openaiModel, baseUrl: s.openaiBaseUrl },
+		anthropic: { apiKey: s.anthropicApiKey, model: s.anthropicModel },
+		ollama: { model: s.ollamaModel, baseUrl: s.ollamaBaseUrl },
+		none: {},
+	};
+	return { provider: s.provider, ...byProvider[s.provider] };
+}

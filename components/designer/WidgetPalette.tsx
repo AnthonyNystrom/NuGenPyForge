@@ -47,7 +47,7 @@ import {
 	RefreshCw,
 } from "lucide-react";
 import { useDraggable } from "@dnd-kit/core";
-import { WidgetType, Widget, Framework } from "@/lib/types";
+import { WidgetType, Framework } from "@/lib/types";
 import { getWidgetDefinitions } from "@/lib/types/definitions";
 import { WIDGET_TEMPLATES, WidgetTemplate, isTemplateCompatible } from "@/lib/templates/widgetTemplates";
 import { useProjectStore } from "@/lib/stores/projectStore";
@@ -126,12 +126,6 @@ const widgetCategories: { label: string; types: string[] }[] = [
 	},
 ];
 
-interface CustomWidgetSubmission {
-	id: string;
-	name: string;
-	widgets: Widget[];
-}
-
 export function WidgetPalette() {
 	// Get current project framework for filtering
 	const { currentProject } = useProjectStore();
@@ -139,11 +133,6 @@ export function WidgetPalette() {
 
 	// Get framework-specific widget definitions
 	const widgetDefinitions = useMemo(() => getWidgetDefinitions(framework), [framework]);
-	const widgets = Object.values(widgetDefinitions);
-
-	const [customWidgets, setCustomWidgets] = useState<CustomWidgetSubmission[]>(
-		[],
-	);
 
 	// Search query for filtering widgets and templates
 	const [searchQuery, setSearchQuery] = useState("");
@@ -217,16 +206,16 @@ export function WidgetPalette() {
 			</div>
 
 			{/* Widget List */}
-			<div className="flex-1 overflow-y-auto p-3">
+			<div className="flex-1 overflow-y-auto p-3 flex flex-col">
 					{normalizedQuery && totalResults === 0 && (
 						<div className="text-xs text-foreground-muted text-center py-6">
 							No widgets match &quot;{searchQuery}&quot;
 						</div>
 					)}
 
-					{/* Templates Category - Only show if there are compatible templates */}
+					{/* Templates come first when browsing, but after the widgets in search results */}
 					{filteredTemplates.length > 0 && (
-						<div className="mb-3">
+						<div className={`mb-3 ${normalizedQuery ? "order-1" : ""}`}>
 							<h3 className="text-xs font-medium text-foreground-muted uppercase tracking-wider mb-2 px-1">
 								Templates
 							</h3>
@@ -266,31 +255,8 @@ export function WidgetPalette() {
 						);
 					})}
 
-					{customWidgets.length > 0 && (
-						<div className="mb-3">
-							<h3 className="text-xs font-medium text-foreground-muted uppercase tracking-wider mb-2 px-1">
-								Community
-							</h3>
-							<div className="grid grid-cols-2 gap-2">
-								{customWidgets.map((w) => {
-									const widgetData = w.widgets[0];
-									if (!widgetData) return null;
-									return (
-										<DraggableWidget
-											key={w.id}
-											type={widgetData.type}
-											label={w.name}
-											iconName="Puzzle"
-											initialProps={widgetData.props}
-										/>
-									);
-								})}
-							</div>
-						</div>
-					)}
-
 				{/* Footer - Quick Tips inline */}
-				<div className="mt-4 px-1">
+				<div className="mt-4 px-1 order-2">
 					<p className="text-xs text-foreground-muted opacity-70">
 						Hold Shift to select multiple widgets
 					</p>

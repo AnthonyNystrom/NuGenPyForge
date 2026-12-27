@@ -5,7 +5,7 @@ import { generatePyQtCode } from "@/lib/generators/pyqt";
 import { generateTogaCode } from "@/lib/generators/toga";
 import { generateWxPythonCode } from "@/lib/generators/wxpython";
 import { generateKivyCode } from "@/lib/generators/kivy";
-import { Widget, GeneratorOptions, Framework } from "@/lib/types";
+import { Widget, GeneratorOptions } from "@/lib/types";
 import { projectTemplates } from "@/lib/templates/index";
 
 // Canonical GeneratorOptions used for all tests

@@ -8,17 +8,26 @@
  * widget/property/form combo that still reproduces the same exception.
  *
  * Usage:
- *   npx tsx scripts/verify-fuzz.ts [--count N] [--seed S] [--framework fw]
- *                                  [--timeout ms] [--keep] [--python /path]
+ *   npm run verify:gui -- fuzz [--count N] [--seed S] [--framework fw]
+ *                              [--timeout ms] [--switch]
  *   Replay one failing project:  --seed <printed-seed> --count 1
- *
- * Headless (Docker/CI): run under `xvfb-run -a` — the harness auto-detects it.
+ * That runs it in Docker on a virtual screen. Elsewhere it only starts with
+ * --show-windows, because it opens a window for every form.
  */
 import { writeFileSync, mkdtempSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { resolvePython, shouldUseXvfb, pythonHasFrameworks, runFile, compileCheck } from "./lib/runtimeRunner";
+import {
+	compileCheck,
+	forEachParallel,
+	PARALLEL_RUNS,
+	pythonHasFrameworks,
+	requireInvisibleWindows,
+	resolvePython,
+	runFile,
+	shouldUseXvfb,
+} from "./lib/runtimeRunner";
 import { makeRng, randomProject, FRAMEWORKS, type RandomProject } from "./lib/randomProject";
 import { generateTkinterCode } from "../lib/generators/tkinter";
 import { generateCustomTkinterCode } from "../lib/generators/customtkinter";
@@ -49,7 +58,6 @@ const COUNT = Number(arg("count") ?? 200);
 const BASE_SEED = Number(arg("seed") ?? (Date.now() & 0xffffffff)) >>> 0;
 const TIMEOUT = Number(arg("timeout") ?? 2500);
 const FW_FILTER = arg("framework") as Framework | undefined;
-const KEEP = flag("keep");
 // --switch: take each generated design and re-target EVERY framework (proves a
 // design that runs in X still runs after switching to Y).
 const SWITCH = flag("switch");
@@ -116,7 +124,7 @@ async function runProject(p: RandomProject): Promise<{ fileName: string; detail:
 			const c = await compileCheck(PY, dir, f.fileName);
 			if (!c.ok) return { fileName: f.fileName, detail: c.detail };
 		}
-		// Pass 2: run each (opens a GUI window) — catches runtime/construction errors.
+		// Pass 2: run each (opens a window) — catches runtime/construction errors.
 		for (const f of files) {
 			const r = await runFile(PY, dir, f.fileName, { useXvfb: USE_XVFB, timeoutMs: TIMEOUT });
 			if (!r.ok) return { fileName: f.fileName, detail: r.detail };
@@ -129,26 +137,24 @@ async function runProject(p: RandomProject): Promise<{ fileName: string; detail:
 
 const clone = (p: RandomProject): RandomProject => JSON.parse(JSON.stringify(p));
 
-/** Does this reduced project still fail `failFile` with the same exception? */
-let shrinkRuns = 0;
-async function reproduces(p: RandomProject, failFile: string, signature: string): Promise<boolean> {
-	if (shrinkRuns >= SHRINK_BUDGET) return false;
-	shrinkRuns++;
-	const r = await runOneFile(p, failFile);
-	return !r.ok && sig(r.detail) === signature;
-}
-
 // ─── auto-shrink to a minimal reproducing project ───────────────────────────
 async function shrink(orig: RandomProject, failFile: string, signature: string): Promise<RandomProject> {
 	let best = clone(orig);
-	shrinkRuns = 0;
+	let shrinkRuns = 0;
+	/** Does this reduced project still fail `failFile` with the same exception? */
+	const reproduces = async (p: RandomProject) => {
+		if (shrinkRuns >= SHRINK_BUDGET) return false;
+		shrinkRuns++;
+		const r = await runOneFile(p, failFile);
+		return !r.ok && sig(r.detail) === signature;
+	};
 
 	// 1. Drop secondary forms (never the failing one).
 	for (const f of [...best.forms]) {
 		if (f.form.pyFileName === failFile || f.form.isMain) continue;
 		const trial = clone(best);
 		trial.forms = trial.forms.filter((x) => x.form.pyFileName !== f.form.pyFileName);
-		if (await reproduces(trial, failFile, signature)) best = trial;
+		if (await reproduces(trial)) best = trial;
 	}
 
 	const formIdx = best.forms.findIndex((f) => f.form.pyFileName === failFile);
@@ -176,7 +182,7 @@ async function shrink(orig: RandomProject, failFile: string, signature: string):
 			trial.forms[formIdx].widgets = trial.forms[formIdx].widgets.filter(
 				(x) => !removeIds.has(x.id),
 			);
-			if (await reproduces(trial, failFile, signature)) {
+			if (await reproduces(trial)) {
 				best = trial;
 				changed = true;
 				break;
@@ -191,7 +197,7 @@ async function shrink(orig: RandomProject, failFile: string, signature: string):
 			const trial = clone(best);
 			const tw = trial.forms[formIdx].widgets.find((x) => x.id === w.id)!;
 			delete (tw.props as Record<string, unknown>)[key];
-			if (await reproduces(trial, failFile, signature)) best = trial;
+			if (await reproduces(trial)) best = trial;
 		}
 	}
 
@@ -200,6 +206,7 @@ async function shrink(orig: RandomProject, failFile: string, signature: string):
 
 // ─── main ────────────────────────────────────────────────────────────────────
 async function main() {
+	requireInvisibleWindows();
 	PY = resolvePython(arg("python") ?? process.env.PYFORGE_PYTHON);
 	USE_XVFB = shouldUseXvfb();
 
@@ -224,7 +231,9 @@ async function main() {
 	const byFramework: Record<string, { pass: number; fail: number }> = {};
 
 	let runTotal = 0;
-	for (let i = 0; i < COUNT; i++) {
+	let done = 0;
+	const indexes = Array.from({ length: COUNT }, (_, i) => i);
+	await forEachParallel(indexes, PARALLEL_RUNS, async (i) => {
 		const seed = seedForProject(BASE_SEED, i);
 		const base = randomProject(makeRng(seed), FW_FILTER ? { framework: FW_FILTER } : {});
 		// Same design, re-targeted to every framework in --switch mode.
@@ -262,8 +271,9 @@ async function main() {
 
 			failures.push({ seed, framework: project.framework, failFile: fail.fileName, detail: fail.detail, minimal });
 		}
-		if ((i + 1) % 25 === 0) process.stdout.write(`  …${i + 1}/${COUNT}\n`);
-	}
+		done++;
+		if (done % 25 === 0) process.stdout.write(`  …${done}/${COUNT}\n`);
+	});
 
 	// ─── report ────────────────────────────────────────────────────────────────
 	console.log(`\n━━ Summary ━━`);
@@ -279,9 +289,7 @@ async function main() {
 		for (const f of failures) {
 			console.log(`  ✗ seed=${f.seed}  ${f.framework}/${f.failFile}: ${f.detail}`);
 		}
-		if (!KEEP) {
-			console.log(`\n(repro artifacts kept in scripts/.fuzz-failures/)`);
-		}
+		console.log(`\n(repro artifacts kept in scripts/.fuzz-failures/)`);
 		process.exitCode = 1;
 	} else {
 		console.log(`\nAll ${runTotal} runs started cleanly. ✓`);

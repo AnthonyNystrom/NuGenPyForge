@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import { Widget } from "@/lib/types/widget";
-import { useWidgetStore, useHistoryStore, useProjectStore } from "@/lib/stores";
+import { useWidgetStore, useProjectStore } from "@/lib/stores";
 import { useCanvasToolsStore } from "@/lib/stores/canvasToolsStore";
 import { snapPositionToGrid } from "@/lib/canvasTools";
+import { recordHistory } from "@/lib/widgetActions";
+import { nudgeWidgets, resizeRect, selectionRoots } from "@/lib/widgetModel";
 import { ButtonPreview } from "./previews/ButtonPreview";
 import { LabelPreview } from "./previews/LabelPreview";
 import { EntryPreview } from "./previews/EntryPreview";
@@ -56,241 +58,213 @@ import { SystemtrayiconPreview } from "./previews/SystemtrayiconPreview";
 import { DetailedlistPreview } from "./previews/DetailedlistPreview";
 import { VideoPreview } from "./previews/VideoPreview";
 import { RecycleviewPreview } from "./previews/RecycleviewPreview";
+import { SwitchPreview } from "./previews/SwitchPreview";
+import { TogglePreview } from "./previews/TogglePreview";
+import { TablePreview } from "./previews/TablePreview";
+import { TimepickerPreview } from "./previews/TimepickerPreview";
+import { CalendarPreview } from "./previews/CalendarPreview";
+import { WebviewPreview } from "./previews/WebviewPreview";
+import { ActivityindicatorPreview } from "./previews/ActivityindicatorPreview";
 
 interface WidgetRendererProps {
 	widget: Widget;
 	isSelected: boolean;
 }
 
-const GRID_SIZE = 10;
+/** Pixels the pointer must travel before a press counts as a drag. */
+const DRAG_THRESHOLD = 3;
 
-export function WidgetRenderer({ widget, isSelected }: WidgetRendererProps) {
-	const {
-		selectWidget,
-		moveWidget,
-		resizeWidget,
-		setHoveredId,
-		hoveredId,
-		updateWidgetParent,
-	} = useWidgetStore();
-	const { push } = useHistoryStore();
-	const widgets = useWidgetStore((state) => state.widgets);
-	const { gridSettings, zoomSettings } = useCanvasToolsStore();
+const RESIZE_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 
-	const [isDragging, setIsDragging] = useState(false);
-	const [isResizing, setIsResizing] = useState(false);
-	const [resizeDirection, setResizeDirection] = useState<string | null>(null);
-	const dragStart = useRef({ x: 0, y: 0, widgetX: 0, widgetY: 0 });
-	const resizeStart = useRef({
-		x: 0,
-		y: 0,
-		width: 0,
-		height: 0,
-		widgetX: 0,
-		widgetY: 0,
-	});
+// Lookup object mapping widget types to preview components
+const previewComponents: Record<
+	string,
+	(props: { widget: Widget; commonStyle: React.CSSProperties }) => React.JSX.Element
+> = {
+	button: ButtonPreview,
+	label: LabelPreview,
+	entry: EntryPreview,
+	frame: FramePreview,
+	checkbox: CheckboxPreview,
+	radio: RadioPreview,
+	combobox: ComboboxPreview,
+	textarea: TextareaPreview,
+	slider: SliderPreview,
+	spinbox: SpinboxPreview,
+	listbox: ListboxPreview,
+	progressbar: ProgressbarPreview,
+	separator: SeparatorPreview,
+	canvas: CanvasPreview,
+	image: ImagePreview,
+	menubar: MenubarPreview,
+	treeview: TreeviewPreview,
+	notebook: NotebookPreview,
+	labelframe: LabelframePreview,
+	messagebox: MessageboxPreview,
+	filepicker: FilepickerPreview,
+	scrollframe: ScrollframePreview,
+	panedwindow: PanedwindowPreview,
+	statusbar: StatusbarPreview,
+	toolbar: ToolbarPreview,
+	datepicker: DatepickerPreview,
+	colorpicker: ColorpickerPreview,
+	hyperlink: HyperlinkPreview,
+	timer: TimerPreview,
+	led: LedPreview,
+	chart: ChartPreview,
+	doublespinbox: DoublespinboxPreview,
+	passwordinput: PasswordinputPreview,
+	optionmenu: OptionmenuPreview,
+	scrollbar: ScrollbarPreview,
+	segmentedbutton: SegmentedbuttonPreview,
+	radiobox: RadioboxPreview,
+	checklistbox: ChecklistboxPreview,
+	dial: DialPreview,
+	lcdnumber: LcdnumberPreview,
+	stackedwidget: StackedwidgetPreview,
+	collapsiblepane: CollapsiblepanePreview,
+	fontpicker: FontpickerPreview,
+	searchctrl: SearchctrlPreview,
+	plaintextedit: PlaintexteditPreview,
+	inputdialog: InputdialogPreview,
+	dockwidget: DockwidgetPreview,
+	systemtrayicon: SystemtrayiconPreview,
+	detailedlist: DetailedlistPreview,
+	video: VideoPreview,
+	recycleview: RecycleviewPreview,
+	switch: SwitchPreview,
+	toggle: TogglePreview,
+	table: TablePreview,
+	timepicker: TimepickerPreview,
+	calendar: CalendarPreview,
+	webview: WebviewPreview,
+	activityindicator: ActivityindicatorPreview,
+};
 
-	const isHovered = hoveredId === widget.id;
+function activeCanvasSize() {
+	const project = useProjectStore.getState();
+	return project.getActiveForm()?.canvasSize ?? project.currentProject.canvasSize;
+}
+
+/**
+ * Report pointer movement in canvas pixels until the button is released.
+ * `onMove` only runs once the pointer has really moved, so a click is not an edit.
+ */
+function trackDrag(
+	start: React.MouseEvent,
+	handlers: {
+		onStart: () => void;
+		onMove: (dx: number, dy: number, e: MouseEvent) => void;
+		onEnd: (dragged: boolean) => void;
+	},
+) {
+	let dragged = false;
+	const move = (e: MouseEvent) => {
+		const dx = e.clientX - start.clientX;
+		const dy = e.clientY - start.clientY;
+		if (!dragged) {
+			if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+			dragged = true;
+			handlers.onStart();
+		}
+		const scale = useCanvasToolsStore.getState().zoomSettings.level / 100;
+		handlers.onMove(dx / scale, dy / scale, e);
+	};
+	const end = () => {
+		window.removeEventListener("mousemove", move);
+		window.removeEventListener("mouseup", end);
+		handlers.onEnd(dragged);
+	};
+	window.addEventListener("mousemove", move);
+	window.addEventListener("mouseup", end);
+}
+
+export const WidgetRenderer = React.memo(function WidgetRenderer({ widget, isSelected }: WidgetRendererProps) {
+	const isHovered = useWidgetStore((state) => state.hoveredId === widget.id);
+	const setHoveredId = useWidgetStore((state) => state.setHoveredId);
+	const [isActive, setIsActive] = useState(false); // being dragged or resized
 
 	const handleMouseDown = (e: React.MouseEvent) => {
 		e.stopPropagation();
+		// Finish what is being typed in a panel while its widget is still selected.
+		(document.activeElement as HTMLElement | null)?.blur();
+		const store = useWidgetStore.getState();
 
-		// Select widget
-		selectWidget(widget.id, e.shiftKey);
-
+		if (e.shiftKey || e.ctrlKey || e.metaKey) {
+			store.selectWidget(widget.id, true);
+			return;
+		}
+		// Pressing a widget of a multi-selection keeps it, so the group can be dragged.
+		if (!isSelected) store.selectWidget(widget.id);
 		if (e.button !== 0) return;
 
-		setIsDragging(true);
-		push(widgets);
-		dragStart.current = {
-			x: e.clientX,
-			y: e.clientY,
-			widgetX: widget.position.x,
-			widgetY: widget.position.y,
-		};
+		const ids = useWidgetStore.getState().selectedIds;
+		// The layout the drag starts from
+		let before: Widget[] = [];
+		let origin = widget.position;
 
-		const handleMouseMove = (moveEvent: MouseEvent) => {
-			// Account for zoom scale
-			const scale = zoomSettings.level / 100;
-			const deltaX = (moveEvent.clientX - dragStart.current.x) / scale;
-			const deltaY = (moveEvent.clientY - dragStart.current.y) / scale;
-
-			let newX = dragStart.current.widgetX + deltaX;
-			let newY = dragStart.current.widgetY + deltaY;
-
-			// Snap to grid if enabled and not holding Alt
-			if (gridSettings.snap && !moveEvent.altKey) {
-				const snapped = snapPositionToGrid(newX, newY, gridSettings);
-				newX = snapped.x;
-				newY = snapped.y;
-			}
-
-			// Clamp to canvas bounds (all four edges)
-			const { currentProject, activeFormId } = useProjectStore.getState();
-			const activeForm = (currentProject.forms || []).find((f) => f.id === activeFormId);
-			const canvasSize = activeForm?.canvasSize ?? currentProject.canvasSize;
-			newX = Math.max(0, Math.min(newX, canvasSize.width - widget.size.width));
-			newY = Math.max(0, Math.min(newY, canvasSize.height - widget.size.height));
-
-			moveWidget(widget.id, newX, newY);
-		};
-
-		const handleMouseUp = () => {
-			setIsDragging(false);
-			// Update parent-child relationship if widget is inside a frame
-			updateWidgetParent(widget.id);
-			window.removeEventListener("mousemove", handleMouseMove);
-			window.removeEventListener("mouseup", handleMouseUp);
-		};
-
-		window.addEventListener("mousemove", handleMouseMove);
-		window.addEventListener("mouseup", handleMouseUp);
+		trackDrag(e, {
+			onStart: () => {
+				before = useWidgetStore.getState().widgets;
+				origin = before.find((w) => w.id === widget.id)?.position ?? origin;
+				recordHistory();
+				setIsActive(true);
+			},
+			onMove: (dx, dy, moveEvent) => {
+				const { gridSettings } = useCanvasToolsStore.getState();
+				if (gridSettings.snap && !moveEvent.altKey) {
+					const snapped = snapPositionToGrid(origin.x + dx, origin.y + dy, gridSettings);
+					dx = snapped.x - origin.x;
+					dy = snapped.y - origin.y;
+				}
+				// Always computed from the starting layout, so rounding never accumulates.
+				useWidgetStore.setState({
+					widgets: nudgeWidgets(before, ids, dx, dy, activeCanvasSize()),
+				});
+			},
+			onEnd: (dragged) => {
+				const current = useWidgetStore.getState();
+				if (!dragged) {
+					if (ids.length > 1) current.selectWidget(widget.id);
+					return;
+				}
+				setIsActive(false);
+				// Dropping a widget into or out of a container changes its parent.
+				selectionRoots(current.widgets, ids).forEach((w) => current.updateWidgetParent(w.id));
+			},
+		});
 	};
 
 	const handleResizeStart = (e: React.MouseEvent, direction: string) => {
 		e.stopPropagation();
 		e.preventDefault();
+		if (e.button !== 0) return;
 
-		setIsResizing(true);
-		setResizeDirection(direction);
-		push(widgets);
-
-		resizeStart.current = {
-			x: e.clientX,
-			y: e.clientY,
-			width: widget.size.width,
-			height: widget.size.height,
-			widgetX: widget.position.x,
-			widgetY: widget.position.y,
-		};
-
-		const handleMouseMove = (moveEvent: MouseEvent) => {
-			// Account for zoom scale
-			const scale = zoomSettings.level / 100;
-			const deltaX = (moveEvent.clientX - resizeStart.current.x) / scale;
-			const deltaY = (moveEvent.clientY - resizeStart.current.y) / scale;
-
-			let newWidth = resizeStart.current.width;
-			let newHeight = resizeStart.current.height;
-			let newX = resizeStart.current.widgetX;
-			let newY = resizeStart.current.widgetY;
-
-			if (direction.includes("e")) newWidth += deltaX;
-			if (direction.includes("w")) {
-				newWidth -= deltaX;
-				newX += deltaX;
-			}
-			if (direction.includes("s")) newHeight += deltaY;
-			if (direction.includes("n")) {
-				newHeight -= deltaY;
-				newY += deltaY;
-			}
-
-			// Snap to grid if not holding Alt
-			if (gridSettings.snap && !moveEvent.altKey) {
-				const snapSize = gridSettings.size || GRID_SIZE;
-				newWidth = Math.round(newWidth / snapSize) * snapSize;
-				newHeight = Math.round(newHeight / snapSize) * snapSize;
-				newX = Math.round(newX / snapSize) * snapSize;
-				newY = Math.round(newY / snapSize) * snapSize;
-			}
-
-			// Minimum size
-			newWidth = Math.max(20, newWidth);
-			newHeight = Math.max(20, newHeight);
-			newX = Math.max(0, newX);
-			newY = Math.max(0, newY);
-
-			// Clamp to canvas bounds
-			const { currentProject, activeFormId } = useProjectStore.getState();
-			const activeForm = (currentProject.forms || []).find((f) => f.id === activeFormId);
-			const canvasSize = activeForm?.canvasSize ?? currentProject.canvasSize;
-			newWidth = Math.min(newWidth, canvasSize.width - newX);
-			newHeight = Math.min(newHeight, canvasSize.height - newY);
-			// Re-apply minimum after canvas clamp
-			newWidth = Math.max(20, newWidth);
-			newHeight = Math.max(20, newHeight);
-
-			resizeWidget(widget.id, newWidth, newHeight);
-			if (direction.includes("w") || direction.includes("n")) {
-				moveWidget(widget.id, newX, newY);
-			}
-		};
-
-		const handleMouseUp = () => {
-			setIsResizing(false);
-			setResizeDirection(null);
-			window.removeEventListener("mousemove", handleMouseMove);
-			window.removeEventListener("mouseup", handleMouseUp);
-		};
-
-		window.addEventListener("mousemove", handleMouseMove);
-		window.addEventListener("mouseup", handleMouseUp);
-	};
-
-	// Lookup object mapping widget types to preview components
-	const previewComponents: Record<
-		string,
-		(props: { widget: Widget; commonStyle: React.CSSProperties }) => React.JSX.Element
-	> = {
-		button: ButtonPreview,
-		label: LabelPreview,
-		entry: EntryPreview,
-		frame: FramePreview,
-		checkbox: CheckboxPreview,
-		radio: RadioPreview,
-		combobox: ComboboxPreview,
-		textarea: TextareaPreview,
-		slider: SliderPreview,
-		spinbox: SpinboxPreview,
-		listbox: ListboxPreview,
-		progressbar: ProgressbarPreview,
-		separator: SeparatorPreview,
-		canvas: CanvasPreview,
-		image: ImagePreview,
-		menubar: MenubarPreview,
-		treeview: TreeviewPreview,
-		notebook: NotebookPreview,
-		labelframe: LabelframePreview,
-		messagebox: MessageboxPreview,
-		filepicker: FilepickerPreview,
-		scrollframe: ScrollframePreview,
-		panedwindow: PanedwindowPreview,
-		statusbar: StatusbarPreview,
-		toolbar: ToolbarPreview,
-		datepicker: DatepickerPreview,
-		colorpicker: ColorpickerPreview,
-		hyperlink: HyperlinkPreview,
-		timer: TimerPreview,
-		led: LedPreview,
-		chart: ChartPreview,
-		doublespinbox: DoublespinboxPreview,
-		passwordinput: PasswordinputPreview,
-		optionmenu: OptionmenuPreview,
-		scrollbar: ScrollbarPreview,
-		segmentedbutton: SegmentedbuttonPreview,
-		radiobox: RadioboxPreview,
-		checklistbox: ChecklistboxPreview,
-		dial: DialPreview,
-		lcdnumber: LcdnumberPreview,
-		stackedwidget: StackedwidgetPreview,
-		collapsiblepane: CollapsiblepanePreview,
-		fontpicker: FontpickerPreview,
-		searchctrl: SearchctrlPreview,
-		plaintextedit: PlaintexteditPreview,
-		inputdialog: InputdialogPreview,
-		dockwidget: DockwidgetPreview,
-		systemtrayicon: SystemtrayiconPreview,
-		detailedlist: DetailedlistPreview,
-		video: VideoPreview,
-		recycleview: RecycleviewPreview,
+		// preventDefault keeps the focus: finish what is being typed in a panel first.
+		(document.activeElement as HTMLElement | null)?.blur();
+		const current = useWidgetStore.getState().widgets.find((w) => w.id === widget.id) ?? widget;
+		const start = { ...current.position, ...current.size };
+		trackDrag(e, {
+			onStart: () => {
+				recordHistory();
+				setIsActive(true);
+			},
+			onMove: (dx, dy, moveEvent) => {
+				const { gridSettings } = useCanvasToolsStore.getState();
+				const grid = gridSettings.snap && !moveEvent.altKey ? gridSettings.size : 1;
+				useWidgetStore
+					.getState()
+					.setWidgetBounds(widget.id, resizeRect(start, direction, dx, dy, activeCanvasSize(), grid));
+			},
+			onEnd: () => setIsActive(false),
+		});
 	};
 
 	// Render widget preview based on type
 	const renderWidgetPreview = () => {
 		const props = widget.props;
 		const commonStyle: React.CSSProperties = {
-			fontFamily: (props.font as string) || "Arial",
+			fontFamily: `${props.font || "Arial"}, Arial, sans-serif`,
 			fontSize: (props.fontSize as number) || 12,
 			fontWeight: (props.fontWeight as "normal" | "bold") || "normal",
 			pointerEvents: "none", // Prevent inner elements from capturing mouse events
@@ -313,7 +287,7 @@ export function WidgetRenderer({ widget, isSelected }: WidgetRendererProps) {
 	return (
 		<div
 			data-widget-id={widget.id}
-			className={`absolute ${isDragging || isResizing ? "cursor-move z-50" : ""} ${
+			className={`absolute ${isActive ? "cursor-move" : ""} ${
 				isSelected ? "widget-selected" : isHovered ? "widget-hovered" : ""
 			}`}
 			style={{
@@ -322,53 +296,24 @@ export function WidgetRenderer({ widget, isSelected }: WidgetRendererProps) {
 				width: widget.size.width,
 				height: widget.size.height,
 				zIndex: widget.zIndex,
-				overflow: "hidden",
 			}}
 			onMouseDown={handleMouseDown}
 			onMouseEnter={() => setHoveredId(widget.id)}
 			onMouseLeave={() => setHoveredId(null)}>
-			{/* Prevent inner elements from capturing mouse events */}
-			<div style={{ pointerEvents: "none", width: "100%", height: "100%" }}>
+			{/* Inner elements don't capture the mouse; only the preview is clipped, not the resize handles */}
+			<div style={{ pointerEvents: "none", width: "100%", height: "100%", overflow: "hidden" }}>
 				{renderWidgetPreview()}
 			</div>
 
 			{/* Resize Handles (only when selected) */}
-			{isSelected && (
-				<>
+			{isSelected &&
+				RESIZE_HANDLES.map((direction) => (
 					<div
-						className="resize-handle nw"
-						onMouseDown={(e) => handleResizeStart(e, "nw")}
+						key={direction}
+						className={`resize-handle ${direction}`}
+						onMouseDown={(e) => handleResizeStart(e, direction)}
 					/>
-					<div
-						className="resize-handle n"
-						onMouseDown={(e) => handleResizeStart(e, "n")}
-					/>
-					<div
-						className="resize-handle ne"
-						onMouseDown={(e) => handleResizeStart(e, "ne")}
-					/>
-					<div
-						className="resize-handle e"
-						onMouseDown={(e) => handleResizeStart(e, "e")}
-					/>
-					<div
-						className="resize-handle se"
-						onMouseDown={(e) => handleResizeStart(e, "se")}
-					/>
-					<div
-						className="resize-handle s"
-						onMouseDown={(e) => handleResizeStart(e, "s")}
-					/>
-					<div
-						className="resize-handle sw"
-						onMouseDown={(e) => handleResizeStart(e, "sw")}
-					/>
-					<div
-						className="resize-handle w"
-						onMouseDown={(e) => handleResizeStart(e, "w")}
-					/>
-				</>
-			)}
+				))}
 		</div>
 	);
-}
+});

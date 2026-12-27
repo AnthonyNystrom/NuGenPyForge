@@ -1,10 +1,9 @@
 "use client";
 
-import React, { useState, useCallback, useMemo, useEffect, useRef } from "react";
-import { ChevronDown, ChevronRight, ChevronUp, Bot, SquareArrowOutUpRight } from "lucide-react";
+import React, { useState, useMemo, useEffect } from "react";
+import { ChevronDown, ChevronUp, SquareArrowOutUpRight } from "lucide-react";
 import { Toolbar } from "./Toolbar";
 import { WidgetPalette } from "./WidgetPalette";
-import { Canvas } from "./Canvas";
 import { PropertyPanel } from "./PropertyPanel";
 import { CodePreview } from "./CodePreview";
 import { BottomPanel } from "./BottomPanel";
@@ -16,12 +15,15 @@ import { EditorPane } from "./EditorPane";
 import { AlignmentTools } from "./AlignmentTools";
 import { BreadcrumbBar } from "./BreadcrumbBar";
 import { SectionHeader } from "./SectionHeader";
+import { useDragResize } from "./useDragResize";
 import { FloatingPanel } from "./FloatingPanel";
 import { usePanelPopoutStore } from "@/lib/stores/panelPopoutStore";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useEditorLayoutStore } from "@/lib/stores/editorLayoutStore";
-import { useCodeEditorStore, useExecutionStore } from "@/lib/stores";
-import { ensureProjectFileSystem, flushCurrentForm, loadWidgetsFromFileSystem } from "@/lib/widgetSync";
+import { useExecutionStore } from "@/lib/stores";
+import { formForNode } from "@/lib/projectFiles";
+import { runCurrentFile, runProject } from "@/lib/runProject";
+import { switchToForm } from "@/lib/widgetSync";
 import { useProjectStore } from "@/lib/stores/projectStore";
 import { QuickFileOpener } from "@/components/modals/QuickFileOpener";
 import { ExamplesModal } from "@/components/modals/ExamplesModal";
@@ -34,9 +36,6 @@ import { AIChatPanel } from "./AIChatPanel";
 import { ProblemsPanel } from "./ProblemsPanel";
 import { DocumentationPanel } from "./DocumentationPanel";
 import { CodeMetricsPanel } from "./CodeMetricsPanel";
-import { executeCode } from "@/lib/executionClient";
-import { gatherProjectFiles } from "@/lib/projectInitializer";
-import { organizeImports, quickFormat } from "@/lib/pythonFormatter";
 import { useWidgetStore } from "@/lib/stores/widgetStore";
 import {
 	convertToFrame,
@@ -48,61 +47,33 @@ import {
 	makeSameSize,
 	changeZIndex,
 } from "@/lib/widgetActions";
-import { EVENT_HANDLERS, getHandlersForWidget, generateEventHandlerCode } from "@/lib/eventHandlers";
-import { useCodeEditorStore as useEditorStore } from "@/lib/stores/codeEditorStore";
+
+/** Open/closed state of a panel, remembered between visits. */
+function usePersistedToggle(key: string) {
+	// This component only renders in the browser: the server always sends the welcome screen.
+	const [isOpen, setIsOpen] = useState(() => localStorage.getItem(key) !== "false");
+	useEffect(() => localStorage.setItem(key, String(isOpen)), [key, isOpen]);
+	return [isOpen, setIsOpen] as const;
+}
 
 export function DesignerLayout() {
-	const [sidebarWidth, setSidebarWidth] = useState(320);
-	const [isResizing, setIsResizing] = useState(false);
-	const [isSplitResizing, setIsSplitResizing] = useState(false);
-	const [leftSidebarWidth, setLeftSidebarWidth] = useState(256);
-	const [isLeftSidebarResizing, setIsLeftSidebarResizing] = useState(false);
+	const leftSidebar = useDragResize({ initial: 256, min: 200, max: 600, axis: "x" });
+	const rightSidebar = useDragResize({ initial: 320, min: 240, max: 800, axis: "x", reversed: true });
+	const propertyPanel = useDragResize({ initial: 300, min: 100, axis: "y" });
+	const codePanel = useDragResize({ initial: 350, min: 100, axis: "y" });
+	const problemsPanel = useDragResize({ initial: 200, min: 100, axis: "y" });
+	const docsPanel = useDragResize({ initial: 250, min: 100, axis: "y" });
+	const metricsPanel = useDragResize({ initial: 200, min: 100, axis: "y" });
 
-	// Collapsible section states (persisted to localStorage)
-	const [fileExplorerOpen, setFileExplorerOpen] = useState(true);
-	const [paletteOpen, setPaletteOpen] = useState(true);
-	const [treeOpen, setTreeOpen] = useState(true);
+	const [fileExplorerOpen, setFileExplorerOpen] = usePersistedToggle("fileExplorerOpen");
+	const [paletteOpen, setPaletteOpen] = usePersistedToggle("paletteOpen");
+	const [treeOpen, setTreeOpen] = usePersistedToggle("treeOpen");
+	const [problemsPanelOpen, setProblemsPanelOpen] = usePersistedToggle("problemsPanelOpen");
+	const [docsPanelOpen, setDocsPanelOpen] = usePersistedToggle("docsPanelOpen");
+	const [metricsPanelOpen, setMetricsPanelOpen] = usePersistedToggle("metricsPanelOpen");
+	const [aiChatOpen, setAIChatOpen] = usePersistedToggle("aiChatOpen");
 
-	// Right sidebar collapsible states - Designer mode
-	const [propertyPanelOpen, setPropertyPanelOpen] = useState(true);
-	const [livePreviewPanelOpen, setLivePreviewPanelOpen] = useState(true);
-	const [codePanelOpen, setCodePanelOpen] = useState(true);
-
-	// Right sidebar collapsible states - Code mode
-	const [problemsPanelOpen, setProblemsPanelOpen] = useState(true);
-	const [docsPanelOpen, setDocsPanelOpen] = useState(true);
-	const [metricsPanelOpen, setMetricsPanelOpen] = useState(true);
-
-	// AI Chat (both modes)
-	const [aiChatOpen, setAIChatOpen] = useState(true);
-
-	// Right sidebar panel heights (in pixels)
-	const [propertyPanelHeight, setPropertyPanelHeight] = useState(250);
-
-	// Panel pop-out store
 	const { panels: poppedPanels, popOut } = usePanelPopoutStore();
-
-	// Widget store (for event handler commands)
-	const { selectedIds, widgets } = useWidgetStore();
-	const [livePreviewPanelHeight, setLivePreviewPanelHeight] = useState(400);
-	const [codePanelHeight, setCodePanelHeight] = useState(350);
-	const [problemsPanelHeight, setProblemsPanelHeight] = useState(200);
-	const [docsPanelHeight, setDocsPanelHeight] = useState(250);
-	const [metricsPanelHeight, setMetricsPanelHeight] = useState(200);
-	const [aiChatHeight, setAIChatHeight] = useState(300);
-
-	// Panel resize state
-	const [resizingPanel, setResizingPanel] = useState<'property' | 'code' | 'problems' | 'docs' | 'metrics' | 'livePreview' | null>(null);
-
-	// Cleanup refs for resize listeners (prevent leaks on unmount)
-	const cleanupFnsRef = useRef<(() => void)[]>([]);
-
-	useEffect(() => {
-		return () => {
-			cleanupFnsRef.current.forEach((fn) => fn());
-			cleanupFnsRef.current = [];
-		};
-	}, []);
 
 	// Quick file opener state
 	const [quickFileOpenerOpen, setQuickFileOpenerOpen] = useState(false);
@@ -119,251 +90,19 @@ export function DesignerLayout() {
 		return () => clearTimeout(timer);
 	}, []);
 
-	// Load saved states from localStorage after mount (avoid hydration mismatch)
-	useEffect(() => {
-		if (typeof window !== "undefined") {
-			const savedFileExplorer = localStorage.getItem("fileExplorerOpen");
-			const savedPalette = localStorage.getItem("paletteOpen");
-			const savedTree = localStorage.getItem("treeOpen");
-			const savedPropertyPanel = localStorage.getItem("propertyPanelOpen");
-			const savedLivePreviewPanel = localStorage.getItem("livePreviewPanelOpen");
-			const savedCodePanel = localStorage.getItem("codePanelOpen");
-			const savedProblemsPanel = localStorage.getItem("problemsPanelOpen");
-			const savedDocsPanel = localStorage.getItem("docsPanelOpen");
-			const savedMetricsPanel = localStorage.getItem("metricsPanelOpen");
-			const savedAIChat = localStorage.getItem("aiChatOpen");
-
-			if (savedFileExplorer !== null) {
-				setFileExplorerOpen(JSON.parse(savedFileExplorer));
-			}
-			if (savedPalette !== null) {
-				setPaletteOpen(JSON.parse(savedPalette));
-			}
-			if (savedTree !== null) {
-				setTreeOpen(JSON.parse(savedTree));
-			}
-			if (savedPropertyPanel !== null) {
-				setPropertyPanelOpen(JSON.parse(savedPropertyPanel));
-			}
-			if (savedLivePreviewPanel !== null) {
-				setLivePreviewPanelOpen(JSON.parse(savedLivePreviewPanel));
-			}
-			if (savedCodePanel !== null) {
-				setCodePanelOpen(JSON.parse(savedCodePanel));
-			}
-			if (savedProblemsPanel !== null) {
-				setProblemsPanelOpen(JSON.parse(savedProblemsPanel));
-			}
-			if (savedDocsPanel !== null) {
-				setDocsPanelOpen(JSON.parse(savedDocsPanel));
-			}
-			if (savedMetricsPanel !== null) {
-				setMetricsPanelOpen(JSON.parse(savedMetricsPanel));
-			}
-			if (savedAIChat !== null) {
-				setAIChatOpen(JSON.parse(savedAIChat));
-			}
-		}
-	}, []);
-
-	// Persist collapse states
-	useEffect(() => {
-		localStorage.setItem("fileExplorerOpen", JSON.stringify(fileExplorerOpen));
-	}, [fileExplorerOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("paletteOpen", JSON.stringify(paletteOpen));
-	}, [paletteOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("treeOpen", JSON.stringify(treeOpen));
-	}, [treeOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("propertyPanelOpen", JSON.stringify(propertyPanelOpen));
-	}, [propertyPanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("livePreviewPanelOpen", JSON.stringify(livePreviewPanelOpen));
-	}, [livePreviewPanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("codePanelOpen", JSON.stringify(codePanelOpen));
-	}, [codePanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("problemsPanelOpen", JSON.stringify(problemsPanelOpen));
-	}, [problemsPanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("docsPanelOpen", JSON.stringify(docsPanelOpen));
-	}, [docsPanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("metricsPanelOpen", JSON.stringify(metricsPanelOpen));
-	}, [metricsPanelOpen]);
-
-	useEffect(() => {
-		localStorage.setItem("aiChatOpen", JSON.stringify(aiChatOpen));
-	}, [aiChatOpen]);
-
-	// Ensure project file system exists on mount
-	useEffect(() => {
-		ensureProjectFileSystem();
-	}, []);
-
 	// Check if Designer tab is active (for context-aware UI)
 	const { activeFileId, nodes, openFileIds, setActiveFile, closeFile } =
 		useFileSystemStore();
 
-	const {
-		selectedEnvironment,
-		status: executionStatus,
-		startExecution,
-		appendOutput,
-		completeExecution,
-		setStatus,
-		openTerminal,
-		clearOutput,
-	} = useExecutionStore();
-
-	const { editorCode } = useCodeEditorStore();
-
-	// Run project (main.py)
-	const handleRunProject = useCallback(async () => {
-		const code = editorCode;
-		if (!code.trim()) return;
-
-		const pythonPath = selectedEnvironment?.path || "python3";
-
-		clearOutput();
-		openTerminal();
-
-		appendOutput({
-			text: `Running with ${selectedEnvironment?.name || pythonPath}...\n`,
-			stream: "system",
-			timestamp: Date.now(),
-		});
-
-		const projectFiles = gatherProjectFiles();
-		const hasProjectStructure = projectFiles.length > 0;
-
-		if (hasProjectStructure) {
-			appendOutput({
-				text: `Executing multi-file project (${projectFiles.length} files)...\n`,
-				stream: "system",
-				timestamp: Date.now(),
-			});
-
-			await executeCode(code, pythonPath, {
-				onStarted: (pid) => {
-					startExecution(pid);
-				},
-				onOutput: (line) => {
-					appendOutput(line);
-				},
-				onExit: (exitCode) => {
-					completeExecution(exitCode);
-					appendOutput({
-						text: `\nProcess exited with code ${exitCode}`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				},
-				onError: (message) => {
-					setStatus("error");
-					appendOutput({
-						text: `Error: ${message}`,
-						stream: "stderr",
-						timestamp: Date.now(),
-					});
-				},
-			}, {
-				files: projectFiles,
-				mainFile: "main.py",
-			});
-		} else {
-			await executeCode(code, pythonPath, {
-				onStarted: (pid) => {
-					startExecution(pid);
-				},
-				onOutput: (line) => {
-					appendOutput(line);
-				},
-				onExit: (exitCode) => {
-					completeExecution(exitCode);
-					appendOutput({
-						text: `\nProcess exited with code ${exitCode}`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				},
-				onError: (message) => {
-					setStatus("error");
-					appendOutput({
-						text: `Error: ${message}`,
-						stream: "stderr",
-						timestamp: Date.now(),
-					});
-				},
-			});
-		}
-	}, [editorCode, selectedEnvironment, clearOutput, openTerminal, startExecution, appendOutput, completeExecution, setStatus]);
-
-	// Run current file
-	const handleRunCurrentFile = useCallback(async () => {
-		if (!activeFileId) return;
-
-		const activeNode = nodes[activeFileId];
-		if (!activeNode || !activeNode.name.endsWith(".py")) return;
-
-		const pythonPath = selectedEnvironment?.path || "python3";
-
-		clearOutput();
-		openTerminal();
-
-		appendOutput({
-			text: `Running ${activeNode.name} with ${selectedEnvironment?.name || pythonPath}...\n`,
-			stream: "system",
-			timestamp: Date.now(),
-		});
-
-		const projectFiles = gatherProjectFiles();
-
-		await executeCode(activeNode.content || "", pythonPath, {
-			onStarted: (pid) => {
-				startExecution(pid);
-			},
-			onOutput: (line) => {
-				appendOutput(line);
-			},
-			onExit: (exitCode) => {
-				completeExecution(exitCode);
-				appendOutput({
-					text: `\nProcess exited with code ${exitCode}`,
-					stream: "system",
-					timestamp: Date.now(),
-				});
-			},
-			onError: (message) => {
-				setStatus("error");
-				appendOutput({
-					text: `Error: ${message}`,
-					stream: "stderr",
-					timestamp: Date.now(),
-				});
-			},
-		}, {
-			files: projectFiles,
-			mainFile: activeNode.name,
-		});
-	}, [activeFileId, nodes, selectedEnvironment, clearOutput, openTerminal, startExecution, appendOutput, completeExecution, setStatus]);
+	const openTerminal = useExecutionStore((s) => s.openTerminal);
+	const { currentProject, activeFormId } = useProjectStore();
+	const { splitMode, splitRatio, setSplitRatio } = useEditorLayoutStore();
 
 	// Keyboard shortcuts for tab navigation
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			// Ctrl/Cmd+P: Quick file opener
-			if ((e.ctrlKey || e.metaKey) && e.key === "p") {
+			if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "p") {
 				e.preventDefault();
 				setQuickFileOpenerOpen(true);
 			}
@@ -407,54 +146,32 @@ export function DesignerLayout() {
 				}
 			}
 
-			// F5: Run Project (main.py)
-			if (e.key === "F5" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+			// F5: run the project; Shift+F5: run the current file
+			if (e.key === "F5" && !e.ctrlKey && !e.metaKey && !e.altKey) {
 				e.preventDefault();
-				if (executionStatus !== "running" && selectedEnvironment) {
-					handleRunProject();
-				}
-			}
-
-			// Shift+F5: Run Current File
-			if (e.key === "F5" && e.shiftKey && !e.ctrlKey && !e.metaKey) {
-				e.preventDefault();
-				const activeNode = activeFileId ? nodes[activeFileId] : null;
-				const isRunningPyFile = activeNode?.name.endsWith(".py") && !activeNode.name.endsWith(".ngpf");
-				if (executionStatus !== "running" && selectedEnvironment && isRunningPyFile) {
-					handleRunCurrentFile();
-				}
+				if (!e.repeat) void (e.shiftKey ? runCurrentFile() : runProject());
 			}
 		};
 
 		window.addEventListener("keydown", handleKeyDown);
 		return () => window.removeEventListener("keydown", handleKeyDown);
-	}, [activeFileId, nodes, openFileIds, setActiveFile, closeFile, executionStatus, selectedEnvironment, handleRunProject, handleRunCurrentFile]);
+	}, [activeFileId, nodes, openFileIds, setActiveFile, closeFile, currentProject.forms]);
 	const isDesignerTabActive = useMemo(() => {
 		if (!activeFileId) return true; // Default to designer view
 		const node = nodes[activeFileId];
 		return node?.name.endsWith(".ngpf") ?? false;
 	}, [activeFileId, nodes]);
 
-	// Multi-form switching: when user clicks a different .ngpf tab, save current form and load new one
-	const { currentProject, activeFormId, setActiveForm } = useProjectStore();
-
+	// Showing another form's designer tab puts that form on the canvas.
 	useEffect(() => {
-		if (!activeFileId) return;
-		const node = nodes[activeFileId];
+		const node = activeFileId ? nodes[activeFileId] : undefined;
 		if (!node?.name.endsWith(".ngpf")) return;
-
-		const formName = node.name.replace(".ngpf", "");
-		const forms = currentProject.forms || [];
-		const form = forms.find((f) => f.name === formName);
-		if (form && form.id !== activeFormId) {
-			flushCurrentForm(); // Save current widgets immediately before switching
-			setActiveForm(form.id);
-			loadWidgetsFromFileSystem(formName); // Load the new form's widgets
-		}
-	}, [activeFileId, nodes, currentProject.forms, activeFormId, setActiveForm]);
+		const form = formForNode(node);
+		if (form && form.id !== activeFormId) switchToForm(form.id);
+	}, [activeFileId, nodes, currentProject.forms, activeFormId]);
 
 	// Command palette
-	const { isOpen: isCommandPaletteOpen, openPalette, closePalette } = useCommandPalette();
+	const { isOpen: isCommandPaletteOpen, closePalette } = useCommandPalette();
 
 	const commands: PaletteCommand[] = useMemo(
 		() => [
@@ -464,11 +181,7 @@ export function DesignerLayout() {
 				description: "Execute the main.py file",
 				keywords: ["execute", "run", "play"],
 				shortcut: "F5",
-				action: () => {
-					if (executionStatus !== "running" && selectedEnvironment) {
-						handleRunProject();
-					}
-				},
+				action: () => void runProject(),
 			},
 			{
 				id: "run-current-file",
@@ -476,13 +189,7 @@ export function DesignerLayout() {
 				description: "Execute the currently active Python file",
 				keywords: ["execute", "run", "play"],
 				shortcut: "Shift+F5",
-				action: () => {
-					const activeNode = activeFileId ? nodes[activeFileId] : null;
-					const isRunningPyFile = activeNode?.name.endsWith(".py") && !activeNode.name.endsWith(".ngpf");
-					if (executionStatus !== "running" && selectedEnvironment && isRunningPyFile) {
-						handleRunCurrentFile();
-					}
-				},
+				action: () => void runCurrentFile(),
 			},
 			{
 				id: "open-terminal",
@@ -535,21 +242,21 @@ export function DesignerLayout() {
 				name: "Toggle File Explorer",
 				description: "Show/hide the file explorer panel",
 				keywords: ["files", "explorer", "sidebar"],
-				action: () => setFileExplorerOpen(!fileExplorerOpen),
+				action: () => setFileExplorerOpen((open) => !open),
 			},
 			{
 				id: "toggle-widget-palette",
 				name: "Toggle Widget Palette",
 				description: "Show/hide the widget palette",
 				keywords: ["widgets", "components", "palette"],
-				action: () => setPaletteOpen(!paletteOpen),
+				action: () => setPaletteOpen((open) => !open),
 			},
 			{
 				id: "toggle-widget-tree",
 				name: "Toggle Widget Tree",
 				description: "Show/hide the widget hierarchy tree",
 				keywords: ["widgets", "tree", "hierarchy"],
-				action: () => setTreeOpen(!treeOpen),
+				action: () => setTreeOpen((open) => !open),
 			},
 
 			// Widget Actions
@@ -727,259 +434,11 @@ export function DesignerLayout() {
 			// accessed by right-clicking a widget and selecting "Edit Events"
 		],
 		[
-			executionStatus,
-			selectedEnvironment,
-			handleRunProject,
-			handleRunCurrentFile,
-			activeFileId,
-			nodes,
 			openTerminal,
-			fileExplorerOpen,
-			paletteOpen,
-			treeOpen,
-			selectedIds,
-			widgets,
+			setFileExplorerOpen,
+			setPaletteOpen,
+			setTreeOpen,
 		]
-	);
-
-	const startResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setIsResizing(true);
-
-			const startX = e.clientX;
-			const startWidth = sidebarWidth;
-
-			const onMouseMove = (e: MouseEvent) => {
-				// Sidebar is on the right, so dragging left = wider
-				const delta = startX - e.clientX;
-				const newWidth = Math.min(
-					Math.max(startWidth + delta, 240),
-					800,
-				);
-				setSidebarWidth(newWidth);
-			};
-
-			const cleanup = () => {
-				setIsResizing(false);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[sidebarWidth],
-	);
-
-	const startLeftSidebarResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setIsLeftSidebarResizing(true);
-
-			const startX = e.clientX;
-			const startWidth = leftSidebarWidth;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientX - startX;
-				const newWidth = Math.min(
-					Math.max(startWidth + delta, 200),
-					600,
-				);
-				setLeftSidebarWidth(newWidth);
-			};
-
-			const cleanup = () => {
-				setIsLeftSidebarResizing(false);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[leftSidebarWidth],
-	);
-
-	// Panel resize handlers
-	const startPropertyPanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('property');
-
-			const startY = e.clientY;
-			const startHeight = propertyPanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setPropertyPanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[propertyPanelHeight],
-	);
-
-	const startLivePreviewPanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('livePreview');
-
-			const startY = e.clientY;
-			const startHeight = livePreviewPanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setLivePreviewPanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[livePreviewPanelHeight],
-	);
-
-	const startCodePanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('code');
-
-			const startY = e.clientY;
-			const startHeight = codePanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setCodePanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[codePanelHeight],
-	);
-
-	const startProblemsPanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('problems');
-
-			const startY = e.clientY;
-			const startHeight = problemsPanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setProblemsPanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[problemsPanelHeight],
-	);
-
-	const startDocsPanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('docs');
-
-			const startY = e.clientY;
-			const startHeight = docsPanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setDocsPanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[docsPanelHeight],
-	);
-
-	const startMetricsPanelResize = useCallback(
-		(e: React.MouseEvent) => {
-			e.preventDefault();
-			setResizingPanel('metrics');
-
-			const startY = e.clientY;
-			const startHeight = metricsPanelHeight;
-
-			const onMouseMove = (e: MouseEvent) => {
-				const delta = e.clientY - startY;
-				const newHeight = Math.max(startHeight + delta, 100);
-				setMetricsPanelHeight(newHeight);
-			};
-
-			const cleanup = () => {
-				setResizingPanel(null);
-				window.removeEventListener("mousemove", onMouseMove);
-				window.removeEventListener("mouseup", onMouseUp);
-				cleanupFnsRef.current = cleanupFnsRef.current.filter((fn) => fn !== cleanup);
-			};
-			cleanupFnsRef.current.push(cleanup);
-			const onMouseUp = () => cleanup();
-
-			window.addEventListener("mousemove", onMouseMove);
-			window.addEventListener("mouseup", onMouseUp);
-		},
-		[metricsPanelHeight],
 	);
 
 	return (
@@ -990,7 +449,7 @@ export function DesignerLayout() {
 			{/* Main Content Area */}
 			<div className="flex flex-1 overflow-hidden" style={{ minHeight: 0 }}>
 				{/* Left Sidebar - Collapsible Sections */}
-				<div className="border-r border-border bg-surface flex flex-col overflow-hidden" style={{ width: leftSidebarWidth, minWidth: 200, maxWidth: 600 }}>
+				<div className="border-r border-border bg-surface flex flex-col overflow-hidden" style={{ width: leftSidebar.size, minWidth: 200, maxWidth: 600 }}>
 					{/* File Explorer - Always Visible */}
 					{!poppedPanels.explorer.isPopped && (
 						<div className="flex flex-col border-b border-border">
@@ -1046,11 +505,11 @@ export function DesignerLayout() {
 				{/* Left Sidebar Resize Handle */}
 				<div
 					className={`w-1 cursor-col-resize shrink-0 transition-colors ${
-						isLeftSidebarResizing
+						leftSidebar.isResizing
 							? "bg-python-blue"
 							: "bg-border hover:bg-python-blue/50"
 					}`}
-					onMouseDown={startLeftSidebarResize}
+					onMouseDown={leftSidebar.onMouseDown}
 				/>
 
 				{/* Center - TabBar + EditorPane(s) */}
@@ -1063,9 +522,6 @@ export function DesignerLayout() {
 
 					<div className="flex-1 flex overflow-hidden">
 						{(() => {
-							const { splitMode, splitRatio, setSplitRatio } =
-								useEditorLayoutStore();
-
 							if (splitMode === "vertical") {
 								return (
 									<>
@@ -1081,8 +537,6 @@ export function DesignerLayout() {
 											className="w-1 self-stretch bg-border hover:bg-python-blue cursor-col-resize transition-colors"
 											onMouseDown={(e) => {
 												e.preventDefault();
-												setIsSplitResizing(true);
-
 												const container = e.currentTarget
 													.parentElement as HTMLElement;
 												const containerRect = container.getBoundingClientRect();
@@ -1095,7 +549,6 @@ export function DesignerLayout() {
 												};
 
 												const handleMouseUp = () => {
-													setIsSplitResizing(false);
 													document.removeEventListener(
 														"mousemove",
 														handleMouseMove,
@@ -1134,22 +587,22 @@ export function DesignerLayout() {
 					{/* Resize handle */}
 					<div
 						className={`w-1 cursor-col-resize shrink-0 transition-colors ${
-							isResizing
+							rightSidebar.isResizing
 								? "bg-python-blue"
 								: "bg-border hover:bg-python-blue/50"
 						}`}
-						onMouseDown={startResize}
+						onMouseDown={rightSidebar.onMouseDown}
 					/>
 
 					{/* Right Sidebar with collapsible panels */}
 					<div
 						className="flex flex-col h-full border-l border-border bg-surface overflow-hidden"
-						style={{ width: sidebarWidth, minWidth: 240, maxWidth: 800 }}>
+						style={{ width: rightSidebar.size, minWidth: 240, maxWidth: 800 }}>
 
 						{/* Property Panel - Only show in Designer mode */}
 						{isDesignerTabActive && !poppedPanels.properties.isPopped && (
 							<>
-								<div className="shrink-0 overflow-hidden" style={{ maxHeight: propertyPanelHeight }} data-tour="property-panel">
+								<div className="shrink-0 overflow-auto" style={{ maxHeight: propertyPanel.size }} data-tour="property-panel">
 									<ErrorBoundary label="Properties">
 										<PropertyPanel onPopOut={() => popOut("properties")} />
 									</ErrorBoundary>
@@ -1158,11 +611,11 @@ export function DesignerLayout() {
 								{/* Resize handle between Property and Code Preview */}
 								<div
 									className={`h-1 cursor-row-resize shrink-0 transition-colors ${
-										resizingPanel === 'property'
+										propertyPanel.isResizing
 											? "bg-python-blue"
 											: "bg-border hover:bg-python-blue/50"
 									}`}
-									onMouseDown={startPropertyPanelResize}
+									onMouseDown={propertyPanel.onMouseDown}
 								/>
 							</>
 						)}
@@ -1177,7 +630,7 @@ export function DesignerLayout() {
 							<>
 								<div
 									className={`${aiChatOpen ? 'shrink-0' : 'flex-1'} overflow-auto`}
-									style={aiChatOpen ? { maxHeight: codePanelHeight } : undefined}
+									style={aiChatOpen ? { maxHeight: codePanel.size } : undefined}
 									data-tour="code-preview">
 									<ErrorBoundary label="Code Preview">
 										<CodePreview onPopOut={() => popOut("code-preview")} />
@@ -1188,11 +641,11 @@ export function DesignerLayout() {
 								{aiChatOpen && (
 									<div
 										className={`h-1 cursor-row-resize shrink-0 transition-colors ${
-											resizingPanel === 'code'
+											codePanel.isResizing
 												? "bg-python-blue"
 												: "bg-border hover:bg-python-blue/50"
 										}`}
-										onMouseDown={startCodePanelResize}
+										onMouseDown={codePanel.onMouseDown}
 									/>
 								)}
 							</>
@@ -1216,7 +669,7 @@ export function DesignerLayout() {
 											onToggle={() => setProblemsPanelOpen(!problemsPanelOpen)}
 										/>
 										{problemsPanelOpen && (
-											<div className="shrink-0 overflow-hidden" style={{ maxHeight: problemsPanelHeight }}>
+											<div className="shrink-0 overflow-auto" style={{ maxHeight: problemsPanel.size }}>
 												<ProblemsPanel />
 											</div>
 										)}
@@ -1232,11 +685,11 @@ export function DesignerLayout() {
 								{problemsPanelOpen && docsPanelOpen && (
 									<div
 										className={`h-1 cursor-row-resize shrink-0 transition-colors ${
-											resizingPanel === 'problems'
+											problemsPanel.isResizing
 												? "bg-python-blue"
 												: "bg-border hover:bg-python-blue/50"
 										}`}
-										onMouseDown={startProblemsPanelResize}
+										onMouseDown={problemsPanel.onMouseDown}
 									/>
 								)}
 
@@ -1250,7 +703,7 @@ export function DesignerLayout() {
 											onToggle={() => setDocsPanelOpen(!docsPanelOpen)}
 										/>
 										{docsPanelOpen && (
-											<div className="shrink-0 overflow-hidden" style={{ maxHeight: docsPanelHeight }}>
+											<div className="shrink-0 overflow-auto" style={{ maxHeight: docsPanel.size }}>
 												<DocumentationPanel />
 											</div>
 										)}
@@ -1266,11 +719,11 @@ export function DesignerLayout() {
 								{docsPanelOpen && metricsPanelOpen && (
 									<div
 										className={`h-1 cursor-row-resize shrink-0 transition-colors ${
-											resizingPanel === 'docs'
+											docsPanel.isResizing
 												? "bg-python-blue"
 												: "bg-border hover:bg-python-blue/50"
 										}`}
-										onMouseDown={startDocsPanelResize}
+										onMouseDown={docsPanel.onMouseDown}
 									/>
 								)}
 
@@ -1286,7 +739,7 @@ export function DesignerLayout() {
 										{metricsPanelOpen && (
 											<div
 												className={`${aiChatOpen ? 'shrink-0 overflow-auto' : 'flex-1 overflow-auto'}`}
-												style={aiChatOpen ? { maxHeight: metricsPanelHeight } : undefined}>
+												style={aiChatOpen ? { maxHeight: metricsPanel.size } : undefined}>
 												<CodeMetricsPanel />
 											</div>
 										)}
@@ -1302,11 +755,11 @@ export function DesignerLayout() {
 								{metricsPanelOpen && aiChatOpen && (
 									<div
 										className={`h-1 cursor-row-resize shrink-0 transition-colors ${
-											resizingPanel === 'metrics'
+											metricsPanel.isResizing
 												? "bg-python-blue"
 												: "bg-border hover:bg-python-blue/50"
 										}`}
-										onMouseDown={startMetricsPanelResize}
+										onMouseDown={metricsPanel.onMouseDown}
 									/>
 								)}
 							</>

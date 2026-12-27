@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { fractionOf, isVertical as isVerticalWidget } from "./state";
 
 export function SliderPreview({
 	widget,
@@ -9,7 +10,8 @@ export function SliderPreview({
 	commonStyle: React.CSSProperties;
 }) {
 	const props = widget.props;
-	const isVertical = (props.orient as string) === "vertical";
+	const isVertical = isVerticalWidget(widget);
+	const at = `${fractionOf(widget) * 100}%`;
 
 	return (
 		<div
@@ -39,8 +41,8 @@ export function SliderPreview({
 						backgroundColor: (props.troughColor as string) || "#3b82f6",
 						borderRadius: 4,
 						...(isVertical
-							? { bottom: 0, left: 0, width: "100%", height: "50%" }
-							: { top: 0, left: 0, height: "100%", width: "50%" }),
+							? { bottom: 0, left: 0, width: "100%", height: at }
+							: { top: 0, left: 0, height: "100%", width: at }),
 					}}
 				/>
 				{/* Thumb */}
@@ -54,8 +56,8 @@ export function SliderPreview({
 						border: "2px solid #3b82f6",
 						boxShadow: "0 1px 3px rgba(0,0,0,0.2)",
 						...(isVertical
-							? { left: "50%", top: "50%", transform: "translate(-50%, -50%)" }
-							: { top: "50%", left: "50%", transform: "translate(-50%, -50%)" }),
+							? { left: "50%", bottom: at, transform: "translate(-50%, 50%)" }
+							: { top: "50%", left: at, transform: "translate(-50%, -50%)" }),
 					}}
 				/>
 			</div>

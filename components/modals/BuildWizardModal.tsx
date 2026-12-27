@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import {
 	X,
 	Package,
@@ -160,31 +161,27 @@ export function BuildWizardModal({ isOpen, onClose }: BuildWizardModalProps) {
 	);
 
 	// Hydrate form on open --------------------------------------------------
+	// Only on open: the project also changes while the modal is up (picking an
+	// icon, starting a build), and that must not undo what the user typed.
 	useEffect(() => {
 		if (!isOpen) return;
-		setAppName(currentProject.name || "MyApp");
-		setMeta(currentProject.metadata || {});
-		const bs = currentProject.buildSettings;
-		if (bs) {
-			if (typeof bs.outputDir === "string") setOutputDir(bs.outputDir);
-			if (typeof bs.oneFile === "boolean") setOneFile(bs.oneFile);
-			if (typeof bs.windowed === "boolean") setWindowed(bs.windowed);
-			if (typeof bs.hiddenImports === "string") setHiddenImports(bs.hiddenImports);
-			if (typeof bs.excludeModules === "string") setExcludeModules(bs.excludeModules);
-			if (typeof bs.optimizationLevel === "number")
-				setOptimizationLevel(bs.optimizationLevel);
-			if (typeof bs.bundleProjectAssets === "boolean")
-				setBundleProjectAssets(bs.bundleProjectAssets);
-			if (typeof bs.installRequirements === "boolean")
-				setInstallRequirements(bs.installRequirements);
-			if (typeof bs.autoZipOutput === "boolean") setAutoZipOutput(bs.autoZipOutput);
-			if (bs.profile) setProfile(bs.profile);
-			if (typeof bs.splashImage === "string" && bs.splashImage.length > 0) {
-				setSplashImage(bs.splashImage);
-				setSplashName("(saved)");
-			}
-		}
-	}, [isOpen, currentProject]);
+		const project = useProjectStore.getState().currentProject;
+		const saved = project.buildSettings ?? {};
+		setAppName(project.name || "MyApp");
+		setMeta(project.metadata ?? {});
+		setOutputDir(saved.outputDir ?? "");
+		setOneFile(saved.oneFile ?? true);
+		setWindowed(saved.windowed ?? true);
+		setHiddenImports(saved.hiddenImports ?? "");
+		setExcludeModules(saved.excludeModules ?? "");
+		setOptimizationLevel(saved.optimizationLevel ?? 0);
+		setBundleProjectAssets(saved.bundleProjectAssets ?? true);
+		setInstallRequirements(saved.installRequirements ?? false);
+		setAutoZipOutput(saved.autoZipOutput ?? false);
+		setProfile(saved.profile ?? "custom");
+		setSplashImage(saved.splashImage || null);
+		setSplashName(saved.splashImage ? "(saved)" : null);
+	}, [isOpen]);
 
 	// Reset log + run state each time the modal opens -----------------------
 	useEffect(() => {
@@ -573,6 +570,9 @@ export function BuildWizardModal({ isOpen, onClose }: BuildWizardModalProps) {
 		window.electronAPI?.writeClipboard?.(path);
 	}, []);
 
+	// Not while building: closing the wizard stops the build
+	useCloseOnEscape(isOpen && status !== "running", handleClose);
+
 	if (!isOpen) return null;
 
 	const hasElectron =
@@ -901,7 +901,7 @@ export function BuildWizardModal({ isOpen, onClose }: BuildWizardModalProps) {
 								</div>
 								{splashPlatformUnsupported ? (
 									<p className="text-[11px] text-amber-500 mt-1 break-words">
-										<strong>Not supported on macOS.</strong> PyInstaller's splash module ships only for Windows and Linux. The option is honoured when you build on those platforms — on macOS it is silently skipped.
+										<strong>Not supported on macOS.</strong> PyInstaller&apos;s splash module ships only for Windows and Linux. The option is honoured when you build on those platforms — on macOS it is silently skipped.
 									</p>
 								) : (
 									<p className="text-[11px] text-foreground-muted mt-1">

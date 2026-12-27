@@ -9,11 +9,24 @@ import {
 	useSensor,
 	useSensors,
 	PointerSensor,
+	getClientRect,
+	pointerWithin,
+	rectIntersection,
+	type CollisionDetection,
 } from "@dnd-kit/core";
-import { useWidgetStore, useHistoryStore } from "@/lib/stores";
+import { useWidgetStore } from "@/lib/stores";
 import { useCanvasToolsStore } from "@/lib/stores/canvasToolsStore";
+import { recordHistory } from "@/lib/widgetActions";
 import { WidgetType } from "@/lib/types";
 import { instantiateTemplate, WidgetTemplate } from "@/lib/templates/widgetTemplates";
+
+// Measure drop targets as displayed: the canvas is scaled by its zoom level.
+const measuring = { droppable: { measure: getClientRect } };
+
+// Drop where the pointer is, so letting go outside every target cancels. Only a
+// drag without a pointer (keyboard) goes by overlap.
+const detectCollisions: CollisionDetection = (args) =>
+	args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args);
 
 interface DndProviderProps {
 	children: React.ReactNode;
@@ -21,9 +34,6 @@ interface DndProviderProps {
 
 export function DndProvider({ children }: DndProviderProps) {
 	const [mounted, setMounted] = React.useState(false);
-	const { addWidget, widgets } = useWidgetStore();
-	const { push } = useHistoryStore();
-	const { zoomSettings } = useCanvasToolsStore();
 	const [activeDragType, setActiveDragType] = React.useState<WidgetType | null>(
 		null,
 	);
@@ -86,70 +96,40 @@ export function DndProvider({ children }: DndProviderProps) {
 
 			if (!activeData || !over) return;
 
+			const isCanvas = overData?.type === "canvas";
+			// Pointer position in canvas coordinates (the element is scaled by the zoom level).
+			const dropPoint = () => {
+				const rect = (overData?.getElement as () => HTMLElement | null)()?.getBoundingClientRect();
+				if (!rect) return { x: 50, y: 50 };
+				const scale = useCanvasToolsStore.getState().zoomSettings.level / 100;
+				const toGrid = (offset: number) => Math.round(Math.max(0, offset / scale) / 10) * 10;
+				return {
+					x: toGrid(pointerRef.current.x - rect.left),
+					y: toGrid(pointerRef.current.y - rect.top),
+				};
+			};
+
 			// CASE 1: Dropping Template onto Canvas
-			if (over.id === "canvas" && activeData.type === "template") {
-				const template = activeData.template as WidgetTemplate;
-
-				// Get drop position relative to canvas
-				const canvasRect = document
-					.querySelector("[data-canvas]")
-					?.getBoundingClientRect();
-
-				let offsetX = 0;
-				let offsetY = 0;
-
-				if (canvasRect) {
-					// Use live-tracked pointer position for accurate drop coordinates
-					const finalX = pointerRef.current.x;
-					const finalY = pointerRef.current.y;
-
-					offsetX = Math.max(0, finalX - canvasRect.left) - 50; // Subtract template's default offset
-					offsetY = Math.max(0, finalY - canvasRect.top) - 50;
-				}
-
-				// Instantiate all template widgets
-				const templateWidgets = instantiateTemplate(template, offsetX, offsetY);
-
-				push(widgets);
-				templateWidgets.forEach((widget) => {
-					useWidgetStore.getState().widgets.push(widget);
-				});
-				useWidgetStore.setState({ widgets: [...useWidgetStore.getState().widgets] });
+			if (isCanvas && activeData.type === "template") {
+				const { x, y } = dropPoint();
+				recordHistory();
+				useWidgetStore
+					.getState()
+					.insertWidgets(instantiateTemplate(activeData.template as WidgetTemplate, x, y));
 			}
 
 			// CASE 2: Dropping Palette Widget onto Canvas
-			else if (over.id === "canvas" && activeData.type === "palette-widget") {
-				const widgetType = activeData.widgetType as WidgetType;
-				const initialProps = activeData.initialProps as
-					| Record<string, unknown>
-					| undefined;
-
-				// Get drop position relative to canvas
-				const canvasRect = document
-					.querySelector("[data-canvas]")
-					?.getBoundingClientRect();
-
-				// Calculate position relative to canvas using live-tracked pointer position
-				let x = 50;
-				let y = 50;
-
-				if (canvasRect) {
-					const finalX = pointerRef.current.x;
-					const finalY = pointerRef.current.y;
-
-					// getBoundingClientRect() returns coords in screen space (after scale transform).
-					// Divide by zoom scale to convert to canvas logical coordinates.
-					const scale = zoomSettings.level / 100;
-					x = Math.max(0, (finalX - canvasRect.left) / scale);
-					y = Math.max(0, (finalY - canvasRect.top) / scale);
-
-					// Snap to grid (10px)
-					x = Math.round(x / 10) * 10;
-					y = Math.round(y / 10) * 10;
-				}
-
-				push(widgets);
-				addWidget(widgetType, x, y, initialProps);
+			else if (isCanvas && activeData.type === "palette-widget") {
+				const { x, y } = dropPoint();
+				const { addWidget, updateWidgetParent } = useWidgetStore.getState();
+				recordHistory();
+				const added = addWidget(
+					activeData.widgetType as WidgetType,
+					x,
+					y,
+					activeData.initialProps as Record<string, unknown> | undefined,
+				);
+				updateWidgetParent(added.id);
 			}
 
 			// CASE 3: Rearranging/Reparenting Tree Items
@@ -167,7 +147,7 @@ export function DndProvider({ children }: DndProviderProps) {
 					const targetId = overData.widgetId as string;
 
 					if (!widgetsToMove.includes(targetId)) {
-						push(widgets);
+						recordHistory();
 						widgetsToMove.forEach((id) => {
 							if (id !== targetId) {
 								setWidgetParent(id, targetId);
@@ -175,16 +155,16 @@ export function DndProvider({ children }: DndProviderProps) {
 						});
 					}
 				}
-				// Dropped on "tree-root" or explicitly outside any parent in tree
-				else if (over.id === "tree-root" || over.id === "canvas") {
-					push(widgets);
+				// Dropped on the canvas: take it out of its container
+				else if (isCanvas) {
+					recordHistory();
 					widgetsToMove.forEach((id) => {
 						setWidgetParent(id, undefined);
 					});
 				}
 			}
 		},
-		[addWidget, widgets, push, zoomSettings.level],
+		[],
 	);
 
 	// Render children without DndContext on server to avoid hydration mismatch
@@ -195,6 +175,8 @@ export function DndProvider({ children }: DndProviderProps) {
 	return (
 		<DndContext
 			sensors={sensors}
+			measuring={measuring}
+			collisionDetection={detectCollisions}
 			onDragStart={handleDragStart}
 			onDragEnd={handleDragEnd}>
 			{children}

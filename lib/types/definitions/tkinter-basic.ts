@@ -47,8 +47,6 @@ export const tkinterBasicWidgets: Record<string, WidgetDefinition> = {
 				type: "select",
 				options: [
 					{ label: "None", value: "none" },
-					{ label: "Text", value: "text" },
-					{ label: "Image", value: "image" },
 					{ label: "Center", value: "center" },
 					{ label: "Top", value: "top" },
 					{ label: "Bottom", value: "bottom" },
@@ -169,8 +167,6 @@ export const tkinterBasicWidgets: Record<string, WidgetDefinition> = {
 				type: "select",
 				options: [
 					{ label: "None", value: "none" },
-					{ label: "Text", value: "text" },
-					{ label: "Image", value: "image" },
 					{ label: "Center", value: "center" },
 					{ label: "Top", value: "top" },
 					{ label: "Bottom", value: "bottom" },

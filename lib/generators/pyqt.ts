@@ -1,328 +1,1124 @@
 // PyQt5/PySide6 code generator
-import { Widget, GeneratorOptions } from "@/lib/types";
-import { normalizeWidgetNames } from "@/lib/pythonNames";
-import { generateGenericParameters, escapePyString } from "./propertyFormatter";
-import type { SpecialCasesMap } from "./propertyFormatter";
+import type { GeneratorOptions, Widget } from "@/lib/types";
+import { region } from "@/lib/codeMerge";
+import { QT_EVENT_TYPES, QT_SIGNAL_PARAMS, canonicalQtEvent, hasQtSignal } from "@/lib/events/pyqt-events";
+import { escapePyString } from "./propertyFormatter";
+import { getWidgetDefinitions } from "@/lib/types/definitions";
+import { readableOn, withReadableText } from "./backdrop";
+import { barsOf, liftBelow } from "./bars";
+import { commandName, handlerMethod, normalizeWidgets, widgetEvents, type HandlerOptions } from "./handlers";
+import { Props, fileTypes, menuSlug, py, pyBool, pyList, textColor, toolSlug, uniqueSlugs } from "./props";
 
-/** Coerce a (possibly string/foreign) value to a finite number, else the default.
- *  Prevents `setValue(Hello)` / `setMinimum("x")` style crashes when a numeric
- *  Qt setter receives a non-numeric value (e.g. after a framework switch). */
-const num = (v: unknown, d: number): number => {
-	const n = Number(v);
-	return Number.isFinite(n) ? n : d;
+const PARENT = "self.central_widget";
+
+/** The signal a widget's `command` property is connected to. */
+const COMMAND_SIGNAL: Record<string, string> = {
+	button: "clicked",
+	checkbox: "stateChanged",
+	switch: "stateChanged",
+	toggle: "toggled",
+	radio: "toggled",
 };
 
-/** Check if a color value is valid (not transparent or empty) */
-function isValidColor(color: unknown): color is string {
-	return typeof color === 'string' && color !== '' && color !== 'transparent';
-}
+/** Mouse events of these go to the scroll area's viewport instead of the widget. */
+const SCROLL_AREAS = new Set([
+	"textarea", "plaintextedit", "canvas", "scrollframe", "listbox", "checklistbox", "table", "treeview",
+]);
+const VIEWPORT_EVENTS = new Set([
+	"click", "double_click", "mouse_down", "mouse_up", "mouse_move", "drag", "scroll", "paint",
+]);
+/** Widgets that don't take the keyboard focus on their own. */
+const NEEDS_FOCUS_POLICY = new Set(["label", "image", "frame", "lcdnumber"]);
 
-/**
- * Property name mappings for PyQt
- * Maps generic property names to PyQt-specific setter methods
- */
-const PYQT_PROPERTY_MAP: Record<string, string> = {
-	bgColor: "setStyleSheet", // background-color
-	fgColor: "setStyleSheet", // color
-	backgroundColor: "setStyleSheet",
-	foregroundColor: "setStyleSheet",
-	textColor: "setStyleSheet",
-	borderColor: "setStyleSheet",
-	borderWidth: "setStyleSheet",
-	font: "setFont",
-	fontSize: "setFont",
-	enabled: "setEnabled",
-	visible: "setVisible",
-};
-
-/**
- * Generate PyQt widget properties using generic system
- * Note: PyQt uses setter methods rather than constructor parameters
- *
- * @param widget - The widget to generate properties for
- * @param indent - The indentation string
- * @param specialCases - Properties to exclude (already handled specially)
- * @returns Array of property setter lines formatted for PyQt
- */
-// Qt alignment constant mappings
-const QT_ALIGNMENT_MAP: Record<string, string> = {
+const ALIGNMENT: Record<string, string> = {
 	AlignLeft: "Qt.AlignLeft | Qt.AlignVCenter",
 	AlignCenter: "Qt.AlignCenter",
 	AlignRight: "Qt.AlignRight | Qt.AlignVCenter",
 	AlignTop: "Qt.AlignTop",
 	AlignBottom: "Qt.AlignBottom",
 	AlignVCenter: "Qt.AlignVCenter",
-	left: "Qt.AlignLeft | Qt.AlignVCenter",
-	center: "Qt.AlignCenter",
-	right: "Qt.AlignRight | Qt.AlignVCenter",
 };
 
-function generatePyQtProperties(
-	widget: Widget,
-	widgetName: string,
-	indent: string,
-	specialCases: string[]
-): string[] {
-	const lines: string[] = [];
-	const styleLines: string[] = [];
-	const genericParams = generateGenericParameters(widget, 'pyqt', {
-		[widget.type]: specialCases
-	});
+const CURSOR: Record<string, string> = {
+	"Pointing Hand": "PointingHandCursor",
+	Wait: "WaitCursor",
+	IBeam: "IBeamCursor",
+	Cross: "CrossCursor",
+};
 
-	genericParams.forEach(param => {
-		// Safe split on first '=' only (values may not contain '=' but this is defensive)
-		const eqIdx = param.indexOf('=');
-		if (eqIdx === -1) return;
-		const key = param.substring(0, eqIdx);
-		const rawVal = param.substring(eqIdx + 1);
-		// Strip surrounding quotes and trailing commas for use in setters
-		const val = rawVal.replace(/^"|"$/g, '').replace(/,$/, '');
-		const pyBool = (v: string) => (v === 'true' || v === 'True') ? 'True' : 'False';
+/** Boolean properties with a setter of the same meaning, and the value Qt starts with. */
+const FLAGS: Record<string, [setter: string, qtDefault: boolean]> = {
+	checkable: ["setCheckable", false],
+	flat: ["setFlat", false],
+	autoDefault: ["setAutoDefault", false],
+	wordWrap: ["setWordWrap", false],
+	scaledContents: ["setScaledContents", false],
+	openExternalLinks: ["setOpenExternalLinks", false],
+	readOnly: ["setReadOnly", false],
+	clearButtonEnabled: ["setClearButtonEnabled", false],
+	acceptRichText: ["setAcceptRichText", true],
+	tristate: ["setTristate", false],
+	editable: ["setEditable", false],
+	duplicatesEnabled: ["setDuplicatesEnabled", false],
+	tracking: ["setTracking", true],
+	wrapping: ["setWrapping", false],
+	notchesVisible: ["setNotchesVisible", false],
+	alternatingRowColors: ["setAlternatingRowColors", false],
+	sortingEnabled: ["setSortingEnabled", false],
+	textVisible: ["setTextVisible", true],
+	movable: ["setMovable", false],
+	widgetResizable: ["setWidgetResizable", false],
+	opaqueResize: ["setOpaqueResize", true],
+};
 
-		// ── Style properties → setStyleSheet ────────────────────────────
-		if (key === 'bgColor' || key === 'backgroundColor') {
-			styleLines.push(`background-color: ${val}`);
-		} else if (key === 'fgColor' || key === 'foregroundColor' || key === 'textColor') {
-			styleLines.push(`color: ${val}`);
-		} else if (key === 'borderColor') {
-			styleLines.push(`border-color: ${val}`);
-		} else if (key === 'borderWidth') {
-			styleLines.push(`border-width: ${val}px`);
+/** Whole-number properties: setter, the value Qt starts with, and the smallest one it accepts. */
+const NUMBERS: Record<string, [setter: string, qtDefault: number, minimum: number]> = {
+	minimumWidth: ["setMinimumWidth", 0, 0],
+	minimumHeight: ["setMinimumHeight", 0, 0],
+	indent: ["setIndent", -1, -1],
+	margin: ["setMargin", 0, 0],
+	maxLength: ["setMaxLength", 32767, 0],
+	cursorPosition: ["setCursorPosition", 0, 0],
+	maxCount: ["setMaxCount", 2147483647, 0],
+	tickInterval: ["setTickInterval", 0, 0],
+	pageStep: ["setPageStep", 10, 0],
+	lineWidth: ["setLineWidth", 1, 0],
+	handleWidth: ["setHandleWidth", -1, 0],
+	currentIndex: ["setCurrentIndex", 0, 0],
+};
 
-		// ── Universal setters ────────────────────────────────────────────
-		} else if (key === 'toolTip') {
-			if (val) lines.push(`${indent}self.${widgetName}.setToolTip("${escapePyString(val)}")`);
-		} else if (key === 'minimumWidth') {
-			if (Number(val) > 0) lines.push(`${indent}self.${widgetName}.setMinimumWidth(${val})`);
-		} else if (key === 'minimumHeight') {
-			if (Number(val) > 0) lines.push(`${indent}self.${widgetName}.setMinimumHeight(${val})`);
-		} else if (key === 'enabled') {
-			lines.push(`${indent}self.${widgetName}.setEnabled(${pyBool(val)})`);
-		} else if (key === 'visible') {
-			lines.push(`${indent}self.${widgetName}.setVisible(${pyBool(val)})`);
+const TEXTS: Record<string, string> = {
+	toolTip: "setToolTip",
+	shortcut: "setShortcut",
+	inputMask: "setInputMask",
+	suffix: "setSuffix",
+	prefix: "setPrefix",
+	format: "setFormat",
+};
 
-		// ── Alignment (QLabel, QLineEdit) ────────────────────────────────
-		} else if (key === 'alignment') {
-			const qtAlign = QT_ALIGNMENT_MAP[val] || 'Qt.AlignLeft | Qt.AlignVCenter';
-			lines.push(`${indent}self.${widgetName}.setAlignment(${qtAlign})`);
+/** Properties whose value names a constant of a Qt class. */
+const CONSTANTS: Record<string, [setter: string, owner: string, values: string]> = {
+	echoMode: ["setEchoMode", "QLineEdit", "Password NoEcho PasswordEchoOnEdit"],
+	lineWrapMode: ["setLineWrapMode", "QTextEdit", "NoWrap"],
+	tickPosition: ["setTickPosition", "QSlider", "TicksAbove TicksBelow TicksBothSides"],
+	selectionMode: [
+		"setSelectionMode", "QAbstractItemView",
+		"SingleSelection MultiSelection ExtendedSelection ContiguousSelection NoSelection",
+	],
+	frameShape: ["setFrameShape", "QFrame", "NoFrame Box Panel StyledPanel HLine VLine WinPanel"],
+	frameShadow: ["setFrameShadow", "QFrame", "Plain Raised Sunken"],
+	tabPosition: ["setTabPosition", "QTabWidget", "South West East"],
+	segmentStyle: ["setSegmentStyle", "QLCDNumber", "Flat Outline Filled"],
+};
 
-		// ── Button (QPushButton) ─────────────────────────────────────────
-		} else if (key === 'checkable') {
-			lines.push(`${indent}self.${widgetName}.setCheckable(${pyBool(val)})`);
-		} else if (key === 'flat') {
-			lines.push(`${indent}self.${widgetName}.setFlat(${pyBool(val)})`);
-		} else if (key === 'shortcut') {
-			if (val) lines.push(`${indent}self.${widgetName}.setShortcut("${escapePyString(val)}")`);
-		} else if (key === 'autoDefault') {
-			lines.push(`${indent}self.${widgetName}.setAutoDefault(${pyBool(val)})`);
+/** Local class the event filters are made of; it lives in the widget region, next to its uses. */
+const EVENT_FILTER = [
+	"class EventFilter(QObject):",
+	'    """Calls a handler when the widget receives one of the given events"""',
+	"    def __init__(self, widget, handlers):",
+	"        super().__init__(widget)",
+	"        self.handlers = handlers",
+	"        widget.installEventFilter(self)",
+	"",
+	"    def eventFilter(self, widget, event):",
+	"        if event.type() in self.handlers:",
+	"            self.handlers[event.type()](event)",
+	"        return False",
+];
 
-		// ── Label (QLabel) ───────────────────────────────────────────────
-		} else if (key === 'wordWrap') {
-			lines.push(`${indent}self.${widgetName}.setWordWrap(${pyBool(val)})`);
-		} else if (key === 'indent') {
-			lines.push(`${indent}self.${widgetName}.setIndent(${val})`);
-		} else if (key === 'margin') {
-			lines.push(`${indent}self.${widgetName}.setMargin(${val})`);
+class QtForm {
+	readonly lines: string[] = [];
+	readonly methods = new Map<string, HandlerOptions>();
+	/** Handlers every widget of a kind has; they come before those of events. */
+	readonly ownHandlers = new Set<string>();
+	readonly imports = new Set<string>();
+	needsEventFilter = false;
 
-		// ── Entry (QLineEdit) ────────────────────────────────────────────
-		} else if (key === 'readOnly') {
-			lines.push(`${indent}self.${widgetName}.setReadOnly(${pyBool(val)})`);
-		} else if (key === 'maxLength') {
-			if (Number(val) > 0) lines.push(`${indent}self.${widgetName}.setMaxLength(${val})`);
-		} else if (key === 'echoMode') {
-			const echoMap: Record<string, string> = {
-				Normal: 'QLineEdit.Normal', Password: 'QLineEdit.Password', NoEcho: 'QLineEdit.NoEcho',
-			};
-			lines.push(`${indent}self.${widgetName}.setEchoMode(${echoMap[val] ?? 'QLineEdit.Normal'})`);
+	constructor(readonly widgets: Widget[]) {}
 
-		// ── TextArea (QTextEdit) ─────────────────────────────────────────
-		} else if (key === 'lineWrapMode') {
-			const wrapMap: Record<string, string> = {
-				WidgetWidth: 'QTextEdit.WidgetWidth',
-				FixedPixelWidth: 'QTextEdit.FixedPixelWidth',
-				NoWrap: 'QTextEdit.NoWrap',
-			};
-			lines.push(`${indent}self.${widgetName}.setLineWrapMode(${wrapMap[val] ?? 'QTextEdit.WidgetWidth'})`);
-		} else if (key === 'acceptRichText') {
-			lines.push(`${indent}self.${widgetName}.setAcceptRichText(${pyBool(val)})`);
+	line(text: string) {
+		this.lines.push(text ? `        ${text}` : "");
+	}
 
-		// ── CheckBox (QCheckBox) ─────────────────────────────────────────
-		} else if (key === 'tristate') {
-			lines.push(`${indent}self.${widgetName}.setTristate(${pyBool(val)})`);
-
-		// ── ComboBox (QComboBox) ─────────────────────────────────────────
-		} else if (key === 'editable') {
-			lines.push(`${indent}self.${widgetName}.setEditable(${pyBool(val)})`);
-		} else if (key === 'maxCount') {
-			lines.push(`${indent}self.${widgetName}.setMaxCount(${val})`);
-		} else if (key === 'duplicatesEnabled') {
-			lines.push(`${indent}self.${widgetName}.setDuplicatesEnabled(${pyBool(val)})`);
-
-		// ── Slider (QSlider) ─────────────────────────────────────────────
-		} else if (key === 'tickPosition') {
-			const tickMap: Record<string, string> = {
-				NoTicks: 'QSlider.NoTicks', TicksAbove: 'QSlider.TicksAbove',
-				TicksBelow: 'QSlider.TicksBelow', TicksBothSides: 'QSlider.TicksBothSides',
-			};
-			lines.push(`${indent}self.${widgetName}.setTickPosition(${tickMap[val] ?? 'QSlider.NoTicks'})`);
-		} else if (key === 'tickInterval') {
-			lines.push(`${indent}self.${widgetName}.setTickInterval(${val})`);
-		} else if (key === 'singleStep') {
-			lines.push(`${indent}self.${widgetName}.setSingleStep(${num(val, 1)})`);
-
-		// ── SpinBox (QSpinBox) ───────────────────────────────────────────
-		} else if (key === 'suffix') {
-			if (val) lines.push(`${indent}self.${widgetName}.setSuffix("${escapePyString(val)}")`);
-		} else if (key === 'prefix') {
-			if (val) lines.push(`${indent}self.${widgetName}.setPrefix("${escapePyString(val)}")`);
-		} else if (key === 'wrapping') {
-			lines.push(`${indent}self.${widgetName}.setWrapping(${pyBool(val)})`);
-
-		// ── ListWidget (QListWidget) ─────────────────────────────────────
-		} else if (key === 'sortingEnabled') {
-			lines.push(`${indent}self.${widgetName}.setSortingEnabled(${pyBool(val)})`);
-		} else if (key === 'selectionMode') {
-			const modeMap: Record<string, string> = {
-				Single: 'QAbstractItemView.SingleSelection',
-				Multi: 'QAbstractItemView.MultiSelection',
-				Extended: 'QAbstractItemView.ExtendedSelection',
-				Contiguous: 'QAbstractItemView.ContiguousSelection',
-			};
-			lines.push(`${indent}self.${widgetName}.setSelectionMode(${modeMap[val] ?? 'QAbstractItemView.SingleSelection'})`);
-		} else if (key === 'alternatingRowColors') {
-			lines.push(`${indent}self.${widgetName}.setAlternatingRowColors(${pyBool(val)})`);
-
-		// ── QFrame properties ────────────────────────────────────────────
-		} else if (key === 'frameShape') {
-			const shapeMap: Record<string, string> = {
-				NoFrame: 'QFrame.NoFrame', Box: 'QFrame.Box', Panel: 'QFrame.Panel',
-				WinPanel: 'QFrame.WinPanel', StyledPanel: 'QFrame.StyledPanel',
-			};
-			lines.push(`${indent}self.${widgetName}.setFrameShape(${shapeMap[val] ?? 'QFrame.Box'})`);
-		} else if (key === 'frameShadow') {
-			const shadowMap: Record<string, string> = {
-				Plain: 'QFrame.Plain', Raised: 'QFrame.Raised', Sunken: 'QFrame.Sunken',
-			};
-			lines.push(`${indent}self.${widgetName}.setFrameShadow(${shadowMap[val] ?? 'QFrame.Plain'})`);
-		} else if (key === 'lineWidth') {
-			if (Number(val) >= 0) lines.push(`${indent}self.${widgetName}.setLineWidth(${val})`);
-
-		// ── Date/Time display format ──────────────────────────────────────
-		} else if (key === 'dateFormat' || key === 'timeFormat') {
-			if (val) lines.push(`${indent}self.${widgetName}.setDisplayFormat("${escapePyString(val)}")`);
-
-		// ── QLineEdit ─────────────────────────────────────────────────────
-		} else if (key === 'clearButtonEnabled') {
-			lines.push(`${indent}self.${widgetName}.setClearButtonEnabled(${pyBool(val)})`);
-		} else if (key === 'inputMask') {
-			if (val) lines.push(`${indent}self.${widgetName}.setInputMask("${escapePyString(val)}")`);
-		} else if (key === 'cursorPosition') {
-			if (Number(val) >= 0) lines.push(`${indent}self.${widgetName}.setCursorPosition(${val})`);
-
-		// ── QPushButton (icon / iconSize) ────────────────────────────────
-		} else if (key === 'icon') {
-			if (val) lines.push(`${indent}self.${widgetName}.setIcon(QIcon("${escapePyString(val)}"))`);
-		} else if (key === 'iconSize') {
-			if (Number(val) > 0) lines.push(`${indent}self.${widgetName}.setIconSize(QSize(${val}, ${val}))`);
-
-		// ── QLabel (pixmap / scaledContents / openExternalLinks) ─────────
-		} else if (key === 'pixmap') {
-			if (val) lines.push(`${indent}self.${widgetName}.setPixmap(QPixmap("${escapePyString(val)}"))`);
-		} else if (key === 'scaledContents') {
-			lines.push(`${indent}self.${widgetName}.setScaledContents(${pyBool(val)})`);
-		} else if (key === 'openExternalLinks') {
-			lines.push(`${indent}self.${widgetName}.setOpenExternalLinks(${pyBool(val)})`);
-
-		// ── Cursor (universal) ───────────────────────────────────────────
-		} else if (key === 'cursor') {
-			if (val) {
-				const cursorMap: Record<string, string> = {
-					Default: 'ArrowCursor', Arrow: 'ArrowCursor',
-					'Pointing Hand': 'PointingHandCursor', PointingHand: 'PointingHandCursor',
-					Wait: 'WaitCursor', IBeam: 'IBeamCursor', Cross: 'CrossCursor',
-					Hand: 'PointingHandCursor', hand: 'PointingHandCursor',
-				};
-				const qtCursor = cursorMap[val] || 'ArrowCursor';
-				lines.push(`${indent}self.${widgetName}.setCursor(QCursor(Qt.${qtCursor}))`);
+	methodLines(): string[] {
+		const code = new Map<string, string>();
+		for (const widget of this.widgets) {
+			for (const [name, text] of Object.entries(widget.events ?? {})) {
+				if (text?.trim()) code.set(name, text);
+				if (!this.methods.has(name)) this.methods.set(name, { params: "self, *args" });
 			}
-
-		// ── QSlider / QScrollBar ──────────────────────────────────────────
-		} else if (key === 'pageStep') {
-			lines.push(`${indent}self.${widgetName}.setPageStep(${val})`);
-		} else if (key === 'tracking') {
-			lines.push(`${indent}self.${widgetName}.setTracking(${pyBool(val)})`);
 		}
-		// Unknown properties are intentionally omitted — they'll appear in the Properties panel
-		// but have no Qt setter equivalent and generate no code.
-	});
-
-	// Emit combined stylesheet after all other setters
-	if (styleLines.length > 0) {
-		lines.push(`${indent}self.${widgetName}.setStyleSheet("${styleLines.join('; ')}")`);
+		const own = ([name]: [string, HandlerOptions]) => (this.ownHandlers.has(name) ? 0 : 1);
+		return [...this.methods].sort((a, b) => own(a) - own(b)).flatMap(([name, options]) => [
+			...handlerMethod(name, code.get(name), options),
+			"    ",
+		]);
 	}
-
-	return lines;
 }
 
-/**
- * Generate layout code for a widget based on its layout type
- * Note: PyQt uses absolute positioning (setGeometry) for place mode,
- * and QGridLayout/QBoxLayout for grid/pack modes
- */
-function generateWidgetLayout(widget: Widget, widgetName: string): string {
-	const { layout } = widget;
+class QtWidget {
+	readonly p: Props;
+	readonly name: string;
+	readonly ref: string;
+	readonly width: number;
+	readonly height: number;
+	private pending: [event: string, handler: string][];
 
-	if (layout.type === "place") {
-		// Absolute positioning with setGeometry
-		return `        self.${widgetName}.setGeometry(${Math.round(layout.x)}, ${Math.round(layout.y)}, ${Math.round(layout.width || widget.size.width)}, ${Math.round(layout.height || widget.size.height)})`;
+	constructor(
+		readonly form: QtForm,
+		readonly widget: Widget,
+	) {
+		this.p = new Props(widget);
+		this.name = widget.name;
+		this.ref = `self.${widget.name}`;
+		this.width = Math.round(widget.size.width);
+		this.height = Math.round(widget.size.height);
+		this.pending = widgetEvents(widget).map(([event, handler]) => [canonicalQtEvent(widget.type, event), handler]);
 	}
 
-	if (layout.type === "grid") {
-		// Grid layout - Note: In PyQt, grid layouts are typically managed at container level
-		// For now, we'll use absolute positioning with a comment
-		return `        # TODO: Add to QGridLayout - row=${layout.row}, column=${layout.column}\n        self.${widgetName}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`;
+	line(text: string) {
+		this.form.line(text);
 	}
 
-	if (layout.type === "pack") {
-		// Pack-like layout - use QBoxLayout
-		return `        # TODO: Add to QVBoxLayout/QHBoxLayout - side=${layout.side}\n        self.${widgetName}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`;
+	/** Call a setter on the widget. */
+	set(setter: string, ...args: (string | number)[]) {
+		this.line(`${this.ref}.${setter}(${args.join(", ")})`);
 	}
 
-	return "";
+	method(name: string, signal: string, defaultBody?: string[]) {
+		if (this.form.methods.has(name) && !defaultBody) return;
+		const params = QT_SIGNAL_PARAMS[signal];
+		this.form.methods.set(name, { params: `self${params ? `, ${params}` : ""}`, defaultBody });
+	}
+
+	ownHandler(name: string, body?: string[], signal = "clicked") {
+		this.form.ownHandlers.add(name);
+		this.method(name, signal, body);
+	}
+
+	/** Handlers of the event, which the caller now connects. */
+	take(event: string): string[] {
+		const taken = this.pending.filter(([name]) => name === event).map(([, handler]) => handler);
+		this.pending = this.pending.filter(([name]) => name !== event);
+		for (const handler of taken) this.method(handler, event);
+		return taken;
+	}
+
+	has(event: string): boolean {
+		return this.pending.some(([name]) => name === event);
+	}
+
+	/** Lines connecting a dialog's signals to the handlers of this widget. */
+	dialogConnections(): string[] {
+		return this.pending
+			.filter(([event]) => hasQtSignal(this.widget.type, event))
+			.flatMap(([event]) => this.take(event).map((handler) => `dialog.${event}.connect(self.${handler})`));
+	}
+
+	/** Connect a button to the handler that opens its dialog; users can replace that handler. */
+	opens(button: string, name: string, body: string[]) {
+		this.ownHandler(name, body);
+		this.line(`${button}.clicked.connect(self.${name})`);
+		for (const handler of [...this.take("clicked"), ...this.take("click")]) {
+			if (handler !== name) this.line(`${button}.clicked.connect(self.${handler})`);
+		}
+	}
+
+	/** Connect the `command` property and all events. */
+	connectEvents(only?: (event: string) => boolean) {
+		const { form, ref, widget } = this;
+		const command = commandName(this.p.raw("command"));
+		const signal = COMMAND_SIGNAL[widget.type];
+		if (command && signal) {
+			this.method(command, signal);
+			this.line(`${ref}.${signal}.connect(self.${command})`);
+			this.pending = this.pending.filter(([, handler]) => handler !== command);
+		}
+
+		const filters = new Map<string, string[]>(); // "viewport|EventType" → callbacks
+		for (const [event, handler] of [...this.pending]) {
+			if (only && !only(event)) continue;
+			this.pending = this.pending.filter(([, other]) => other !== handler);
+			if (hasQtSignal(widget.type, event)) {
+				this.method(handler, event);
+				if (event === "customContextMenuRequested") this.set("setContextMenuPolicy", "Qt.CustomContextMenu");
+				if (event === "tabCloseRequested") this.set("setTabsClosable", "True");
+				if (/^section/.test(event)) {
+					const header = widget.type === "table" ? "horizontalHeader" : "header";
+					this.line(`${ref}.${header}().setSectionsClickable(True)`);
+					this.line(`${ref}.${header}().${event}.connect(self.${handler})`);
+				} else if (event === "itemEntered" || event === "cellEntered") {
+					this.set("setMouseTracking", "True");
+					this.line(`${ref}.${event}.connect(self.${handler})`);
+				} else if (/^aboutTo/.test(event)) {
+					for (const slug of this.menus().values()) this.line(`${ref}_${slug}.${event}.connect(self.${handler})`);
+				} else {
+					this.line(`${ref}${widget.type === "timer" && event === "timeout" ? "_timer" : ""}.${event}.connect(self.${handler})`);
+				}
+				continue;
+			}
+			const type = QT_EVENT_TYPES[event];
+			// Anything else is unknown to this widget: the method is still generated, for the user to call.
+			if (!type) continue;
+			form.methods.set(handler, { params: "self, event=None" });
+			if (event === "mouse_move") {
+				this.line(`${ref}${SCROLL_AREAS.has(widget.type) ? ".viewport()" : ""}.setMouseTracking(True)`);
+			}
+			if (/^(key_|focus|blur)/.test(event) && NEEDS_FOCUS_POLICY.has(widget.type)) {
+				this.set("setFocusPolicy", "Qt.StrongFocus");
+			}
+			const callback =
+				event === "click"
+					? `event.button() == Qt.LeftButton and self.${handler}(event)`
+					: event === "drag"
+						? `event.buttons() and self.${handler}(event)`
+						: `self.${handler}(event)`;
+			const target = SCROLL_AREAS.has(widget.type) && VIEWPORT_EVENTS.has(event) ? `${ref}.viewport()` : ref;
+			const key = `${target}|${type}`;
+			filters.set(key, [...(filters.get(key) ?? []), callback]);
+		}
+		if (filters.size === 0) return;
+		form.needsEventFilter = true;
+		for (const target of new Set([...filters.keys()].map((key) => key.split("|")[0]))) {
+			this.line(`EventFilter(${target}, {`);
+			for (const [key, callbacks] of filters) {
+				const [owner, type] = key.split("|");
+				if (owner !== target) continue;
+				const plain = callbacks.length === 1 && callbacks[0].match(/^(self\.\w+)\(event\)$/)?.[1];
+				const callback = plain || `lambda event: ${callbacks.length > 1 ? `(${callbacks.join(", ")})` : callbacks[0]}`;
+				this.line(`    QEvent.${type}: ${callback},`);
+			}
+			this.line("})");
+		}
+	}
+
+	/** Titles of a menu bar with the name each has in the code. */
+	menus(): Map<string, string> {
+		return uniqueSlugs(this.p.list("menus", ["File", "Edit", "View", "Help"]).filter(Boolean), menuSlug);
+	}
+
+	/** Position and size; grid and pack designs get a real layout at the end instead. */
+	geometry(target = this.ref) {
+		if (inLayout(this.form.widgets, this.widget)) {
+			const setter = ["led", "image"].includes(this.widget.type) ? "setFixedSize" : "setMinimumSize";
+			this.line(`${target}.${setter}(${this.width}, ${this.height})`);
+			return;
+		}
+		const { layout, position, size } = this.widget;
+		const at = layout.type === "place" ? { ...position, ...size, ...layout } : { ...position, ...size };
+		const box = [at.x ?? position.x, at.y ?? position.y, at.width || size.width, at.height || size.height].map(Math.round);
+		this.line(`${target}.setGeometry(${box.join(", ")})`);
+	}
+
+	part(target: string, offset: number, width: number) {
+		const { position } = this.widget;
+		this.line(
+			`${target}.setGeometry(${Math.round(position.x) + offset}, ${Math.round(position.y)}, ${width}, ${this.height})`,
+		);
+	}
+
+	font(target = this.ref) {
+		const font = this.p.font();
+		if (!font) return;
+		const args = [py(font.family ?? "Arial"), font.size ?? 12, ...(font.bold ? ["QFont.Bold"] : [])];
+		this.line(`${target}.setFont(QFont(${args.join(", ")}))`);
+	}
+
+	/** Background and text colour as style sheet declarations. */
+	colors(background = this.p.color("bgColor")): string[] {
+		const text = textColor(this.p);
+		return [...(background ? [`background-color: ${background};`] : []), ...(text ? [`color: ${text};`] : [])];
+	}
+
+	buttonStyle() {
+		const padding = this.p.integer("padding");
+		const extra = padding !== undefined && padding !== 8 ? [`padding: ${padding}px;`] : [];
+		const background = this.p.color("bgColor");
+		const dark = background && darker(background);
+		if (!dark) return this.style([...this.colors(), ...extra]);
+		// The system's own buttons ignore a background colour unless they have a border, too.
+		const rules = [...this.colors(), `border: 1px solid ${dark};`, "border-radius: 4px;", ...extra];
+		const active = this.widget.type === "toggle" || this.p.bool("checkable") ? ":pressed, QPushButton:checked" : ":pressed";
+		this.style([`QPushButton { ${rules.join(" ")} }`, `QPushButton${active} { background-color: ${dark}; }`]);
+	}
+
+	style(rules: string[], target = this.ref) {
+		if (rules.length > 0) this.line(`${target}.setStyleSheet("${rules.join(" ")}")`);
+	}
+
+	/** Everything that is one setter call per property. */
+	setters() {
+		const { p, ref } = this;
+		const { type, props } = this.widget;
+		const definition = getWidgetDefinitions("pyqt")[type];
+		const known = definition && new Set([...Object.keys(definition.defaultProps), ...definition.properties.map((property) => property.key)]);
+		for (const [key, value] of Object.entries(props)) {
+			if (value === undefined || value === null || value === "") continue;
+			if (known && !known.has(key)) continue; // left over from another framework
+			if (key === "checkable" && (type === "toggle" || type === "collapsiblepane")) continue; // always are
+			if (FLAGS[key] && p.bool(key) !== undefined && p.bool(key) !== FLAGS[key][1]) {
+				this.set(FLAGS[key][0], pyBool(p.bool(key)!));
+			} else if (NUMBERS[key]) {
+				const [setter, initial, minimum] = NUMBERS[key];
+				const number = p.integer(key);
+				if (number !== undefined && number !== initial && number >= minimum) this.set(setter, number);
+			} else if (TEXTS[key] && p.text(key)) this.set(TEXTS[key], py(p.text(key)!));
+			else if (CONSTANTS[key]?.[2].split(" ").includes(String(value))) {
+				this.set(CONSTANTS[key][0], `${CONSTANTS[key][1]}.${value}`);
+			} else if (key === "alignment" && ALIGNMENT[String(value)]) this.set("setAlignment", ALIGNMENT[String(value)]);
+			else if (key === "cursor" && CURSOR[String(value)]) this.set("setCursor", `Qt.${CURSOR[String(value)]}`);
+		}
+		if (p.bool("enabled") === false) this.set("setEnabled", "False");
+		if (p.bool("visible") === false) this.line(`${ref}.hide()`);
+	}
+
+	/** Expression for a picture: an uploaded one is part of the code, others are loaded from their path. */
+	pixmap(source: string): string {
+		const data = source.match(/^data:[^,]*;base64,([\s\S]*)$/)?.[1];
+		if (!data) return `QPixmap(${py(source)})`;
+		this.line(`${this.ref}_pixmap = QPixmap()`);
+		this.line(`${this.ref}_pixmap.loadFromData(QByteArray.fromBase64(b"${data.replace(/\s/g, "")}"))`);
+		return `${this.ref}_pixmap`;
+	}
+
+	/** Show a picture on a label, scaled to its size. */
+	picture(source: string) {
+		const pixmap = this.pixmap(source);
+		if (this.p.bool("scaledContents")) return this.set("setPixmap", pixmap);
+		if (pixmap.startsWith("QPixmap(")) this.line(`${this.ref}_pixmap = ${pixmap}`);
+		this.line(`if not ${this.ref}_pixmap.isNull():`);
+		this.line(
+			`    ${this.ref}.setPixmap(${this.ref}_pixmap.scaled(${this.width}, ${this.height}, Qt.KeepAspectRatio, Qt.SmoothTransformation))`,
+		);
+	}
 }
 
-/**
- * Determine the Qt signal name for a given event suffix.
- * Returns the signal name and whether it's connectable via .connect().
- *
- * Event suffixes from PYQT_WIDGET_EVENTS fall into two categories:
- * - Qt signal names: clicked, toggled, pressed, textChanged, etc. → connectable
- * - Generic event names: mouse_enter, key_press, click, focus, etc. → need event override
- */
-function getQtSignalForSuffix(suffix: string): { signal: string; connectable: boolean } | null {
-	const EVENT_OVERRIDES = new Set([
-		'click', 'double_click', 'right_click',
-		'mouse_enter', 'mouse_leave', 'mouse_move', 'mouse_down', 'mouse_up',
-		'key_press', 'key_release',
-		'focus', 'blur',
-		'scroll', 'resize',
-		'drag_start', 'drag_end', 'drop',
-	]);
+function buildWidget(w: QtWidget) {
+	const { p, ref, name, widget, width, height } = w;
+	const create = (type: string, ...args: string[]) => w.line(`${ref} = ${type}(${[...args, PARENT].join(", ")})`);
 
-	if (EVENT_OVERRIDES.has(suffix)) {
-		return null;
+	switch (widget.type) {
+		case "button": {
+			create("QPushButton", py(p.text("text") ?? "Button"));
+			w.geometry();
+			w.font();
+			w.buttonStyle();
+			const icon = p.text("icon") ?? p.text("image");
+			if (icon) w.set("setIcon", `QIcon(${w.pixmap(icon)})`);
+			const iconSize = p.integer("iconSize");
+			if (iconSize) w.set("setIconSize", `QSize(${iconSize}, ${iconSize})`);
+			break;
+		}
+
+		case "toggle": {
+			create("QPushButton", py(p.text("text") ?? ""));
+			w.geometry();
+			w.set("setCheckable", "True");
+			if (p.bool("checked")) w.set("setChecked", "True");
+			w.font();
+			w.buttonStyle();
+			break;
+		}
+
+		case "checkbox":
+		case "switch":
+			create("QCheckBox", py(p.text("text") ?? (widget.type === "switch" ? "" : "Checkbox")));
+			w.geometry();
+			if (p.bool("checked")) w.set("setChecked", "True");
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "radio":
+			create("QRadioButton", py(p.text("text") ?? "Radio Option"));
+			w.geometry();
+			if (p.text("value")) w.set("setProperty", '"value"', py(p.text("value")!));
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "label":
+			create("QLabel", py(p.text("text") ?? "Label"));
+			w.geometry();
+			w.font();
+			w.style(w.colors());
+			if (!p.text("alignment")) w.set("setAlignment", "Qt.AlignCenter");
+			if (p.text("pixmap") ?? p.text("image")) w.picture((p.text("pixmap") ?? p.text("image"))!);
+			break;
+
+		case "image": {
+			create("QLabel");
+			w.geometry();
+			w.style(w.colors());
+			const source = p.text("imageSrc");
+			if (source) w.picture(source);
+			else w.set("setText", '"[Image]"');
+			break;
+		}
+
+		case "entry":
+		case "passwordinput":
+		case "searchctrl":
+			create("QLineEdit");
+			w.geometry();
+			if (widget.type === "passwordinput" || p.text("show")) w.set("setEchoMode", "QLineEdit.Password");
+			if (widget.type === "searchctrl") {
+				w.set("setPlaceholderText", py(p.text("text") ?? "Search..."));
+				w.set("setClearButtonEnabled", "True");
+			} else if (p.text("placeholder")) w.set("setPlaceholderText", py(p.text("placeholder")!));
+			w.font();
+			w.style([...w.colors(), ...lineBorder(p)]);
+			break;
+
+		case "textarea":
+		case "plaintextedit":
+			create(widget.type === "textarea" ? "QTextEdit" : "QPlainTextEdit");
+			w.geometry();
+			if (p.text("text")) w.set("setPlainText", py(p.text("text")!));
+			w.font();
+			w.style([...w.colors(), ...lineBorder(p)]);
+			if (p.text("lineWrapMode") === "FixedPixelWidth") {
+				w.set("setLineWrapMode", "QTextEdit.FixedPixelWidth");
+				w.set("setLineWrapColumnOrWidth", width);
+			}
+			break;
+
+		case "frame":
+			create("QFrame");
+			w.geometry();
+			if (!p.text("frameShape")) w.set("setFrameShape", "QFrame.Box");
+			w.style(w.colors());
+			break;
+
+		case "combobox":
+			create("QComboBox");
+			w.geometry();
+			w.set("addItems", pyList(p.list("values", ["Option 1", "Option 2", "Option 3"])));
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "progressbar":
+		case "activityindicator": {
+			create("QProgressBar");
+			w.geometry();
+			const isActivity = widget.type === "activityindicator";
+			if (isActivity) w.set("setTextVisible", "False");
+			if (isActivity && p.bool("running") === false) w.line(`${ref}.setRange(0, 1)  # setRange(0, 0) starts the animation`);
+			else if (isActivity || p.text("mode") === "indeterminate") w.line(`${ref}.setRange(0, 0)  # Busy: moves without a value`);
+			else {
+				w.set("setMaximum", p.integer("maximum") || 100);
+				w.line(`# Set value: ${ref}.setValue(50)`);
+			}
+			w.font();
+			const [background, bar] = [p.color("bgColor"), p.color("fgColor")];
+			w.style([
+				...(background ? [`QProgressBar { background-color: ${background}; }`] : []),
+				...(bar ? [`QProgressBar::chunk { background-color: ${bar}; }`] : []),
+			]);
+			break;
+		}
+
+		case "slider": {
+			const vertical = p.text("orient") === "vertical";
+			create("QSlider", vertical ? "Qt.Vertical" : "Qt.Horizontal");
+			w.geometry();
+			w.set("setRange", ...range(p, 0, 100));
+			if ((p.integer("singleStep") ?? 1) !== 1) w.set("setSingleStep", p.integer("singleStep")!);
+			// The designer's default grey stands for the system's own slider.
+			const groove = p.color("bgColor");
+			if (groove && groove !== "#e5e7eb") {
+				const side = vertical ? "vertical" : "horizontal";
+				w.style([
+					`QSlider::groove:${side} { background: ${groove}; ${vertical ? "width" : "height"}: 6px; border-radius: 3px; }`,
+					`QSlider::handle:${side} { background: #3b82f6; width: 16px; height: 16px; margin: ${vertical ? "0 -5px" : "-5px 0"}; border-radius: 8px; }`,
+				]);
+			}
+			break;
+		}
+
+		case "dial":
+			create("QDial");
+			w.geometry();
+			w.set("setRange", ...range(p, 0, 100));
+			if (p.integer("value")) w.set("setValue", p.integer("value")!);
+			break;
+
+		case "spinbox":
+			create("QSpinBox");
+			w.geometry();
+			w.set("setRange", ...range(p, 0, 100));
+			if ((p.integer("singleStep") ?? p.integer("increment") ?? 1) !== 1) {
+				w.set("setSingleStep", (p.integer("singleStep") ?? p.integer("increment"))!);
+			}
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "doublespinbox": {
+			create("QDoubleSpinBox");
+			w.geometry();
+			w.set("setDecimals", Math.max(0, p.integer("decimals") ?? 2));
+			const [from, to] = [p.number("from") ?? 0, p.number("to") ?? 99.99];
+			w.set("setRange", Math.min(from, to), Math.max(from, to));
+			w.set("setSingleStep", p.number("singleStep") ?? 0.1);
+			if (p.number("value")) w.set("setValue", p.number("value")!);
+			w.style(w.colors());
+			break;
+		}
+
+		case "lcdnumber":
+			create("QLCDNumber");
+			w.geometry();
+			w.set("setDigitCount", Math.max(1, p.integer("digits") ?? 5));
+			w.set("display", p.number("value") ?? 0);
+			w.style(w.colors());
+			break;
+
+		case "listbox":
+			create("QListWidget");
+			w.geometry();
+			w.set("addItems", pyList(p.list("items", ["Item 1", "Item 2", "Item 3"])));
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "checklistbox":
+			create("QListWidget");
+			w.geometry();
+			w.line(`for text in ${pyList(p.list("items", ["Item 1", "Item 2", "Item 3"]))}:`);
+			w.line(`    item = QListWidgetItem(text, ${ref})`);
+			w.line("    item.setCheckState(Qt.Unchecked)");
+			w.style(w.colors());
+			break;
+
+		case "table": {
+			const columns = p.list("columns", ["Name", "Value"]).filter(Boolean);
+			create("QTableWidget", "10", String(columns.length));
+			w.geometry();
+			w.set("setHorizontalHeaderLabels", pyList(columns));
+			w.line(`${ref}.horizontalHeader().setStretchLastSection(True)`);
+			if (p.bool("heading") === false) w.line(`${ref}.horizontalHeader().hide()`);
+			w.font();
+			w.style(w.colors());
+			break;
+		}
+
+		case "treeview":
+			create("QTreeWidget");
+			w.geometry();
+			w.set("setHeaderLabels", pyList(p.list("columns", ["Name", "Value", "Type"]).filter(Boolean)));
+			if (p.bool("heading") === false) w.set("setHeaderHidden", "True");
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "canvas": {
+			create("QGraphicsView");
+			w.line(`${ref}_scene = QGraphicsScene()`);
+			w.set("setScene", `${ref}_scene`);
+			w.geometry();
+			const background = p.color("canvasBgColor");
+			w.style([...(background ? [`background-color: ${background};`] : []), ...lineBorder(p)]);
+			break;
+		}
+
+		case "separator": {
+			create("QFrame");
+			w.geometry();
+			w.set("setFrameShape", p.text("orientation") === "vertical" ? "QFrame.VLine" : "QFrame.HLine");
+			const color = p.color("bgColor");
+			if (color) w.style([`background-color: ${color};`, "border: none;"]);
+			else w.set("setFrameShadow", "QFrame.Sunken");
+			break;
+		}
+
+		case "menubar": {
+			w.line(`${ref} = self.menuBar()`);
+			w.font();
+			w.style(w.colors());
+			for (const [title, slug] of w.menus()) {
+				const handler = `on_${name}_${slug}_item`;
+				w.ownHandler(handler);
+				w.line(`${ref}_${slug} = ${ref}.addMenu(${py(title)})`);
+				for (const item of ["Item 1", "Item 2"]) {
+					w.line(`${ref}_${slug}.addAction("${item}").triggered.connect(self.${handler})`);
+				}
+			}
+			break;
+		}
+
+		case "toolbar":
+			w.line(`${ref} = QToolBar("Main Toolbar", self)`);
+			w.line(`self.addToolBar(${ref})`);
+			w.font();
+			w.style(w.colors());
+			const items = p.list("toolbarItems", ["New", "Open", "Save"]).filter(Boolean);
+			const slugs = uniqueSlugs(items, toolSlug);
+			for (const item of items) {
+				if (item === "|") {
+					w.set("addSeparator");
+					continue;
+				}
+				const action = `self.${name}_action_${slugs.get(item)}`;
+				const handler = `on_${name}_${slugs.get(item)}`;
+				w.ownHandler(handler);
+				w.line(`${action} = ${ref}.addAction(${py(item)})`);
+				w.line(`${action}.triggered.connect(self.${handler})`);
+			}
+			break;
+
+		case "statusbar":
+			w.line(`${ref} = self.statusBar()`);
+			w.font();
+			w.style(w.colors());
+			w.set("showMessage", py(p.list("sections", ["Ready"]).filter((s) => s && s !== "|").join("  |  ")));
+			break;
+
+		case "notebook":
+			create("QTabWidget");
+			w.geometry();
+			p.list("tabs", ["Tab 1", "Tab 2", "Tab 3"]).forEach((tab, i) => {
+				w.line(`${ref}_tab_${i} = QWidget()`);
+				w.set("addTab", `${ref}_tab_${i}`, py(tab));
+			});
+			w.style(w.colors());
+			break;
+
+		case "labelframe":
+			create("QGroupBox", py(p.text("labelText") ?? "Group"));
+			w.geometry();
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "collapsiblepane": {
+			const open = p.bool("collapsed") !== true;
+			create("QGroupBox", py(p.text("text") ?? "Collapsible Group"));
+			w.geometry();
+			w.set("setCheckable", "True");
+			w.style(w.colors());
+			w.line(`# Unchecking the title collapses the pane`);
+			w.line(`${ref}.toggled.connect(lambda expanded: ${ref}.setMaximumHeight(${height} if expanded else 24))`);
+			if (!open) w.set("setChecked", "False");
+			break;
+		}
+
+		case "scrollframe":
+			create("QScrollArea");
+			w.geometry();
+			w.line(`${ref}_content = QWidget()  # Put widgets into this one`);
+			w.set("setWidget", `${ref}_content`);
+			w.style(w.colors());
+			break;
+
+		case "panedwindow":
+			create("QSplitter", (p.text("orient") ?? p.text("orientation")) === "vertical" ? "Qt.Vertical" : "Qt.Horizontal");
+			w.geometry();
+			for (const pane of [`${ref}_pane1`, `${ref}_pane2`]) {
+				w.line(`${pane} = QWidget()`);
+				w.set("addWidget", pane);
+			}
+			w.style(w.colors());
+			break;
+
+		case "stackedwidget":
+			create("QStackedWidget");
+			w.geometry();
+			for (const page of [`${ref}_page1`, `${ref}_page2`]) {
+				w.line(`${page} = QWidget()`);
+				w.set("addWidget", page);
+			}
+			w.style(w.colors());
+			break;
+
+		case "dockwidget": {
+			const area = p.choice("area", ["Left", "Right", "Top", "Bottom"]) ?? "Left";
+			w.line(`${ref} = QDockWidget(${py(p.text("text") ?? "Dock")}, self)`);
+			w.line(`self.addDockWidget(Qt.${area}DockWidgetArea, ${ref})`);
+			if (p.bool("floating")) w.set("setFloating", "True");
+			break;
+		}
+
+		case "datepicker": {
+			create("QDateEdit");
+			w.geometry();
+			w.set("setCalendarPopup", "True");
+			w.set("setDate", "QDate.currentDate()");
+			w.set("setDisplayFormat", py((p.text("dateFormat") ?? "yyyy-mm-dd").replace("mm", "MM")));
+			w.font();
+			w.style(w.colors());
+			break;
+		}
+
+		case "timepicker":
+			create("QTimeEdit");
+			w.geometry();
+			w.set("setTime", "QTime.currentTime()");
+			w.set("setDisplayFormat", p.text("timeFormat") === "12h" ? '"hh:mm:ss AP"' : '"HH:mm:ss"');
+			w.font();
+			w.style(w.colors());
+			break;
+
+		case "calendar":
+			create("QCalendarWidget");
+			w.geometry();
+			w.style(w.colors());
+			break;
+
+		case "hyperlink": {
+			create("QLabel");
+			w.geometry();
+			const escape = (text: string) =>
+				text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+			const color = p.color("fgColor") ?? "#3b82f6";
+			const link = `<a href="${escape(p.text("url") ?? "https://example.com")}" style="color: ${color}">${escape(p.text("text") ?? "Click here")}</a>`;
+			w.set("setText", py(link));
+			// Qt opens the link itself, unless there is a handler for it.
+			if (!w.has("linkActivated")) w.set("setOpenExternalLinks", "True");
+			w.font();
+			break;
+		}
+
+		case "timer": {
+			create("QLabel", py(p.text("text") ?? "00:00:00"));
+			w.geometry();
+			w.set("setAlignment", "Qt.AlignCenter");
+			w.font();
+			w.style(w.colors());
+			w.line(`${ref}_seconds = 0`);
+			w.line(`${ref}_timer = QTimer(self)`);
+			w.line(`${ref}_timer.setInterval(${Math.max(1, p.integer("interval") ?? 1000)})`);
+			w.line(`${ref}_timer.timeout.connect(self.on_${name}_tick)`);
+			w.ownHandler(`on_${name}_tick`, [
+				`${ref}_seconds += 1`,
+				`${ref}.setText(QTime(0, 0).addSecs(${ref}_seconds).toString("HH:mm:ss"))`,
+			], "timeout");
+			w.line(p.bool("running") ? `${ref}_timer.start()` : `# Call ${ref}_timer.start() to begin`);
+			break;
+		}
+
+		case "led": {
+			create("QPushButton");
+			w.geometry();
+			w.set("setCheckable", "True");
+			if (p.bool("on") !== false) w.set("setChecked", "True");
+			w.style([
+				`QPushButton { background-color: #6b7280; border: 1px solid #d1d5db; border-radius: ${Math.floor(Math.min(width, height) / 2)}px; }`,
+				`QPushButton:checked { background-color: ${p.color("ledColor") ?? "#22c55e"}; }`,
+			]);
+			if (!w.has("toggled") && !w.has("clicked")) {
+				w.line(`${ref}.setAttribute(Qt.WA_TransparentForMouseEvents)  # A light: switch it with setChecked()`);
+			}
+			break;
+		}
+
+		case "webview": {
+			const box = `${ref}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${width}, ${height})`;
+			w.line("# WebView - requires: pip install PyQtWebEngine");
+			w.line("if WEBENGINE_AVAILABLE:");
+			const start = w.form.lines.length;
+			create("QWebEngineView");
+			w.line(`${ref}.load(QUrl(${py(p.text("url") ?? "https://www.example.com")}))`);
+			if (p.color("bgColor")) w.line(`${ref}.page().setBackgroundColor(QColor("${p.color("bgColor")}"))`);
+			w.connectEvents((event) => hasQtSignal("webview", event) && !hasQtSignal("", event));
+			for (let i = start; i < w.form.lines.length; i++) w.form.lines[i] = `    ${w.form.lines[i]}`;
+			w.line("else:");
+			w.line(`    ${ref} = QLabel("WebView unavailable (install PyQtWebEngine)", ${PARENT})`);
+			w.line(box);
+			break;
+		}
+
+		case "messagebox": {
+			create("QPushButton", py(p.text("text") ?? "Show Message"));
+			w.geometry();
+			w.font();
+			w.buttonStyle();
+			w.opens(ref, commandName(p.raw("command")) || `on_${name}_click`, messageBody(w));
+			break;
+		}
+
+		case "filepicker": {
+			const button = 70;
+			w.line(`${ref}_entry = QLineEdit(${PARENT})`);
+			w.part(`${ref}_entry`, 0, width - button - 4);
+			if (p.text("placeholder")) w.line(`${ref}_entry.setPlaceholderText(${py(p.text("placeholder")!)})`);
+			w.line(`${ref} = ${ref}_entry`);
+			w.font();
+			w.style(w.colors());
+			w.line(`${ref}_btn = QPushButton("Browse", ${PARENT})`);
+			w.part(`${ref}_btn`, width - button, button);
+			w.opens(`${ref}_btn`, `on_${name}_browse`, fileBody(w));
+			break;
+		}
+
+		case "colorpicker": {
+			create("QPushButton", py(p.text("text") ?? "Choose Color"));
+			w.geometry();
+			w.font();
+			w.buttonStyle();
+			w.line(`${ref}_color = QColor("${p.color("defaultColor") ?? "#3b82f6"}")`);
+			const chosen = [
+				`${ref}_color = color`,
+				`${ref}.setStyleSheet(f"background-color: {color.name()}; border: 1px solid gray; border-radius: 4px;")`,
+			];
+			const connections = w.dialogConnections();
+			w.opens(ref, commandName(p.raw("command")) || `on_${name}_pick`, connections.length > 0
+				? [
+						`dialog = QColorDialog(${ref}_color, self)`,
+						...connections,
+						"if dialog.exec_():",
+						"    color = dialog.selectedColor()",
+						...chosen.map((line) => `    ${line}`),
+					]
+				: [`color = QColorDialog.getColor(${ref}_color, self)`, "if color.isValid():", ...chosen.map((line) => `    ${line}`)]);
+			break;
+		}
+
+		case "fontpicker": {
+			create("QPushButton", py(p.text("text") ?? "Select Font..."));
+			w.geometry();
+			w.buttonStyle();
+			const connections = w.dialogConnections();
+			w.opens(ref, `${name}_handler`, connections.length > 0
+				? [
+						`dialog = QFontDialog(${ref}.font(), self)`,
+						...connections,
+						"if dialog.exec_():",
+						`    ${ref}.setFont(dialog.selectedFont())`,
+					]
+				: [`font, ok = QFontDialog.getFont(${ref}.font(), self)`, "if ok:", `    ${ref}.setFont(font)`]);
+			break;
+		}
+
+		case "inputdialog": {
+			create("QPushButton", py(p.text("text") ?? "Ask Input..."));
+			w.geometry();
+			w.buttonStyle();
+			const [title, prompt, initial] = [p.text("title") ?? "Input", p.text("prompt") ?? "Enter a value:", p.text("defaultValue")];
+			const connections = w.dialogConnections();
+			w.opens(ref, `${name}_handler`, connections.length > 0
+				? [
+						"dialog = QInputDialog(self)",
+						`dialog.setWindowTitle(${py(title)})`,
+						`dialog.setLabelText(${py(prompt)})`,
+						...(initial ? [`dialog.setTextValue(${py(initial)})`] : []),
+						...connections,
+						"dialog.exec_()",
+					]
+				: [
+						`text, ok = QInputDialog.getText(self, ${py(title)}, ${py(prompt)}${initial ? `, QLineEdit.Normal, ${py(initial)}` : ""})`,
+						"if ok:",
+						'    print(f"Entered: {text}")',
+					]);
+			break;
+		}
+
+		case "systemtrayicon":
+			w.line(`${ref} = QSystemTrayIcon(self.style().standardIcon(QStyle.SP_ComputerIcon), self)`);
+			w.set("setToolTip", py(p.text("tooltip") ?? "Application"));
+			w.set("setVisible", pyBool(p.bool("visible") !== false));
+			w.connectEvents();
+			return;
+
+		// Not in the PyQt palette, but a design can bring it along from another framework.
+		case "chart":
+			w.line("# Placeholder: a real chart needs a library such as matplotlib or pyqtgraph");
+			create("QLabel", py(p.text("chartTitle") ?? "Chart"));
+			w.geometry();
+			w.set("setAlignment", "Qt.AlignCenter");
+			w.style([...w.colors(), "border: 1px solid #d1d5db;"]);
+			break;
+
+		default:
+			w.line(`# WARNING: Widget type '${widget.type}' is not supported by PyQt5`);
+			return;
 	}
+	w.setters();
+	w.connectEvents();
+}
 
-	// Everything else is a Qt signal name — use directly
-	return { signal: suffix, connectable: true };
+/** A #rrggbb colour with 80% of its brightness; undefined for colour names. */
+function darker(color: string): string | undefined {
+	const channels = color.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i)?.slice(1);
+	return channels && `#${channels.map((c) => Math.round(parseInt(c, 16) * 0.8).toString(16).padStart(2, "0")).join("")}`;
+}
+
+function lineBorder(p: Props): string[] {
+	const color = p.color("borderColor");
+	const width = p.integer("borderWidth");
+	return color ? [`border: ${width ?? 1}px solid ${color};`] : width !== undefined ? [`border-width: ${width}px;`] : [];
+}
+
+/** (from, to) as whole numbers in ascending order. */
+function range(p: Props, from: number, to: number): [number, number] {
+	const [a, b] = [p.integer("from") ?? from, p.integer("to") ?? to];
+	return [Math.min(a, b), Math.max(a, b)];
+}
+
+function messageBody(w: QtWidget): string[] {
+	const { p } = w;
+	const type = p.choice("messageType", ["info", "warning", "error", "question"]) ?? "info";
+	const text = `${py(p.text("messageTitle") ?? "Information")}, ${py(p.text("messageText") ?? "This is a message.")}`;
+	const wantsNo = w.has("rejected");
+	const connections = w.dialogConnections();
+	if (connections.length > 0) {
+		const icon = { info: "Information", warning: "Warning", error: "Critical", question: "Question" }[type];
+		const [yes, no] = type === "question" ? ["Yes", "No"] : ["Ok", "Cancel"];
+		const buttons = `QMessageBox.${yes}${type === "question" || wantsNo ? ` | QMessageBox.${no}` : ""}`;
+		return [`dialog = QMessageBox(QMessageBox.${icon}, ${text}, ${buttons}, self)`, ...connections, "dialog.exec_()"];
+	}
+	if (type === "question") {
+		return [
+			`answer = QMessageBox.question(self, ${text})`,
+			'print("Yes" if answer == QMessageBox.Yes else "No")',
+		];
+	}
+	return [`QMessageBox.${{ info: "information", warning: "warning", error: "critical" }[type]}(self, ${text})`];
+}
+
+function fileBody(w: QtWidget): string[] {
+	const { p, ref } = w;
+	const kind = p.choice("filetype", ["file", "folder", "save"]) ?? "file";
+	const mode = p.choice("fileMode", ["AnyFile", "ExistingFile", "Directory", "ExistingFiles"]) ?? "ExistingFile";
+	const folder = kind === "folder" || mode === "Directory";
+	const title = folder ? "Select Folder" : kind === "save" ? "Save File" : "Open File";
+	const types = fileTypes(p.text("filetypes")).map(([label, patterns]) => `${label} (${patterns.join(" ")})`);
+	const filter = py([...types, "All Files (*)"].join(";;"));
+	const connections = w.dialogConnections();
+	if (connections.length > 0 || (kind === "file" && mode === "AnyFile")) {
+		return [
+			`dialog = QFileDialog(self, "${title}", "", ${filter})`,
+			`dialog.setFileMode(QFileDialog.${folder ? "Directory" : kind === "save" ? "AnyFile" : mode})`,
+			...(kind === "save" ? ["dialog.setAcceptMode(QFileDialog.AcceptSave)"] : []),
+			...connections,
+			"if dialog.exec_():",
+			`    ${ref}.setText("; ".join(dialog.selectedFiles()))`,
+		];
+	}
+	if (folder) return [`path = QFileDialog.getExistingDirectory(self, "${title}")`, "if path:", `    ${ref}.setText(path)`];
+	if (kind === "file" && mode === "ExistingFiles") {
+		return [
+			`paths, _ = QFileDialog.getOpenFileNames(self, "Open Files", "", ${filter})`,
+			"if paths:",
+			`    ${ref}.setText("; ".join(paths))`,
+		];
+	}
+	const method = kind === "save" ? "getSaveFileName" : "getOpenFileName";
+	return [`path, _ = QFileDialog.${method}(self, "${title}", "", ${filter})`, "if path:", `    ${ref}.setText(path)`];
+}
+
+// ── Layouts and groups ───────────────────────────────────────────────────────
+
+/** Built from several parts, or placed by the main window: never in a layout. */
+const NOT_IN_LAYOUT = new Set([
+	"filepicker", "webview", "menubar", "toolbar", "statusbar", "dockwidget", "systemtrayicon",
+]);
+
+/** Which Qt layout the window's grid or pack design becomes; a window has only one. */
+function layoutKind(widgets: Widget[]): "grid" | "vertical" | "horizontal" | null {
+	const managed = widgets.filter((w) => !NOT_IN_LAYOUT.has(w.type));
+	const grid = managed.filter((w) => w.layout.type === "grid").length;
+	const sides = managed.flatMap((w) => (w.layout.type === "pack" ? [w.layout.side ?? "top"] : []));
+	if (grid === 0 && sides.length === 0) return null;
+	if (grid >= sides.length) return "grid";
+	if (sides.every((side) => side === "top" || side === "bottom")) return "vertical";
+	if (sides.every((side) => side === "left" || side === "right")) return "horizontal";
+	return null; // Mixed sides have no Qt counterpart: the designer's positions are used
+}
+
+function inLayout(widgets: Widget[], widget: Widget): boolean {
+	const kind = layoutKind(widgets);
+	if (!kind || NOT_IN_LAYOUT.has(widget.type)) return false;
+	return widget.layout.type === (kind === "grid" ? "grid" : "pack");
+}
+
+function layoutLines(form: QtForm, widgets: Widget[]) {
+	const kind = layoutKind(widgets);
+	if (!kind) return;
+	const members = widgets.filter((w) => inLayout(widgets, w));
+	const spacing = Math.max(0, ...members.map((w) => (w.layout.type === "place" ? 0 : Math.max(w.layout.padx ?? 0, w.layout.pady ?? 0))));
+	form.line("");
+	form.line("# Layout");
+	if (kind === "grid") {
+		form.line(`layout = QGridLayout(${PARENT})`);
+		if (spacing > 0) form.line(`layout.setSpacing(${spacing})`);
+		for (const { name, layout } of members) {
+			if (layout.type !== "grid") continue;
+			const spans = `${layout.rowspan ?? 1}, ${layout.columnspan ?? 1}`;
+			const align = stickyAlignment(layout.sticky);
+			const extra = align ? `, ${spans}, ${align}` : spans === "1, 1" ? "" : `, ${spans}`;
+			form.line(`layout.addWidget(self.${name}, ${layout.row ?? 0}, ${layout.column ?? 0}${extra})`);
+		}
+		return;
+	}
+	const vertical = kind === "vertical";
+	form.line(`layout = ${vertical ? "QVBoxLayout" : "QHBoxLayout"}(${PARENT})`);
+	if (spacing > 0) form.line(`layout.setSpacing(${spacing})`);
+	const side = (w: Widget) => (w.layout.type === "pack" ? (w.layout.side ?? "top") : "");
+	const add = (w: Widget) => {
+		if (w.layout.type !== "pack") return;
+		const fills = [vertical ? "x" : "y", "both"].includes(w.layout.fill ?? "none");
+		const align = fills ? "" : vertical ? "Qt.AlignHCenter" : "Qt.AlignVCenter";
+		const stretch = w.layout.expand ? 1 : 0;
+		form.line(`layout.addWidget(self.${w.name}${stretch || align ? `, ${stretch}` : ""}${align ? `, ${align}` : ""})`);
+	};
+	const first = vertical ? "top" : "left";
+	members.filter((w) => side(w) === first).forEach(add);
+	if (!members.some((w) => w.layout.type === "pack" && w.layout.expand)) form.line("layout.addStretch()");
+	members.filter((w) => side(w) !== first).reverse().forEach(add);
+}
+
+/** Tk's sticky as a Qt alignment; undefined when the widget fills its cell. */
+function stickyAlignment(sticky: string | undefined): string | undefined {
+	const s = sticky ?? "";
+	const across = s.includes("e") && s.includes("w") ? "" : s.includes("w") ? "Qt.AlignLeft" : s.includes("e") ? "Qt.AlignRight" : "Qt.AlignHCenter";
+	const down = s.includes("n") && s.includes("s") ? "" : s.includes("n") ? "Qt.AlignTop" : s.includes("s") ? "Qt.AlignBottom" : "Qt.AlignVCenter";
+	return [across, down].filter(Boolean).join(" | ") || undefined;
+}
+
+/** Radio buttons with the same variable exclude each other; the first one starts selected. */
+function radioGroups(form: QtForm, widgets: Widget[]) {
+	const groups = new Map<string, string[]>();
+	for (const widget of widgets.filter((w) => w.type === "radio")) {
+		const variable = commandName(widget.props.variable);
+		groups.set(variable, [...(groups.get(variable) ?? []), `self.${widget.name}`]);
+	}
+	for (const [variable, buttons] of groups) {
+		form.line("");
+		// Buttons without a variable are exclusive on their own: Qt groups them by parent.
+		if (variable) {
+			form.line(`self.${variable}_group = QButtonGroup(self)`);
+			for (const button of buttons) form.line(`self.${variable}_group.addButton(${button})`);
+		}
+		form.line(`${buttons[0]}.setChecked(True)`);
+	}
 }
 
 export function generatePyQtCode(
 	widgets: Widget[],
 	options: GeneratorOptions,
 ): string {
-	widgets = normalizeWidgetNames(widgets);
+	const readable = withReadableText(normalizeWidgets(widgets, "pyqt", options), "#000000");
+	widgets = options.isMainForm === false ? readable.widgets : liftBelow(readable.widgets, barsOf(readable.widgets));
 	const lines: string[] = [];
+
+	// These belong to a QMainWindow; other forms are dialogs.
+	const windowOnly = ["menubar", "statusbar", "toolbar", "dockwidget"];
+	const form = new QtForm(widgets);
+	const used = options.isMainForm === false ? widgets.filter((w) => !windowOnly.includes(w.type)) : widgets;
+	for (const widget of widgets) {
+		form.line("");
+		if (!used.includes(widget)) {
+			form.line(`# ${widget.name}: a ${widget.type} is not supported on QDialog forms (requires QMainWindow)`);
+			continue;
+		}
+		form.line(`# ${widget.name}`);
+		buildWidget(new QtWidget(form, widget));
+	}
+	radioGroups(form, used);
+	layoutLines(form, used);
+	const methods = form.methodLines();
 
 	// Imports
 	lines.push('"""');
@@ -352,10 +1148,10 @@ export function generatePyQtCode(
 	lines.push("    QSpinBox, QSlider, QProgressBar, QCalendarWidget, QHBoxLayout, QVBoxLayout,");
 	lines.push("    QAbstractItemView, QDoubleSpinBox, QDial, QLCDNumber, QStackedWidget,");
 	lines.push("    QPlainTextEdit, QInputDialog, QDockWidget, QSystemTrayIcon, QFontDialog,");
-	lines.push("    QListWidgetItem");
+	lines.push("    QListWidgetItem, QGridLayout, QStyle");
 	lines.push(")");
-	lines.push("from PyQt5.QtCore import Qt, QByteArray, QTimer, QDate, QTime, QSize");
-	lines.push("from PyQt5.QtGui import QFont, QIcon, QPixmap, QImage, QCursor");
+	lines.push("from PyQt5.QtCore import Qt, QByteArray, QTimer, QDate, QTime, QSize, QObject, QEvent");
+	lines.push("from PyQt5.QtGui import QFont, QIcon, QPixmap, QImage, QCursor, QColor");
 	// Conditional imports based on widgets used
 	if (widgets.some(w => w.type === "webview")) {
 		lines.push("try:");
@@ -368,8 +1164,7 @@ export function generatePyQtCode(
 	if (widgets.some(w => w.type === "table")) {
 		lines.push("from PyQt5.QtWidgets import QTableWidget, QTableWidgetItem");
 	}
-	if (widgets.some(w => w.type === "hyperlink") ||
-		widgets.some(w => w.events && Object.values(w.events).some(code => code && code.includes("webbrowser")))) {
+	if (widgets.some((w) => w.type === "hyperlink" || Object.values(w.events ?? {}).some((code) => code?.includes("webbrowser")))) {
 		lines.push("import webbrowser");
 	}
 	lines.push("");
@@ -377,11 +1172,14 @@ export function generatePyQtCode(
 
 	// Add cross-form imports
 	if (options.siblingForms && options.siblingForms.length > 0) {
-		lines.push("# Other forms in this project");
-		for (const form of options.siblingForms) {
-			const moduleName = form.pyFileName.replace(/\.py$/, "");
-			lines.push(`from ${moduleName} import ${form.className}`);
-		}
+		lines.push(
+			...region("forms", [
+				"# Other forms in this project",
+				...options.siblingForms.map(
+					(form) => `from ${form.pyFileName.replace(/\.py$/, "")} import ${form.className}`,
+				),
+			]),
+		);
 		lines.push("");
 	}
 
@@ -396,6 +1194,7 @@ export function generatePyQtCode(
 		lines.push("        super().__init__()");
 	}
 	lines.push(`        self.setWindowTitle("${escapePyString(options.windowTitle)}")`);
+	lines.push("        # @NgPyForge:setup-begin");
 	lines.push(
 		`        self.setGeometry(100, 100, ${Math.round(options.windowSize.width)}, ${Math.round(options.windowSize.height)})`,
 	);
@@ -423,6 +1222,7 @@ export function generatePyQtCode(
 		lines.push('            print(f"Failed to set icon: {e}")');
 		lines.push("        ");
 	}
+	lines.push("        # @NgPyForge:setup-end");
 	lines.push("        ");
 	lines.push("        # Central widget");
 	if (options.isMainForm === false) {
@@ -439,32 +1239,18 @@ export function generatePyQtCode(
 	lines.push('        """Create and place all widgets"""');
 	lines.push("        # @NgPyForge:widget-begin");
 
-	// Generate widget creation code
-	const dialogOnlySkip = ["menubar", "statusbar", "toolbar", "dockwidget"];
-	widgets.forEach((widget) => {
-		// Skip widgets that require QMainWindow methods when on a QDialog
-		if (options.isMainForm === false && dialogOnlySkip.includes(widget.type)) {
-			lines.push("        ");
-			lines.push(`        # ${widget.type} is not supported on QDialog forms (requires QMainWindow)`);
-			return;
-		}
-		lines.push("        ");
-		lines.push(`        # ${widget.name}`);
-		lines.push(...generatePyQtWidget(widget));
-		// Connect signals for widget.events
-		if (widget.events) {
-			Object.keys(widget.events).forEach((handlerName: string) => {
-				// Extract event suffix: "on_button_1_toggled" → "toggled"
-				const suffix = handlerName.replace(`on_${widget.name}_`, '');
-				// If suffix didn't change, the handler name doesn't follow on_{widgetname}_{event} convention — skip auto-connection
-				if (suffix === handlerName) return;
-				const signalInfo = getQtSignalForSuffix(suffix);
-				if (signalInfo && signalInfo.connectable) {
-					lines.push(`        self.${widget.name}.${signalInfo.signal}.connect(self.${handlerName})`);
-				}
-			});
-		}
-	});
+	if (readable.ground) {
+		// Widgets without colors of their own take them from here.
+		lines.push(
+			"        palette = self.central_widget.palette()",
+			`        palette.setColor(palette.Window, QColor("${readable.ground}"))`,
+			`        palette.setColor(palette.WindowText, QColor("${readableOn(readable.ground)}"))`,
+			"        self.central_widget.setPalette(palette)",
+			"        self.central_widget.setAutoFillBackground(True)",
+		);
+	}
+	if (form.needsEventFilter) lines.push(...EVENT_FILTER.map((line) => (line ? `        ${line}` : "")));
+	lines.push(...form.lines);
 
 	if (widgets.length === 0) {
 		lines.push("        pass  # Add your widgets here");
@@ -481,200 +1267,13 @@ export function generatePyQtCode(
 	lines.push("    # ==========================================");
 	lines.push("    ");
 
-	// Collect custom event handlers from widget.events
-	const customHandlers = new Map<string, string>(); // handler name -> Python code
-	widgets.forEach((widget) => {
-		if (widget.events) {
-			Object.entries(widget.events).forEach(([eventName, code]) => {
-				if (code && code.trim()) {
-					customHandlers.set(eventName, code);
-				}
-			});
-		}
-	});
-
-	// Collect all event handler names that need stubs
-	const commands = new Set<string>();
-	widgets.forEach((widget) => {
-		const hasEvents = widget.events && Object.keys(widget.events).length > 0;
-		const command = widget.props.command as string;
-		const hasCommand = command && command.trim();
-		if (hasCommand) {
-			commands.add(command);
-		} else if (hasEvents && ["button", "checkbox", "radio", "toggle", "switch"].includes(widget.type)) {
-			// Widget has events defined in Event Editor but no explicit command prop —
-			// wire the default handler name so .connect() has a target
-			commands.add(`on_${widget.name}_click`);
-		}
-		// Basic widgets with NO events AND NO command: skip entirely (no auto-wiring)
-		// Specialized widgets always get stubs (their whole purpose is the handler)
-		if (!hasEvents && widget.type === "messagebox") {
-			commands.add(`on_${widget.name}_click`);
-		}
-		if (!hasEvents && widget.type === "filepicker") {
-			commands.add(`on_${widget.name}_browse`);
-		}
-		if (!hasEvents && widget.type === "colorpicker") {
-			commands.add(`on_${widget.name}_pick`);
-		}
-		if (!hasEvents && widget.type === "fontpicker") {
-			commands.add(`${widget.name}_handler`);
-		}
-		if (!hasEvents && widget.type === "inputdialog") {
-			commands.add(`${widget.name}_handler`);
-		}
-		if (!hasEvents && widget.type === "hyperlink") {
-			commands.add(`on_${widget.name}_click`);
-		}
-		if (!hasEvents && widget.type === "timer") {
-			commands.add(`on_${widget.name}_tick`);
-		}
-		if (!hasEvents && widget.type === "toolbar") {
-			const toolbarItems = ((widget.props.toolbarItems as string) || "New,Open,Save")
-				.split(",").map((s: string) => s.trim()).filter((s: string) => s && s !== "|");
-			toolbarItems.forEach((item: string) => {
-				commands.add(`on_${widget.name}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`);
-			});
-		}
-		if (!hasEvents && widget.type === "menubar") {
-			const menus = ((widget.props.menus as string) || "File,Edit,View,Help")
-				.split(",").map((s: string) => s.trim());
-			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
-				commands.add(`on_${widget.name}_${menuVar}_item`);
-			});
-		}
-		// Add all widget.events handlers to commands set
-		if (widget.events) {
-			Object.keys(widget.events).forEach((handlerName: string) => {
-				commands.add(handlerName);
-			});
-		}
-	});
-
-	// Build widget lookup map for generating functional handlers
-	const widgetByName = new Map<string, Widget>();
-	widgets.forEach((w) => widgetByName.set(w.name, w));
-
-	const generateStub = (cmd: string) => {
-		lines.push(`    def ${cmd}(self):`);
-		lines.push('        """');
-		lines.push(`        Handle ${cmd} event`);
-		lines.push("        TODO: Implement your logic here");
-		lines.push('        """');
-		lines.push("        pass");
-		lines.push("    ");
-	};
-
-	// Generate event handlers: use custom code if available, otherwise generate functional or stub
-	commands.forEach((command) => {
-		if (customHandlers.has(command)) {
-			const customCode = customHandlers.get(command)!;
-			// Detect whether the stored code already includes a `def` line
-			// (prebuilt handlers do; user-typed body-only code does not).
-			const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(customCode);
-
-			if (hasDefLine) {
-				// Treat as a complete method — just re-indent to class level
-				const codeLines = customCode.split('\n');
-				codeLines.forEach((line) => {
-					if (line.trim()) {
-						lines.push('    ' + line);
-					} else {
-						lines.push('');
-					}
-				});
-			} else {
-				// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
-				lines.push(`    def ${command}(self):`);
-				const codeLines = customCode.split('\n');
-				const nonEmpty = codeLines.filter((l) => l.trim()).length > 0;
-				if (nonEmpty) {
-					codeLines.forEach((line) => {
-						if (line.trim()) {
-							lines.push('        ' + line);
-						} else {
-							lines.push('');
-						}
-					});
-				} else {
-					lines.push('        pass');
-				}
-			}
-			lines.push("    ");
-		} else {
-			const browseMatch = command.match(/^on_(.+)_browse$/);
-			const pickMatch = command.match(/^on_(.+)_pick$/);
-			const clickMatch = command.match(/^on_(.+)_click$/);
-
-			if (browseMatch) {
-				const wName = browseMatch[1];
-				const w = widgetByName.get(wName);
-				if (w?.type === 'filepicker') {
-					const fpType = (w.props.filetype as string) || 'file';
-					lines.push(`    def ${command}(self):`);
-					if (fpType === 'folder') {
-						lines.push(`        path = QFileDialog.getExistingDirectory(self, "Select Folder", "")`);
-						lines.push(`        if path:`);
-						lines.push(`            self.${wName}_entry.setText(path)`);
-					} else if (fpType === 'save') {
-						lines.push(`        path, _ = QFileDialog.getSaveFileName(self, "Save File", "", "All Files (*)")`);
-						lines.push(`        if path:`);
-						lines.push(`            self.${wName}_entry.setText(path)`);
-					} else {
-						lines.push(`        path, _ = QFileDialog.getOpenFileName(self, "Open File", "", "All Files (*)")`);
-						lines.push(`        if path:`);
-						lines.push(`            self.${wName}_entry.setText(path)`);
-					}
-					lines.push("    ");
-				} else {
-					generateStub(command);
-				}
-			} else if (pickMatch) {
-				const wName = pickMatch[1];
-				const w = widgetByName.get(wName);
-				if (w?.type === 'colorpicker') {
-					lines.push(`    def ${command}(self):`);
-					lines.push(`        color = QColorDialog.getColor(self)`);
-					lines.push(`        if color.isValid():`);
-					lines.push(`            self.${wName}.setStyleSheet(f"background-color: {color.name()};")`);
-					lines.push("    ");
-				} else {
-					generateStub(command);
-				}
-			} else if (clickMatch) {
-				const wName = clickMatch[1];
-				const w = widgetByName.get(wName);
-				if (w?.type === 'messagebox') {
-					const msgType = (w.props.messageType as string) || 'info';
-					const msgTitle = (w.props.messageTitle as string) || 'Information';
-					const msgText = (w.props.messageText as string) || 'This is a message.';
-					const qtMethod = msgType === 'warning' ? 'warning' : msgType === 'error' ? 'critical' : msgType === 'question' ? 'question' : 'information';
-					lines.push(`    def ${command}(self):`);
-					if (msgType === 'question') {
-						lines.push(`        reply = QMessageBox.question(self, "${escapePyString(msgTitle)}", "${escapePyString(msgText)}", QMessageBox.Yes | QMessageBox.No)`);
-						lines.push(`        if reply == QMessageBox.Yes:`);
-						lines.push(`            pass  # Handle Yes response`);
-					} else {
-						lines.push(`        QMessageBox.${qtMethod}(self, "${escapePyString(msgTitle)}", "${escapePyString(msgText)}")`);
-					}
-					lines.push("    ");
-				} else {
-					generateStub(command);
-				}
-			} else {
-				generateStub(command);
-			}
-		}
-	});
-
+	lines.push(...methods);
 
 	// Main block
 	lines.push("");
 	lines.push('if __name__ == "__main__":');
-	if (widgets.some(w => w.type === "webview")) {
-		lines.push("    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)  # Required for QWebEngineView");
-	}
+	// Always emitted: this block is only written once, and a webview may be added later.
+	lines.push("    QApplication.setAttribute(Qt.AA_ShareOpenGLContexts)  # Required for QWebEngineView");
 	lines.push("    app = QApplication(sys.argv)");
 	lines.push(`    window = ${options.className}()`);
 	lines.push("    window.show()");
@@ -682,829 +1281,4 @@ export function generatePyQtCode(
 	lines.push("");
 
 	return lines.join("\n");
-}
-
-function generatePyQtWidget(widget: Widget): string[] {
-	const lines: string[] = [];
-	const props = widget.props;
-	const name = widget.name;
-
-	switch (widget.type) {
-		case "button":
-			lines.push(
-				`        self.${name} = QPushButton("${escapePyString(props.text || "Button")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			if (props.bgColor || props.fgColor) {
-				const bgStyle = props.bgColor
-					? `background-color: ${props.bgColor};`
-					: "";
-				const fgStyle = props.fgColor ? `color: ${props.fgColor};` : "";
-				lines.push(
-					`        self.${name}.setStyleSheet("${bgStyle} ${fgStyle}")`,
-				);
-			}
-			const hasBtnCommand = props.command && String(props.command).trim();
-			const hasBtnEvents = widget.events && Object.keys(widget.events).length > 0;
-			// Only add command connection if user has defined events or an explicit command
-			if (hasBtnCommand || hasBtnEvents) {
-				const btnCommand = (props.command as string) || `on_${name}_click`;
-				// Skip if a specific 'clicked' event handler already connects
-				const hasClickedEvent = widget.events && Object.keys(widget.events).some(
-					(e: string) => e.replace(`on_${name}_`, '') === 'clicked'
-				);
-				if (!hasClickedEvent) {
-					lines.push(`        self.${name}.clicked.connect(self.${btnCommand})`);
-				}
-			}
-			// AUTO-GENERATED properties (excluding special cases handled above)
-			const buttonGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'command']);
-			lines.push(...buttonGenericProps);
-			break;
-
-		case "label":
-			lines.push(
-				`        self.${name} = QLabel("${escapePyString(props.text || "Label")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			let labelAlign = "Qt.AlignCenter";
-			if (props.anchor === "w") labelAlign = "Qt.AlignLeft | Qt.AlignVCenter";
-			if (props.anchor === "e") labelAlign = "Qt.AlignRight | Qt.AlignVCenter";
-			lines.push(`        self.${name}.setAlignment(${labelAlign})`);
-			if (props.bgColor && props.bgColor !== "transparent") {
-				lines.push(
-					`        self.${name}.setStyleSheet("background-color: ${props.bgColor}; color: ${props.fgColor || "#000000"};")`,
-				);
-			}
-// AUTO-GENERATED properties
-			const labelGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'font', 'fontSize', 'bgColor', 'fgColor', 'anchor']);
-			lines.push(...labelGenericProps);
-						break;
-
-		case "entry":
-			lines.push(`        self.${name} = QLineEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.placeholder) {
-				lines.push(
-					`        self.${name}.setPlaceholderText("${escapePyString(String(props.placeholder))}")`,
-				);
-			}
-			if (props.show) {
-				lines.push(`        self.${name}.setEchoMode(QLineEdit.Password)`);
-			}
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-// AUTO-GENERATED properties
-			const entryGenericProps = generatePyQtProperties(widget, name, "        ", ['font', 'fontSize', 'placeholder', 'show']);
-			lines.push(...entryGenericProps);
-						break;
-
-		case "frame":
-			lines.push(`        self.${name} = QFrame(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (!props.frameShape) {
-				// Default to Box shape so the frame is visible
-				lines.push(`        self.${name}.setFrameShape(QFrame.Box)`);
-			}
-			if (props.bgColor) {
-				lines.push(
-					`        self.${name}.setStyleSheet("background-color: ${props.bgColor};")`,
-				);
-			}
-// AUTO-GENERATED properties (handles frameShape, frameShadow, lineWidth)
-			const frameGenericProps = generatePyQtProperties(widget, name, "        ", ['bgColor']);
-			lines.push(...frameGenericProps);
-						break;
-
-		case "checkbox": {
-			lines.push(
-				`        self.${name} = QCheckBox("${escapePyString(props.text || "Checkbox")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			const hasCbCommand = props.command && String(props.command).trim();
-			const hasCbEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (hasCbCommand || hasCbEvents) {
-				const cbCommand = (props.command as string) || `on_${name}_click`;
-				const hasStateChangedEvent = widget.events && Object.keys(widget.events).some(
-					(e: string) => e.replace(`on_${name}_`, '') === 'stateChanged'
-				);
-				if (!hasStateChangedEvent) {
-					lines.push(
-						`        self.${name}.stateChanged.connect(self.${cbCommand})`,
-					);
-				}
-			}
-// AUTO-GENERATED properties
-			const checkboxGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'command']);
-			lines.push(...checkboxGenericProps);
-						break;
-		}
-
-		case "radio": {
-			lines.push(
-				`        self.${name} = QRadioButton("${escapePyString(props.text || "Radio Option")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			const hasRbCommand = props.command && String(props.command).trim();
-			const hasRbEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (hasRbCommand || hasRbEvents) {
-				const rbCommand = (props.command as string) || `on_${name}_click`;
-				const hasToggledEvent = widget.events && Object.keys(widget.events).some(
-					(e: string) => e.replace(`on_${name}_`, '') === 'toggled'
-				);
-				if (!hasToggledEvent) {
-					lines.push(`        self.${name}.toggled.connect(self.${rbCommand})`);
-				}
-			}
-// AUTO-GENERATED properties
-			const radioGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'command']);
-			lines.push(...radioGenericProps);
-						break;
-		}
-
-		case "combobox":
-			const values = Array.isArray(props.values)
-				? props.values
-				: (typeof props.values === "string"
-						? props.values
-						: "Option 1,Option 2,Option 3"
-					).split(",");
-			lines.push(`        self.${name} = QComboBox(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.addItems(${JSON.stringify(values)})`);
-// AUTO-GENERATED properties
-			const comboboxGenericProps = generatePyQtProperties(widget, name, "        ", ['values']);
-			lines.push(...comboboxGenericProps);
-						break;
-
-		case "textarea":
-			lines.push(`        self.${name} = QTextEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-// AUTO-GENERATED properties
-			const textareaGenericProps = generatePyQtProperties(widget, name, "        ", ['font', 'fontSize']);
-			lines.push(...textareaGenericProps);
-						break;
-
-		case "progressbar":
-			lines.push(`        self.${name} = QProgressBar(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMaximum(${num(props.maximum, 100)})`);
-			lines.push(`        # Set value: self.${name}.setValue(50)`);
-// AUTO-GENERATED properties
-			const progressbarGenericProps = generatePyQtProperties(widget, name, "        ", ['maximum']);
-			lines.push(...progressbarGenericProps);
-						break;
-
-		case "slider":
-			const pyqtSliderOrient = props.orient === "vertical" ? "Qt.Vertical" : "Qt.Horizontal";
-			lines.push(`        self.${name} = QSlider(${pyqtSliderOrient}, self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${num(props.from, 0)})`);
-			lines.push(`        self.${name}.setMaximum(${num(props.to, 100)})`);
-// AUTO-GENERATED properties
-			const sliderGenericProps = generatePyQtProperties(widget, name, "        ", ['orient', 'from', 'to']);
-			lines.push(...sliderGenericProps);
-						break;
-
-		case "spinbox":
-			lines.push(`        self.${name} = QSpinBox(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${num(props.from, 0)})`);
-			lines.push(`        self.${name}.setMaximum(${num(props.to, 99)})`);
-// AUTO-GENERATED properties (handles singleStep, suffix, prefix, wrapping)
-			const spinboxGenericProps = generatePyQtProperties(widget, name, "        ", ['from', 'to']);
-			lines.push(...spinboxGenericProps);
-						break;
-
-		case "listbox":
-			const pyqtListItems = Array.isArray(props.items)
-				? props.items
-				: typeof props.items === "string"
-					? (props.items as string).split(",")
-					: ["Item 1", "Item 2", "Item 3"];
-			lines.push(`        self.${name} = QListWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			// Add items
-			pyqtListItems.forEach((item: string) => {
-				lines.push(`        self.${name}.addItem("${escapePyString(item.trim())}")`);
-			});
-// AUTO-GENERATED properties
-			const listboxGenericProps = generatePyQtProperties(widget, name, "        ", ['items', 'font', 'fontSize']);
-			lines.push(...listboxGenericProps);
-						break;
-
-		case "canvas":
-			lines.push(`        self.${name} = QGraphicsView(self.central_widget)`);
-			lines.push(`        self.${name}_scene = QGraphicsScene()`);
-			lines.push(`        self.${name}.setScene(self.${name}_scene)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.canvasBgColor) {
-				lines.push(
-					`        self.${name}.setStyleSheet("background-color: ${props.canvasBgColor};")`,
-				);
-			}
-// AUTO-GENERATED properties
-			const canvasGenericProps = generatePyQtProperties(widget, name, "        ", ['canvasBgColor']);
-			lines.push(...canvasGenericProps);
-						break;
-
-		case "image":
-			const pyqtImageSrc = (props.imageSrc as string) || "";
-			const pyqtIsBase64 = pyqtImageSrc.startsWith("data:");
-
-			lines.push(`        # Load image for ${name}`);
-			lines.push(`        self.${name} = QLabel(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-
-			if (pyqtIsBase64) {
-				const pyqtBase64Data = pyqtImageSrc.split(",")[1] || "";
-				lines.push(`        import base64`);
-				lines.push(
-					`        self.${name}_data = base64.b64decode("${pyqtBase64Data}")`,
-				);
-				lines.push(`        self.${name}_pixmap = QPixmap()`);
-				lines.push(
-					`        self.${name}_pixmap.loadFromData(QByteArray(self.${name}_data))`,
-				);
-				lines.push(`        self.${name}.setPixmap(self.${name}_pixmap.scaled(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}, Qt.KeepAspectRatio, Qt.SmoothTransformation))`);
-			} else if (pyqtImageSrc) {
-				lines.push(`        self.${name}_pixmap = QPixmap("${pyqtImageSrc}")`);
-				lines.push(`        if not self.${name}_pixmap.isNull():`);
-				lines.push(`            self.${name}.setPixmap(self.${name}_pixmap.scaled(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}, Qt.KeepAspectRatio, Qt.SmoothTransformation))`);
-			} else {
-				lines.push(`        self.${name}.setText("[Image]")  # No image source specified`);
-			}
-			lines.push(`        self.${name}.setScaledContents(True)`);
-// AUTO-GENERATED properties
-			const imageGenericProps = generatePyQtProperties(widget, name, "        ", ['imageSrc']);
-			lines.push(...imageGenericProps);
-						break;
-
-		case "menubar": {
-			const menus = ((props.menus as string) || "File,Edit,View,Help").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = self.menuBar()`);
-			menus.forEach((menu) => {
-				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
-				lines.push(`        self.${name}_${menuVar} = QMenu("${escapePyString(menu)}", self)`);
-				lines.push(`        self.${name}.addMenu(self.${name}_${menuVar})`);
-				const menuHandler = `on_${name}_${menuVar}_item`;
-				lines.push(`        self.${name}_${menuVar}_action1 = QAction("Item 1", self)`);
-				lines.push(`        self.${name}_${menuVar}_action1.triggered.connect(self.${menuHandler})`);
-				lines.push(`        self.${name}_${menuVar}.addAction(self.${name}_${menuVar}_action1)`);
-				lines.push(`        self.${name}_${menuVar}_action2 = QAction("Item 2", self)`);
-				lines.push(`        self.${name}_${menuVar}_action2.triggered.connect(self.${menuHandler})`);
-				lines.push(`        self.${name}_${menuVar}.addAction(self.${name}_${menuVar}_action2)`);
-			});
-// AUTO-GENERATED properties
-			const menubarGenericProps = generatePyQtProperties(widget, name, "        ", ['menus']);
-			lines.push(...menubarGenericProps);
-						break;
-		}
-
-		case "treeview": {
-			const cols = ((props.columns as string) || "Name,Value,Type").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = QTreeWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setColumnCount(${cols.length})`);
-			lines.push(`        self.${name}.setHeaderLabels(${JSON.stringify(cols)})`);
-			if (props.heading === false) {
-				lines.push(`        self.${name}.setHeaderHidden(True)`);
-			}
-// AUTO-GENERATED properties
-			const treeviewGenericProps = generatePyQtProperties(widget, name, "        ", ['columns', 'heading']);
-			lines.push(...treeviewGenericProps);
-						break;
-		}
-
-		case "notebook": {
-			const tabs = ((props.tabs as string) || "Tab 1,Tab 2,Tab 3").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = QTabWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			tabs.forEach((tab, i) => {
-				lines.push(`        self.${name}_tab_${i} = QWidget()`);
-				lines.push(`        self.${name}.addTab(self.${name}_tab_${i}, "${escapePyString(tab)}")`);
-			});
-// AUTO-GENERATED properties
-			const notebookGenericProps = generatePyQtProperties(widget, name, "        ", ['tabs']);
-			lines.push(...notebookGenericProps);
-						break;
-		}
-
-		case "labelframe":
-			lines.push(
-				`        self.${name} = QGroupBox("${escapePyString(props.labelText || "Group")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-// AUTO-GENERATED properties
-			const labelframeGenericProps = generatePyQtProperties(widget, name, "        ", ['labelText', 'font', 'fontSize']);
-			lines.push(...labelframeGenericProps);
-						break;
-
-		case "messagebox": {
-			const msgType = (props.messageType as string) || "info";
-			const msgTitle = (props.messageTitle as string) || "Information";
-			const msgText = (props.messageText as string) || "This is a message.";
-			const msgCmd = (props.command as string) || `on_${name}_click`;
-			lines.push(
-				`        self.${name} = QPushButton("${escapePyString(props.text || "Show Message")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.bgColor || props.fgColor) {
-				const bgStyle = props.bgColor ? `background-color: ${props.bgColor};` : "";
-				const fgStyle = props.fgColor ? `color: ${props.fgColor};` : "";
-				lines.push(`        self.${name}.setStyleSheet("${bgStyle} ${fgStyle}")`);
-			}
-			lines.push(`        self.${name}.clicked.connect(self.${msgCmd})`);
-// AUTO-GENERATED properties
-			const messageboxGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'bgColor', 'fgColor', 'command', 'messageType', 'messageTitle', 'messageText']);
-			lines.push(...messageboxGenericProps);
-						break;
-		}
-
-		case "filepicker": {
-			lines.push(`        self.${name}_entry = QLineEdit(self.central_widget)`);
-			const fpEntryWidth = Math.round(widget.size.width - 74);
-			lines.push(
-				`        self.${name}_entry.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${fpEntryWidth}, ${Math.round(widget.size.height)})`,
-			);
-			if (props.placeholder) {
-				lines.push(`        self.${name}_entry.setPlaceholderText("${escapePyString(String(props.placeholder))}")`);
-			}
-			lines.push(
-				`        self.${name}_btn = QPushButton("Browse", self.central_widget)`,
-			);
-			lines.push(
-				`        self.${name}_btn.setGeometry(${Math.round(widget.position.x + fpEntryWidth + 4)}, ${Math.round(widget.position.y)}, 70, ${Math.round(widget.size.height)})`,
-			);
-			lines.push(`        self.${name}_btn.clicked.connect(self.on_${name}_browse)`);
-			lines.push(`        self.${name} = self.${name}_entry  # alias for generic property access`);
-// AUTO-GENERATED properties
-			const filepickerGenericProps = generatePyQtProperties(widget, name, "        ", ['placeholder', 'filetype']);
-			lines.push(...filepickerGenericProps);
-						break;
-		}
-
-		case "scrollframe":
-			lines.push(`        self.${name} = QScrollArea(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setWidgetResizable(True)`);
-			lines.push(`        self.${name}_content = QWidget()`);
-			lines.push(`        self.${name}.setWidget(self.${name}_content)`);
-// AUTO-GENERATED properties
-			const scrollframeGenericProps = generatePyQtProperties(widget, name, "        ", []);
-			lines.push(...scrollframeGenericProps);
-						break;
-
-		case "panedwindow": {
-			const orient = (props.orientation as string) === "vertical" ? "Qt.Vertical" : "Qt.Horizontal";
-			lines.push(`        self.${name} = QSplitter(${orient}, self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}_pane1 = QWidget()`);
-			lines.push(`        self.${name}_pane2 = QWidget()`);
-			lines.push(`        self.${name}.addWidget(self.${name}_pane1)`);
-			lines.push(`        self.${name}.addWidget(self.${name}_pane2)`);
-// AUTO-GENERATED properties
-			const panedwindowGenericProps = generatePyQtProperties(widget, name, "        ", ['orientation']);
-			lines.push(...panedwindowGenericProps);
-						break;
-		}
-
-		case "statusbar":
-			lines.push(`        self.${name} = self.statusBar()`);
-			lines.push(`        self.${name}.showMessage("${escapePyString(((props.sections as string) || "Ready").split(",").filter((s) => s.trim() !== "|").map((s) => s.trim()).join("  |  "))}")`);
-// AUTO-GENERATED properties
-			const statusbarGenericProps = generatePyQtProperties(widget, name, "        ", ['sections']);
-			lines.push(...statusbarGenericProps);
-						break;
-
-		case "toolbar": {
-			const items = ((props.toolbarItems as string) || "New,Open,Save").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = QToolBar("Main Toolbar", self)`);
-			lines.push(`        self.addToolBar(self.${name})`);
-			items.forEach((item) => {
-				if (item === "|") {
-					lines.push(`        self.${name}.addSeparator()`);
-				} else {
-					const tbHandlerName = `on_${name}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-				const tbAction = `${name}_action_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-				lines.push(`        self.${tbAction} = QAction("${escapePyString(item)}", self)`);
-				lines.push(`        self.${tbAction}.triggered.connect(self.${tbHandlerName})`);
-				lines.push(`        self.${name}.addAction(self.${tbAction})`);
-				}
-			});
-// AUTO-GENERATED properties
-			const toolbarGenericProps = generatePyQtProperties(widget, name, "        ", ['toolbarItems', 'tools']);
-			lines.push(...toolbarGenericProps);
-						break;
-		}
-
-		case "datepicker":
-			lines.push(`        self.${name} = QDateEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setCalendarPopup(True)`);
-			lines.push(`        self.${name}.setDate(QDate.currentDate())`);
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-// AUTO-GENERATED properties
-			const datepickerGenericProps = generatePyQtProperties(widget, name, "        ", ['font', 'fontSize']);
-			lines.push(...datepickerGenericProps);
-						break;
-
-		case "timepicker":
-			lines.push(`        self.${name} = QTimeEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setTime(QTime.currentTime())`);
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-// AUTO-GENERATED properties
-			const timepickerGenericProps = generatePyQtProperties(widget, name, "        ", ['font', 'fontSize']);
-			lines.push(...timepickerGenericProps);
-						break;
-
-		case "colorpicker": {
-			lines.push(
-				`        self.${name} = QPushButton("${escapePyString(props.text || "Choose Color")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.clicked.connect(self.on_${name}_pick)`);
-// AUTO-GENERATED properties
-			const colorpickerGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'command']);
-			lines.push(...colorpickerGenericProps);
-						break;
-		}
-
-		case "hyperlink":
-			lines.push(
-				`        self.${name} = QLabel(self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setText('<a href="${escapePyString(props.url || "https://example.com")}">${escapePyString(props.text || "Click here")}</a>')`);
-			lines.push(`        self.${name}.setOpenExternalLinks(True)`);
-			lines.push(`        self.${name}.setStyleSheet("color: ${props.fgColor || "#3b82f6"};")`);
-// AUTO-GENERATED properties
-			const hyperlinkGenericProps = generatePyQtProperties(widget, name, "        ", ['url', 'text', 'fgColor']);
-			lines.push(...hyperlinkGenericProps);
-						break;
-
-		case "timer":
-			lines.push(`        self.${name} = QLabel("${escapePyString(props.text || "00:00:00")}", self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setAlignment(Qt.AlignCenter)`);
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 16}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			lines.push(`        self.${name}_timer = QTimer(self)`);
-			lines.push(`        self.${name}_timer.setInterval(${props.interval || 1000})`);
-			lines.push(`        self.${name}_timer.timeout.connect(self.on_${name}_tick)`);
-			lines.push(`        # Call self.${name}_timer.start() to begin`);
-// AUTO-GENERATED properties
-			const timerGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'font', 'fontSize', 'interval', 'command']);
-			lines.push(...timerGenericProps);
-						break;
-
-		case "led":
-			lines.push(`        self.${name} = QLabel(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setStyleSheet(`);
-			lines.push(`            "background-color: ${props.ledColor || "#22c55e"};"`);
-			lines.push(`            " border-radius: ${Math.min(widget.size.width, widget.size.height) / 2}px;"`);
-			lines.push(`            " border: 1px solid #d1d5db;"`);
-			lines.push(`        )`);
-// AUTO-GENERATED properties
-			const ledGenericProps = generatePyQtProperties(widget, name, "        ", ['ledColor']);
-			lines.push(...ledGenericProps);
-						break;
-
-		case "chart":
-			lines.push(`        # Chart placeholder - use matplotlib for actual charts`);
-			lines.push(`        # pip install matplotlib`);
-			lines.push(`        # from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg`);
-			lines.push(`        # from matplotlib.figure import Figure`);
-			lines.push(`        self.${name} = QLabel("${escapePyString(props.chartTitle || "Chart")} (${escapePyString(props.chartType || "bar")})", self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setAlignment(Qt.AlignCenter)`);
-			lines.push(`        self.${name}.setStyleSheet("background-color: ${props.bgColor || "#ffffff"}; border: 1px solid #d1d5db; color: #9ca3af;")`);
-// AUTO-GENERATED properties
-			const chartGenericProps = generatePyQtProperties(widget, name, "        ", ['bgColor', 'chartTitle', 'chartType']);
-			lines.push(...chartGenericProps);
-						break;
-
-		case "separator":
-			const orientation = props.orientation || "horizontal";
-			lines.push(`        self.${name} = QFrame(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (orientation === "horizontal") {
-				lines.push(`        self.${name}.setFrameShape(QFrame.HLine)`);
-			} else {
-				lines.push(`        self.${name}.setFrameShape(QFrame.VLine)`);
-			}
-			lines.push(`        self.${name}.setFrameShadow(QFrame.Sunken)`);
-// AUTO-GENERATED properties
-			const separatorGenericProps = generatePyQtProperties(widget, name, "        ", ['orientation']);
-			lines.push(...separatorGenericProps);
-						break;
-
-		case "webview":
-			lines.push(`        # WebView - requires: pip install PyQtWebEngine`);
-			lines.push(`        if WEBENGINE_AVAILABLE:`);
-			lines.push(`            try:`);
-			lines.push(`                self.${name} = QWebEngineView(self.central_widget)`);
-			lines.push(`                self.${name}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`);
-			lines.push(`                self.${name}.load(QUrl("${escapePyString(props.url || "https://www.example.com")}"))`);
-			lines.push(`            except Exception as e:`);
-			lines.push(`                self.${name} = QLabel(f"WebView error: {e}", self.central_widget)`);
-			lines.push(`                self.${name}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`);
-			lines.push(`        else:`);
-			lines.push(`            self.${name} = QLabel("WebView unavailable (install PyQtWebEngine)", self.central_widget)`);
-			lines.push(`            self.${name}.setGeometry(${Math.round(widget.position.x)}, ${Math.round(widget.position.y)}, ${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`);
-						break;
-
-		case "calendar":
-			lines.push(`        self.${name} = QCalendarWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.bgColor) {
-				lines.push(`        self.${name}.setStyleSheet("background-color: ${props.bgColor};")`);
-			}
-// AUTO-GENERATED properties
-			const calendarGenericProps = generatePyQtProperties(widget, name, "        ", ['bgColor']);
-			lines.push(...calendarGenericProps);
-						break;
-
-		case "activityindicator":
-			lines.push(`        # Activity Indicator (indeterminate progress bar)`);
-			lines.push(`        self.${name} = QProgressBar(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setRange(0, 0)  # Indeterminate (animated) mode`);
-			lines.push(`        self.${name}.setTextVisible(False)`);
-			if (widget.props.visible === false) {
-				lines.push(`        self.${name}.hide()`);
-			}
-			break;
-
-		case "table":
-			{
-				const tableCols = ((props.columns as string) || "Name,Value").split(",").map((s: string) => s.trim()).filter(Boolean);
-				lines.push(`        # Table widget`);
-				lines.push(`        self.${name} = QTableWidget(self.central_widget)`);
-				lines.push(generateWidgetLayout(widget, name));
-				lines.push(`        self.${name}.setColumnCount(${tableCols.length})`);
-				lines.push(`        self.${name}.setRowCount(10)`);
-				lines.push(`        self.${name}.setHorizontalHeaderLabels(${JSON.stringify(tableCols)})`);
-				lines.push(`        self.${name}.horizontalHeader().setStretchLastSection(True)`);
-			}
-			break;
-
-		case "toggle": {
-			lines.push(
-				`        self.${name} = QPushButton("${escapePyString(props.text || "")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setCheckable(True)`);
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			if (props.bgColor || props.fgColor) {
-				const bgStyle = props.bgColor && props.bgColor !== "transparent" ? `background-color: ${props.bgColor};` : "";
-				const fgStyle = props.fgColor ? `color: ${props.fgColor};` : "";
-				if (bgStyle || fgStyle) {
-					lines.push(`        self.${name}.setStyleSheet("${bgStyle} ${fgStyle}")`);
-				}
-			}
-			const hasTglCommand = props.command && String(props.command).trim();
-			const hasTglEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (hasTglCommand || hasTglEvents) {
-				const tglCommand = (props.command as string) || `on_${name}_click`;
-				const hasToggledEvt = widget.events && Object.keys(widget.events).some(
-					(e: string) => e.replace(`on_${name}_`, '') === 'toggled'
-				);
-				if (!hasToggledEvt) {
-					lines.push(`        self.${name}.toggled.connect(self.${tglCommand})`);
-				}
-			}
-			// AUTO-GENERATED properties
-			const toggleGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor', 'command']);
-			lines.push(...toggleGenericProps);
-			break;
-		}
-
-		case "switch": {
-			lines.push(
-				`        self.${name} = QCheckBox("${escapePyString(props.text || "")}", self.central_widget)`,
-			);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.font) {
-				lines.push(
-					`        self.${name}.setFont(QFont("${escapePyString(String(props.font))}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ", QFont.Bold" : ""}))`,
-				);
-			}
-			const hasSwCommand = props.command && String(props.command).trim();
-			const hasSwEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (hasSwCommand || hasSwEvents) {
-				const swCommand = (props.command as string) || `on_${name}_click`;
-				const hasSwStateChanged = widget.events && Object.keys(widget.events).some(
-					(e: string) => e.replace(`on_${name}_`, '') === 'stateChanged'
-				);
-				if (!hasSwStateChanged) {
-					lines.push(`        self.${name}.stateChanged.connect(self.${swCommand})`);
-				}
-			}
-			// AUTO-GENERATED properties
-			const switchGenericProps = generatePyQtProperties(widget, name, "        ", ['text', 'font', 'fontSize', 'fontWeight', 'command']);
-			lines.push(...switchGenericProps);
-			break;
-		}
-
-		case "doublespinbox": {
-			const dsbFrom = num(props.from, 0);
-			const dsbTo = num(props.to, 99.99);
-			const dsbVal = num(props.value, 0);
-			const dsbDec = num(props.decimals, 2);
-			const dsbStep = num(props.singleStep, 0.1);
-			lines.push(`        self.${name} = QDoubleSpinBox(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${dsbFrom})`);
-			lines.push(`        self.${name}.setMaximum(${dsbTo})`);
-			lines.push(`        self.${name}.setDecimals(${dsbDec})`);
-			lines.push(`        self.${name}.setSingleStep(${dsbStep})`);
-			lines.push(`        self.${name}.setValue(${dsbVal})`);
-			break;
-		}
-
-		case "passwordinput": {
-			const passPlaceholder = String(props.placeholder || "Enter password...");
-			lines.push(`        self.${name} = QLineEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setEchoMode(QLineEdit.Password)`);
-			lines.push(`        self.${name}.setPlaceholderText("${escapePyString(passPlaceholder)}")`);
-			break;
-		}
-
-		case "dial": {
-			const dialFrom = num(props.from, 0);
-			const dialTo = num(props.to, 100);
-			const dialVal = num(props.value, 0);
-			const dialNotches = props.notchesVisible !== false;
-			const dialWrapping = props.wrapping === true;
-			lines.push(`        self.${name} = QDial(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setMinimum(${dialFrom})`);
-			lines.push(`        self.${name}.setMaximum(${dialTo})`);
-			lines.push(`        self.${name}.setValue(${dialVal})`);
-			lines.push(`        self.${name}.setNotchesVisible(${dialNotches ? "True" : "False"})`);
-			lines.push(`        self.${name}.setWrapping(${dialWrapping ? "True" : "False"})`);
-			break;
-		}
-
-		case "lcdnumber": {
-			const lcdVal = num(props.value, 0);
-			const lcdDigits = props.digits ?? 5;
-			const lcdStyleMap: Record<string, string> = { Flat: "QLCDNumber.Flat", Outline: "QLCDNumber.Outline", Filled: "QLCDNumber.Filled" };
-			const lcdStyle = lcdStyleMap[String(props.segmentStyle || "Flat")] || "QLCDNumber.Flat";
-			lines.push(`        self.${name} = QLCDNumber(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setDigitCount(${lcdDigits})`);
-			lines.push(`        self.${name}.setSegmentStyle(${lcdStyle})`);
-			lines.push(`        self.${name}.display(${lcdVal})`);
-			break;
-		}
-
-		case "stackedwidget": {
-			const swIdx = props.currentIndex ?? 0;
-			lines.push(`        self.${name} = QStackedWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        ${name}_page1 = QWidget()`);
-			lines.push(`        ${name}_page2 = QWidget()`);
-			lines.push(`        self.${name}.addWidget(${name}_page1)`);
-			lines.push(`        self.${name}.addWidget(${name}_page2)`);
-			lines.push(`        self.${name}.setCurrentIndex(${swIdx})`);
-			break;
-		}
-
-		case "checklistbox": {
-			const clbItems = String(props.items || "Item 1,Item 2,Item 3").split(",").map((s: string) => s.trim());
-			lines.push(`        self.${name} = QListWidget(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			for (const item of clbItems) {
-				lines.push(`        ${name}_item_${clbItems.indexOf(item)} = QListWidgetItem("${escapePyString(item)}")`);
-				lines.push(`        ${name}_item_${clbItems.indexOf(item)}.setCheckState(Qt.Unchecked)`);
-				lines.push(`        self.${name}.addItem(${name}_item_${clbItems.indexOf(item)})`);
-			}
-			break;
-		}
-
-		case "collapsiblepane": {
-			const cpTitle = String(props.text || "Collapsible Group");
-			const cpCollapsed = props.collapsed === true;
-			lines.push(`        self.${name} = QGroupBox("${escapePyString(cpTitle)}", self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setCheckable(True)`);
-			lines.push(`        self.${name}.setChecked(${cpCollapsed ? "False" : "True"})`);
-			break;
-		}
-
-		case "fontpicker": {
-			const fpLabel = String(props.text || "Select Font...");
-			lines.push(`        self.${name} = QPushButton("${escapePyString(fpLabel)}", self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.clicked.connect(self.${name}_handler)`);
-			lines.push(`        # Handler: font, ok = QFontDialog.getFont(self)`);
-			lines.push(`        # if ok: self.${name}.setFont(font)`);
-			break;
-		}
-
-		case "searchctrl": {
-			const scPlaceholder = String(props.text || "Search...");
-			lines.push(`        self.${name} = QLineEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.setPlaceholderText("${escapePyString(scPlaceholder)}")`);
-			lines.push(`        self.${name}.setClearButtonEnabled(True)`);
-			break;
-		}
-
-		case "plaintextedit": {
-			const pteText = String(props.text || "");
-			const pteReadOnly = props.readOnly === true;
-			lines.push(`        self.${name} = QPlainTextEdit(self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (pteText) lines.push(`        self.${name}.setPlainText("${escapePyString(pteText)}")`);
-			lines.push(`        self.${name}.setReadOnly(${pteReadOnly ? "True" : "False"})`);
-			break;
-		}
-
-		case "inputdialog": {
-			const idLabel = String(props.text || "Ask Input...");
-			const idTitle = String(props.title || "Input");
-			const idPrompt = String(props.prompt || "Enter a value:");
-			const idDefault = String(props.defaultValue || "");
-			lines.push(`        self.${name} = QPushButton("${escapePyString(idLabel)}", self.central_widget)`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.clicked.connect(self.${name}_handler)`);
-			lines.push(`        # Handler: text, ok = QInputDialog.getText(self, "${escapePyString(idTitle)}", "${escapePyString(idPrompt)}", QLineEdit.Normal, "${escapePyString(idDefault)}")`);
-			lines.push(`        # if ok: print(f"User entered: {text}")`);
-			break;
-		}
-
-		case "dockwidget": {
-			const dwTitle = String(props.text || "Dock");
-			const dwAreaMap: Record<string, string> = { Left: "Qt.LeftDockWidgetArea", Right: "Qt.RightDockWidgetArea", Top: "Qt.TopDockWidgetArea", Bottom: "Qt.BottomDockWidgetArea" };
-			const dwArea = dwAreaMap[String(props.area || "Left")] || "Qt.LeftDockWidgetArea";
-			const dwFloating = props.floating === true;
-			lines.push(`        self.${name} = QDockWidget("${escapePyString(dwTitle)}", self)`);
-			lines.push(`        self.${name}.setFloating(${dwFloating ? "True" : "False"})`);
-			lines.push(`        self.addDockWidget(${dwArea}, self.${name})`);
-			break;
-		}
-
-		case "systemtrayicon": {
-			const stiTooltip = String(props.tooltip || "Application");
-			const stiVisible = props.visible !== false;
-			lines.push(`        self.${name} = QSystemTrayIcon(self)`);
-			lines.push(`        self.${name}.setToolTip("${escapePyString(stiTooltip)}")`);
-			lines.push(`        self.${name}.setVisible(${stiVisible ? "True" : "False"})`);
-			break;
-		}
-
-		default:
-			lines.push(`        # WARNING: Widget type '${widget.type}' is not supported by PyQt5`);
-	}
-
-	return lines;
 }

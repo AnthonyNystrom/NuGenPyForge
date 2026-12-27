@@ -27,7 +27,7 @@ export function CanvasToolbar() {
 	const gridSizes = [5, 10, 20, 25, 50];
 
 	return (
-		<div className="absolute top-0 left-0 right-0 flex items-center gap-2 bg-surface/95 backdrop-blur-sm border-b border-border p-2 z-20">
+		<div className="absolute top-0 left-0 right-0 h-10 flex items-center gap-2 bg-surface/95 backdrop-blur-sm border-b border-border px-2 z-20">
 			{/* Grid Controls */}
 			<div className="flex items-center gap-1 border-r border-border pr-2">
 				<button
@@ -41,7 +41,8 @@ export function CanvasToolbar() {
 					<Grid3x3 className="w-4 h-4" />
 				</button>
 
-				{gridSettings.enabled && (
+				{/* Snapping also works while the grid is hidden */}
+				{(gridSettings.enabled || gridSettings.snap) && (
 					<>
 						<button
 							onClick={toggleGridSnap}
@@ -120,7 +121,7 @@ export function CanvasToolbar() {
 			{/* Keyboard Shortcuts Hint */}
 			<div className="text-xs text-foreground-muted">
 				<span className="hidden md:inline">
-					G: Grid | R: Rulers | Drag from rulers to create guides
+					G: Grid | R: Rulers{rulerSettings.enabled && " | Drag from a ruler to add a guide"}
 				</span>
 			</div>
 		</div>

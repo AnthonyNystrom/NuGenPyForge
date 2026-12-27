@@ -4,7 +4,7 @@
 **Design visually. Code professionally. Run instantly.**
 
 
-![Version](https://img.shields.io/badge/Version-2.0.0-brightgreen?style=flat-square) ![Next.js](https://img.shields.io/badge/Next.js_16-black?style=flat-square&logo=next.js&logoColor=white) ![React](https://img.shields.io/badge/React_19-61DAFB?style=flat-square&logo=react&logoColor=black) ![Python](https://img.shields.io/badge/Python_3-3776AB?style=flat-square&logo=python&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript_5-007ACC?style=flat-square&logo=typescript&logoColor=white) ![Electron](https://img.shields.io/badge/Electron_40-47848F?style=flat-square&logo=electron&logoColor=white) ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
+![Version](https://img.shields.io/badge/Version-2.0.0-brightgreen?style=flat-square) ![Next.js](https://img.shields.io/badge/Next.js_16-black?style=flat-square&logo=next.js&logoColor=white) ![React](https://img.shields.io/badge/React_19-61DAFB?style=flat-square&logo=react&logoColor=black) ![Python](https://img.shields.io/badge/Python_3-3776AB?style=flat-square&logo=python&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript_5-007ACC?style=flat-square&logo=typescript&logoColor=white) ![Electron](https://img.shields.io/badge/Electron_45-47848F?style=flat-square&logo=electron&logoColor=white) ![License](https://img.shields.io/badge/License-MIT-yellow?style=flat-square)
 
 ![Tkinter](https://img.shields.io/badge/Tkinter-Supported-green?style=flat-square) ![CustomTkinter](https://img.shields.io/badge/CustomTkinter-Supported-green?style=flat-square) ![PyQt5](https://img.shields.io/badge/PyQt5-Supported-green?style=flat-square) ![Kivy](https://img.shields.io/badge/Kivy-Supported-green?style=flat-square) ![Toga](https://img.shields.io/badge/Toga-Supported-green?style=flat-square) ![wxPython](https://img.shields.io/badge/wxPython-Supported-green?style=flat-square)
 
@@ -59,7 +59,7 @@ It supports **6 Python GUI frameworks** from a single visual design: Tkinter, Cu
 
 | Dependency | Version | Required |
 |------------|---------|----------|
-| **Node.js** | 20+ | Yes |
+| **Node.js** | 22.12+ (20.9+ for the web version only) | Yes |
 | **npm** | 10+ | Yes |
 | **Python** | 3.8+ | For execution |
 | **Ruff** | Latest | For linting |
@@ -86,9 +86,8 @@ npm run dev
 ```bash
 docker compose up --build
 # Open http://localhost:3000
-# Python 3.12, Node 22, Ruff, PyInstaller, Xvfb, and all six GUI frameworks
-# (Tkinter, CustomTkinter, PyQt5, Kivy, Toga, wxPython*) pre-installed.
-# * wxPython is installed best-effort when a matching wheel is available.
+# Python 3.13, Node 22, Ruff, PyInstaller, Xvfb, and all six GUI frameworks
+# (Tkinter, CustomTkinter, PyQt5, Kivy, Toga, wxPython) pre-installed.
 ```
 
 ### Install Python Tools (optional)
@@ -108,7 +107,7 @@ pip install wxPython                # wxPython
 
 ### Visual GUI Designer
 - **Drag-and-drop** widget placement with pixel-perfect positioning
-- **61 widget types** — buttons, inputs, containers, menus, data views, and more
+- **57 widget types** — buttons, inputs, containers, menus, data views, and more
 - **Real-time code preview** — see generated Python update as you design
 - **Multi-form projects** — design multiple windows and dialogs with cross-form imports
 - **Smart grid snapping** and alignment guides
@@ -116,7 +115,7 @@ pip install wxPython                # wxPython
 - **Three layout managers** — absolute (place), pack, and grid
 - **Property inspector** with framework-aware validation
 - **Alignment and distribution tools** for precise layouts
-- **Rulers, grid overlay, and zoom controls**
+- **Rulers, grid overlay, and zoom controls** — drag guides out of the rulers; widgets show their real values and colors
 - **Undo/redo** with 50-level history
 - **Pop-out panels** — detach any sidebar section into a floating, draggable window
 
@@ -124,12 +123,12 @@ pip install wxPython                # wxPython
 - **One-click execution** — `F5` to run main form, `Shift+F5` to run current file
 - **Built-in terminal** with shell access and command history
 - **Interactive Python REPL** with persistent session state
-- **File explorer** with create, rename, delete, and drag-to-reorder
+- **File explorer** with create, rename, duplicate, and delete
 - **Tab system** with split view support
 - **Command palette** (`Ctrl+Shift+P`)
 - **Quick file opener** (`Ctrl+P`)
 - **Python environment manager** — system, conda, pyenv, Homebrew, manual paths
-- **Package installer** — install pip packages directly from the IDE
+- **Package installer** — when a run fails because a package is missing, install it with one click
 - **Problems panel** with linting diagnostics
 - **Code metrics panel** with line counts and statistics
 - **AI chat assistant** for conversational code help
@@ -138,8 +137,8 @@ pip install wxPython                # wxPython
 - **ZIP export** with all project files, assets, and auto-generated `requirements.txt`
 - **PyInstaller build** — compile your project into a native executable (`--onefile` or `--onedir`, windowed, optional icon) directly from the IDE
 - **Framework switching** — convert designs between all 6 frameworks instantly
-- **Auto-save** to IndexedDB (per-project databases)
-- **Import/export** projects as `.ngpf.json` or `.zip`
+- **Auto-save** to IndexedDB (per-project databases), and optionally to a folder on disk
+- **Import/export** projects as `.zip` (older `.ngpf.json` exports still open, and so does a plain zipped Python project)
 - **Template library** — login form, calculator, settings panel, and more
 
 ---
@@ -155,7 +154,7 @@ pip install wxPython                # wxPython
 | **Toga** | `toga.App` | `pip install toga` |
 | **wxPython** | `wx.Dialog` | `pip install wxPython` |
 
-All 6 frameworks generate from the same visual design. Switch between them at any time via Project Settings.
+All 6 frameworks generate from the same visual design. Switch between them at any time via Project Settings. The forms are generated anew. Code you wrote for the old framework can't be converted automatically, so each module you edited is first saved as a copy (for example `main_tkinter.py`) for you to move over and adapt.
 
 ---
 
@@ -165,7 +164,7 @@ NuGenPyForge supports multi-form projects where secondary forms (dialogs, settin
 
 ### Creating Forms
 
-Click the **+** button in the form tab bar to add a new form. Each form gets its own:
+Click the **New form** button at the top of the Explorer to add a form. Each form gets its own:
 - Visual canvas (`.ngpf` file)
 - Widget definitions (`.json` in `.ngpf/`)
 - Generated Python file (`.py`)
@@ -181,11 +180,8 @@ MyProject/
 ├── MainWindow.ngpf           # Visual canvas (main form)
 ├── LoginDialog.ngpf          # Visual canvas (login form)
 ├── main.py                   # Generated code — primary entry point
-├── login_dialog.py           # Generated code — secondary form
-├── requirements.txt          # Auto-generated dependencies
-└── assets/
-    ├── images/
-    └── fonts/
+├── LoginDialog.py            # Generated code — secondary form
+└── assets/                   # Images and fonts added in the Resource Manager
 ```
 
 ### Cross-Form Imports
@@ -194,7 +190,7 @@ When your project has multiple forms, each generated `.py` file automatically in
 
 ```python
 # In main.py
-from login_dialog import LoginDialog
+from LoginDialog import LoginDialog
 
 class MainWindow:
     def on_login_button_click(self):
@@ -220,7 +216,7 @@ Each framework uses its native dialog/window pattern:
 Every form — including secondary forms — includes an `if __name__ == "__main__"` entry point. You can run any form independently for testing:
 
 ```bash
-python login_dialog.py   # Runs the login form standalone
+python LoginDialog.py   # Runs the login form standalone
 python main.py           # Runs the full application
 ```
 
@@ -251,7 +247,9 @@ class MainWindow:
         print("Button clicked!")
 ```
 
-Code between the `widget-begin` and `widget-end` markers regenerates when you modify the visual design. Everything outside — imports, methods, event handlers, class-level code — is always preserved. This applies to all forms, including when switching frameworks.
+Code between `@NgPyForge:…-begin` and `-end` markers regenerates when you modify the design: the widgets, the window setup, and the imports of other forms. Everything outside them — imports, methods, event handlers, class-level code — is yours and is preserved. This applies to all forms. Switching frameworks is the exception, see [Supported Frameworks](#supported-frameworks).
+
+A Python file without markers is never rewritten. If you delete them, or import a project that wasn't made with NuGenPyForge, design changes no longer reach that file, and the app tells you so.
 
 ---
 
@@ -284,7 +282,7 @@ The gallery includes single-form templates (login forms, calculators, dashboards
 When you select an example, NuGenPyForge:
 1. Creates a fresh project with the example's name
 2. Sets the framework
-3. Loads all forms (visible in the form tab bar)
+3. Loads all forms (visible in the Explorer)
 4. Generates Python code for every form
 5. Persists the project so it survives a restart
 
@@ -358,8 +356,8 @@ NuGenPyForge integrates with LLM providers for code completions and an AI chat a
 
 | Provider | Default Model | Available Models | Configuration |
 |----------|---------------|------------------|---------------|
-| **OpenAI** | `gpt-5` | GPT-5, GPT-5 mini, GPT-4.1, GPT-4.1 mini, GPT-4o, GPT-4o mini, o3-mini | API key + optional base URL |
-| **Anthropic** | `claude-sonnet-4-6` | Claude Opus 4.7, Sonnet 4.6, Haiku 4.5, Opus 4.5, Sonnet 4.5 | API key |
+| **OpenAI** | `gpt-5` | Any model name; GPT-5, GPT-4.1, GPT-4o and o3-mini variants are suggested | API key + optional base URL |
+| **Anthropic** | `claude-sonnet-5-6` | Claude Opus 5.6, Sonnet 5.6, Haiku 5.5, Fable 5.2 | API key |
 | **Ollama** | `llama3.3` (local) | Any pulled model — e.g. llama3.3, qwen2.5-coder, deepseek-coder-v2, codestral | Base URL only |
 
 ### Setup
@@ -370,10 +368,15 @@ NuGenPyForge integrates with LLM providers for code completions and an AI chat a
 4. Optionally click **Test Connection** before saving
 
 ### Capabilities
-- **Inline code completions** — context-aware suggestions (500ms debounce, configurable)
+- **Inline code completions** — suggestions as you type, accepted with `Tab`. Off by default, because each pause in typing (500 ms, configurable) sends the open file to the provider
 - **AI chat panel** — conversational assistance with current file context
 - **Multi-provider** — switch between OpenAI, Anthropic, and Ollama at any time
 - **Configurable** — temperature, max tokens, model selection, enable/disable per feature
+
+### Notes on Claude models
+
+- If Claude's safety system declines a request, the API may answer with another Claude model instead (server-side fallback).
+- Claude Opus 5.6 and Claude Fable 5.2 require 30-day data retention, so they are not available to organizations with zero data retention.
 
 ---
 
@@ -383,11 +386,14 @@ NuGenPyForge integrates with LLM providers for code completions and an AI chat a
 
 | Shortcut | Action |
 |----------|--------|
-| `F5` | Run main.py |
+| `F5` | Run the project |
 | `Shift+F5` | Run current file |
 | `Ctrl+Shift+P` | Command palette |
 | `Ctrl+P` | Quick file opener |
-| `Ctrl+Tab` | Switch tabs |
+| `Ctrl+Tab` | Switch tabs (desktop app) |
+| `Ctrl+S` | Save now |
+| `Ctrl+O` | Open a project file |
+| `Ctrl+Shift+E` | Export as ZIP |
 
 ### Code Editor
 
@@ -410,11 +416,14 @@ NuGenPyForge integrates with LLM providers for code completions and an AI chat a
 | `Delete` / `Backspace` | Delete selected widgets |
 | `Ctrl+D` | Duplicate selected |
 | `Ctrl+A` | Select all widgets |
-| `Ctrl+G` | Group selected widgets |
-| `Arrow keys` | Move selected (Shift for grid snap) |
+| `Shift+Click` | Select several widgets |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
+| `Ctrl+G` / `Ctrl+Shift+G` | Group / ungroup |
+| `Arrow keys` | Move selected by 1px (Shift: 10px) |
 | `G` | Toggle grid |
 | `Shift+G` | Toggle snap to grid |
 | `R` | Toggle rulers |
+| `Esc` | Close the dialog in front |
 | `Ctrl+Plus/Minus` | Zoom in/out |
 | `Ctrl+0` | Reset zoom |
 
@@ -455,15 +464,13 @@ NuGenPyForge ships a production-ready multi-stage Docker image with the full Pyt
 
 | Layer | Contents |
 |-------|----------|
-| **Runtime** | `python:3.12-slim` base + Node.js 22 (copied from `node:22-slim`) |
+| **Runtime** | `debian:trixie-slim` base with Python 3.13 + Node.js 22 (copied from `node:22-slim`) |
 | **Linting / formatting** | [Ruff](https://github.com/astral-sh/ruff) — powers `/api/python/lint` and `/api/python/format` |
 | **Build** | [PyInstaller](https://pyinstaller.org/) — powers `/api/python/build` (single-file / one-dir executables) |
-| **GUI frameworks** | Tkinter, CustomTkinter, PyQt5, Kivy, Toga (+ toga-gtk), wxPython¹ |
-| **Headless display** | Xvfb on `:99` so `/api/python/preview` can screenshot GUIs |
+| **GUI frameworks** | Tkinter, CustomTkinter, PyQt5, Kivy, Toga (+ toga-gtk), wxPython |
+| **Virtual display** | Xvfb on `:99`, so GUI programs can run without a screen |
 | **Common deps** | Pillow, SDL2 (Kivy), GTK3 + WebKit (Toga/wxPython), Qt XCB libs, fonts-dejavu-core |
 | **Shell / tooling** | `bash`, `curl`, `wget`, `tini` (PID-1 reaper), `build-essential` for native pip builds |
-
-¹ wxPython wheel availability varies by architecture; installed best-effort, install manually with `pip install wxPython` at runtime if needed.
 
 ### Run with Docker Compose (recommended)
 
@@ -480,7 +487,7 @@ The bundled `docker-compose.yml` provides:
 
 | Feature | Setting |
 |---------|---------|
-| **Port mapping** | `${PORT:-3000}:3000` |
+| **Port mapping** | `${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000` |
 | **Scratch `tmpfs`** | `/tmp/nugenpyforge` (512 MB, `mode=1777`) for sandboxed Python subprocesses |
 | **Persistent volume** | `pyforge-venv` → `/opt/pyforge-venv` so pip-installed packages survive restarts |
 | **Resource limits** | 2 CPUs, 2 GB memory (reservations: 0.5 CPU / 512 MB) |
@@ -497,7 +504,10 @@ The bundled `docker-compose.yml` provides:
 | `OPENAI_API_KEY` | — | Enables OpenAI provider |
 | `ANTHROPIC_API_KEY` | — | Enables Anthropic (Claude) provider |
 | `OLLAMA_BASE_URL` | `http://ollama:11434` | Local LLM endpoint |
-| `XVFB_DISABLE` | unset | Set to `1` to skip the headless X server (disables GUI preview screenshots) |
+| `BIND_ADDRESS` | `127.0.0.1` | Host address to publish on. The IDE runs any code it is given, so before you open it to a network with `0.0.0.0`, put a login in front of it |
+| `ALLOWED_HOSTS` | — | Host names, comma-separated, to accept besides localhost and IP addresses |
+| `RUN_TIMEOUT_MINUTES` | no limit | Stop programs and terminal commands after this many minutes |
+| `XVFB_DISABLE` | unset | Set to `1` to skip the headless X server (GUI programs then can't start) |
 | `NEXT_TELEMETRY_DISABLED` | `1` | Next.js telemetry off |
 
 Put secrets in a `.env` file next to `docker-compose.yml` — it is automatically loaded by Compose and excluded from the build context by `.dockerignore`.
@@ -510,23 +520,25 @@ The container's Python environment lives at `/opt/pyforge-venv`. It is backed by
 docker exec nugenpyforge pip install numpy pandas matplotlib
 ```
 
-You can also install packages from inside the IDE via **Package Manager** (the `/api/python/install-package` endpoint).
+When a program you run needs a package that is missing, the IDE offers to install it.
+
+The volume keeps its packages when you rebuild the image. To start again with the packages of a newer image, remove it with `docker compose down --volumes`; this also removes what you installed yourself.
 
 ### Build and Run Without Compose
 
 ```bash
 docker build -t nugenpyforge .
 docker run --rm -it \
-  -p 3000:3000 \
-  -v pyforge-venv:/opt/pyforge-venv \
+  -p 127.0.0.1:3000:3000 \
+  -v pyforge-venv-py313:/opt/pyforge-venv \
   --tmpfs /tmp/nugenpyforge:size=512m,mode=1777 \
   --security-opt no-new-privileges:true \
   nugenpyforge
 ```
 
-### GUI Preview in Docker
+### GUI Programs in Docker
 
-`/api/python/preview` spawns the generated program, waits for its top-level window to render, grabs a screenshot, and streams it back to the IDE. For this to work inside Docker we start an Xvfb virtual X server on display `:99` via the container entrypoint — set `XVFB_DISABLE=1` to turn it off if you only need code execution and linting.
+A container has no screen. Programs you run open their windows on a virtual display (Xvfb on `:99`), so you see their output and errors in the IDE but not the windows. Use the desktop app or the local dev server to see and click your GUI. Set `XVFB_DISABLE=1` to turn the virtual display off.
 
 ---
 
@@ -552,6 +564,7 @@ npm run electron:build
 
 ### Architecture
 
+- **Fixed app origin** (`app://nugenpyforge`) — the local server uses a random free port, but browser storage and therefore your projects stay put between launches
 - **Splash screen** masks server startup
 - **Single-instance lock** prevents duplicate launches
 - **Context isolation** — no direct Node.js access from renderer
@@ -577,9 +590,8 @@ NuGenPyForge/
 │       │   ├── format/           # Ruff format for the active document
 │       │   ├── build/            # PyInstaller build — SSE-streamed executable creation
 │       │   ├── preflight-build/  # Probe env for PyInstaller + zip before a build
-│       │   ├── repl/             # Interactive REPL with pickle state
+│       │   ├── repl/             # Interactive REPL (a live interpreter)
 │       │   ├── parse/            # AST parsing for code import
-│       │   ├── preview/          # GUI screenshot generation (Xvfb-backed in Docker)
 │       │   ├── environments/     # Python environment detection
 │       │   ├── install-package/  # pip install with name validation
 │       │   └── kill/             # Terminate running process
@@ -590,7 +602,7 @@ NuGenPyForge/
 │       ├── project/
 │       │   └── temp-directory/   # Temp directory for multi-file execution
 │       └── test/
-│           └── generators/       # Internal generator regression tests
+│           └── generators/       # Used by scripts/test-generators.sh
 ├── components/                   # React components
 │   ├── designer/                 # IDE shell (canvas, panels, editor, toolbars)
 │   │   ├── MonacoEditor.tsx      # Monaco Editor wrapper with themes and keybindings
@@ -609,27 +621,34 @@ NuGenPyForge/
 │   │   ├── kivy.ts               # Kivy code generation
 │   │   ├── toga.ts               # Toga code generation
 │   │   ├── wxpython.ts           # wxPython code generation
-│   │   └── propertyFormatter.ts  # Shared string escaping and formatting
+│   │   └── propertyFormatter.ts  # Shared string escaping
 │   ├── monaco/                   # Monaco Editor providers
 │   │   ├── hoverProvider.ts      # Hover documentation for Python symbols
 │   │   ├── lintingProvider.ts    # Ruff linting via Monaco markers
 │   │   ├── completionsProvider.ts# Python completions (snippets, stdlib, builtins)
 │   │   └── index.ts
-│   ├── stores/                   # 15 Zustand state stores
-│   ├── types/                    # TypeScript types (61 widget types, 6 frameworks)
+│   ├── stores/                   # Zustand state stores
+│   ├── types/                    # TypeScript types (57 widget types, 6 frameworks)
 │   ├── events/                   # Event handler definitions per framework
 │   ├── templates/                # Widget and project templates
+│   ├── formCodegen.ts            # Form design → Python module (picks the generator)
 │   ├── codeMerge.ts              # User code preservation (@NgPyForge markers)
-│   ├── widgetSync.ts             # Canvas → file system synchronization
+│   ├── projectFiles.ts           # Where a project's pieces live in the virtual file system
+│   ├── widgetSync.ts             # Canvas ↔ project files synchronization
+│   ├── projectInitializer.ts     # Creates, renames and deletes forms and files
+│   ├── projectLifecycle.ts       # Create, open, import, save and close projects
+│   ├── projectExport.ts          # ZIP export and import
+│   ├── runProject.ts             # Run and stop, shared by toolbar, F5, palette and menu
 │   ├── widgetCapabilities.ts     # Widget/framework support matrix
 │   ├── eventHandlers.ts          # 100+ event handler templates
 │   ├── pythonSnippets.ts         # 214 code snippets + stdlib completions
-│   ├── processManager.ts         # Process lifecycle with auto-kill timeout
+│   ├── processManager.ts         # Running processes: stop kills the whole tree
 │   ├── rateLimit.ts              # API rate limiting
 │   ├── safeEnv.ts                # Environment variable sanitization
 │   └── zIndex.ts                 # Z-index constants for UI layering
 ├── electron/                     # Electron desktop app
 │   ├── main.ts                   # Main process (server, window, IPC, native menus)
+│   ├── app-origin.ts             # Fixed origin in front of the local server
 │   ├── preload.ts                # Preload script (contextBridge IPC)
 │   └── splash.html               # Splash screen
 ├── scripts/                      # Build utilities
@@ -652,11 +671,11 @@ NuGenPyForge/
 | [React](https://react.dev/) | 19.x | UI rendering |
 | [TypeScript](https://www.typescriptlang.org/) | 5.x | Type-safe development |
 | [Tailwind CSS](https://tailwindcss.com/) | 4.x | Utility-first styling |
-| [Zustand](https://zustand.docs.pmnd.rs/) | 5.x | State management (15 stores) |
-| [Monaco Editor](https://microsoft.github.io/monaco-editor/) | 0.55.x | Code editor (VS Code engine) |
+| [Zustand](https://zustand.docs.pmnd.rs/) | 5.x | State management |
+| [Monaco Editor](https://microsoft.github.io/monaco-editor/) | 0.58.x | Code editor (VS Code engine), served locally |
 | [@dnd-kit](https://dndkit.com/) | 6.x | Drag-and-drop interactions |
 | [Radix UI](https://www.radix-ui.com/) | Various | Accessible UI primitives |
-| [Lucide](https://lucide.dev/) | 0.563.x | Icon library |
+| [Lucide](https://lucide.dev/) | 1.x | Icon library |
 
 ### Backend
 
@@ -672,7 +691,7 @@ NuGenPyForge/
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| [Electron](https://www.electronjs.org/) | 40.x | Desktop shell with secret token auth |
+| [Electron](https://www.electronjs.org/) | 45.x | Desktop shell with secret token auth |
 | [electron-builder](https://www.electron.build/) | 26.x | Cross-platform packaging |
 
 ---
@@ -681,7 +700,7 @@ NuGenPyForge/
 
 ### Python Environment
 
-Auto-detected installations: System Python, Conda (base + named), pyenv, Homebrew (macOS), and manual paths. Switch via the status bar selector or command palette.
+Auto-detected installations: System Python, Conda (base + named), pyenv, Homebrew (macOS), and manual paths. Switch with the selector in the toolbar.
 
 ### LLM Settings
 
@@ -693,8 +712,9 @@ Configure in Settings > LLM:
 | API Key | — | Required for OpenAI and Anthropic |
 | Model | Per provider | Configurable model name |
 | Temperature | 0.7 | Response randomness (0-1) |
-| Max Tokens | 2000 | Maximum response length |
-| Completion Delay | 500ms | Debounce for inline completions |
+| Max Tokens | 4000 | Maximum response length |
+| Completions | off | Suggestions while typing |
+| Completion Delay | 500ms | Pause in typing before asking for a suggestion |
 
 ### Themes
 
@@ -706,22 +726,28 @@ Six predefined themes (Light, Dark, Ocean, Forest, Sunset, High Contrast) plus a
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Development server (port 3000) |
+| `npm run dev` | Development server on http://localhost:3000, reachable from this computer only |
 | `npm run build` | Production build (standalone output) |
-| `npm start` | Start production server |
+| `npm start` | Start production server, reachable from this computer only (`npx next start` listens on the whole network) |
 | `npm run lint` | Run ESLint |
 | `npm run electron:dev` | Electron desktop app (dev mode) |
 | `npm run electron:build` | Build distributable (DMG/NSIS/AppImage) |
 | `npm run electron:pack` | Build unpacked app for testing |
-| `npm run verify:events` | Verify event handler definitions |
+| `npm run verify:events` | Verify that every event offered for a widget reaches the generated code (runs before each build) |
+| `npm run typecheck` | Type-check without building |
 | `npm run verify:multiform` | Verify multi-form examples generate valid Python (54 checks) |
-| `npm run verify:all` | Run all verification suites |
+| `npm run verify:merge` | Verify that regenerating keeps hand-written code |
+| `npm run verify:editing` | Test the canvas editing logic |
+| `npm run verify:projects` | Test creating, switching, saving, exporting and importing projects |
+| `npm run verify:all` | Run all of the above plus the property audit |
+| `npm run verify:handlers` | Check in the real toolkits that every widget event runs its handler (windows stay hidden; `verify:gui` does the same in Docker) |
+| `npm run verify:gui` | Run every example, every widget event and 60 random projects on a virtual screen in Docker, so no windows open on your desktop |
 
 ---
 
 ## Supported Widgets
 
-61 widget types across all 6 frameworks. Availability varies by framework — the property panel shows supported widgets and properties.
+57 widget types across all 6 frameworks. Availability varies by framework — the property panel shows supported widgets and properties.
 
 | Category | Widgets |
 |----------|---------|

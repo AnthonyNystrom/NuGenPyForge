@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import Link from "next/link";
 import {
 	X,
@@ -12,9 +13,6 @@ import {
 	Save,
 	ChevronRight,
 	ExternalLink,
-	FileJson,
-	Layout,
-	Puzzle,
 	Layers,
 } from "lucide-react";
 
@@ -26,6 +24,8 @@ interface DocsModalProps {
 export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 	const [activeTab, setActiveTab] = useState("getting-started");
 
+	useCloseOnEscape(isOpen, onClose);
+
 	if (!isOpen) return null;
 
 	const tabs = [
@@ -34,8 +34,6 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 		{ id: "shortcuts", label: "Shortcuts", icon: Keyboard },
 		{ id: "frameworks", label: "Frameworks", icon: Code },
 		{ id: "backend", label: "Backend Integration", icon: MousePointer },
-		{ id: "template-format", label: "Template Format", icon: Layout },
-		{ id: "widget-format", label: "Widget Format", icon: Puzzle },
 	];
 
 	return (
@@ -80,8 +78,8 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 								</h3>
 								<p className="text-foreground-muted mb-4">
 									NuGenPyForge is a visual GUI builder for Python applications.
-									Design your interface visually and export clean,
-									production-ready code.
+									Design your interface visually, add your own code and run the
+									result right here.
 								</p>
 
 								<h4 className="font-semibold text-foreground mt-6 mb-3 flex items-center gap-2">
@@ -95,9 +93,10 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 										Select widgets to edit their properties in the right panel
 									</li>
 									<li>
-										Choose your target framework (Tkinter, PyQt, CustomTkinter)
+										Add event handlers in the same panel, or write code in the form&apos;s
+										.py file
 									</li>
-									<li>Export the generated Python code</li>
+									<li>Press F5 to run, then export the project as a ZIP file</li>
 								</ol>
 
 								<h4 className="font-semibold text-foreground mt-6 mb-3 flex items-center gap-2">
@@ -105,15 +104,17 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 									Saving Projects
 								</h4>
 								<p className="text-foreground-muted">
-									Projects auto-save to your browser&apos;s local storage. Use{" "}
+									Projects save automatically in this browser, and clearing the
+									browser&apos;s site data deletes them. Use{" "}
 									<kbd className="px-1.5 py-0.5 bg-surface-hover rounded text-xs">
 										Export
 									</kbd>{" "}
-									to download a JSON backup, and{" "}
+									to download a ZIP backup, and{" "}
 									<kbd className="px-1.5 py-0.5 bg-surface-hover rounded text-xs">
 										Open
 									</kbd>{" "}
-									to restore from a file.
+									to restore from one. Code outside the @NgPyForge markers is yours:
+									changing the design never overwrites it.
 								</p>
 
 								<h4 className="font-semibold text-foreground mt-6 mb-3 flex items-center gap-2">
@@ -140,7 +141,7 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 									</li>
 									<li>
 										Widgets inside a Frame are positioned relative to the
-										Frame's top-left corner.
+										Frame&apos;s top-left corner.
 									</li>
 								</ul>
 							</div>
@@ -210,20 +211,26 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 								<h3 className="text-lg font-bold text-foreground mb-4">
 									Keyboard Shortcuts
 								</h3>
+								<p className="text-sm text-foreground-muted mb-3">On a Mac, use Cmd for Ctrl.</p>
 								<div className="space-y-2">
 									{[
-										{
-											key: "Delete / Backspace",
-											action: "Delete selected widget(s)",
-										},
-										{ key: "Ctrl + Z", action: "Undo last action" },
-										{ key: "Ctrl + Y", action: "Redo last action" },
-										{ key: "Ctrl + D", action: "Duplicate selected widget" },
-										{ key: "Ctrl + G", action: "Group selected widgets" },
+										{ key: "F5 / Shift + F5", action: "Run the project / the current file" },
+										{ key: "Ctrl + S", action: "Save now" },
+										{ key: "Ctrl + O", action: "Open a project file" },
+										{ key: "Ctrl + Shift + E", action: "Export as ZIP" },
+										{ key: "Ctrl + P", action: "Find a file" },
+										{ key: "Ctrl + Shift + P", action: "Command palette" },
+										{ key: "Ctrl + Z / Ctrl + Y", action: "Undo / redo" },
+										{ key: "Shift + Click", action: "Select several widgets" },
 										{ key: "Ctrl + A", action: "Select all widgets" },
-										{ key: "↑ ↓ ← →", action: "Move widget by 1px" },
-										{ key: "Shift + ↑ ↓ ← →", action: "Move widget by 10px" },
-										{ key: "Ctrl + Click", action: "Multi-select widgets" },
+										{ key: "Ctrl + D", action: "Duplicate the selection" },
+										{ key: "Ctrl + G / Ctrl + Shift + G", action: "Group / ungroup" },
+										{ key: "Delete / Backspace", action: "Delete the selection" },
+										{ key: "Arrow keys", action: "Move the selection by 1px (Shift: 10px)" },
+										{ key: "G / Shift + G", action: "Show the grid / snap to it" },
+										{ key: "R", action: "Show the rulers" },
+										{ key: "Ctrl + Plus / Minus / 0", action: "Zoom in / out / reset" },
+										{ key: "Shift + Alt + F", action: "Format the code (in the editor)" },
 									].map((shortcut) => (
 										<div
 											key={shortcut.key}
@@ -253,7 +260,7 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 											link: "https://docs.python.org/3/library/tkinter.html",
 										},
 										{
-											name: "PyQt5 / PySide6",
+											name: "PyQt5",
 											desc: "Professional Qt bindings for Python. Rich widgets, great for complex apps.",
 											link: "https://www.riverbankcomputing.com/software/pyqt/",
 										},
@@ -261,6 +268,21 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 											name: "CustomTkinter",
 											desc: "Modern, customizable Tkinter extension with beautiful themes.",
 											link: "https://github.com/TomSchimansky/CustomTkinter",
+										},
+										{
+											name: "wxPython",
+											desc: "Native controls on Windows, macOS and Linux.",
+											link: "https://docs.wxpython.org/",
+										},
+										{
+											name: "Kivy",
+											desc: "Custom-drawn, touch-friendly interfaces that also run on phones.",
+											link: "https://kivy.org/doc/stable/",
+										},
+										{
+											name: "Toga",
+											desc: "BeeWare's native toolkit for desktop and mobile.",
+											link: "https://toga.readthedocs.io/",
 										},
 									].map((fw) => (
 										<div
@@ -329,170 +351,6 @@ export function DocsModal({ isOpen, onClose }: DocsModalProps) {
 										</span>
 									</li>
 								</ul>
-							</div>
-						)}
-
-						{activeTab === "template-format" && (
-							<div>
-								<h3 className="text-lg font-bold text-foreground mb-4">
-									Template Format
-								</h3>
-								<p className="text-foreground-muted mb-4">
-									Templates are JSON files that define a complete UI layout with
-									multiple widgets.
-								</p>
-
-								<h4 className="font-semibold text-foreground mb-3">
-									Structure
-								</h4>
-								<pre className="bg-surface border border-border rounded-lg p-4 text-xs overflow-x-auto mb-6">
-									{`{
-  "id": "my-template",
-  "name": "My Template",
-  "description": "Description of what this template does",
-  "framework": "tkinter",
-  "canvasSize": { "width": 400, "height": 300 },
-  "widgets": [
-    {
-      "id": "unique-widget-id",
-      "type": "button",
-      "name": "submit_btn",
-      "position": { "x": 50, "y": 50 },
-      "size": { "width": 120, "height": 36 },
-      "props": {
-        "text": "Submit",
-        "bgColor": "#3b82f6",
-        "fgColor": "#ffffff",
-        "command": "on_submit"
-      },
-      "zIndex": 1
-    }
-  ]
-}`}
-								</pre>
-
-								<h4 className="font-semibold text-foreground mb-3">
-									Required Fields
-								</h4>
-								<ul className="space-y-1 text-foreground-muted text-sm">
-									<li>
-										<code className="text-python-yellow">id</code> — Unique
-										identifier for the template
-									</li>
-									<li>
-										<code className="text-python-yellow">name</code> — Display
-										name
-									</li>
-									<li>
-										<code className="text-python-yellow">description</code> —
-										Brief description
-									</li>
-									<li>
-										<code className="text-python-yellow">framework</code> —
-										Primary framework (tkinter, pyqt, customtkinter)
-									</li>
-									<li>
-										<code className="text-python-yellow">canvasSize</code> —
-										Default window dimensions
-									</li>
-									<li>
-										<code className="text-python-yellow">widgets</code> — Array
-										of widget objects
-									</li>
-								</ul>
-							</div>
-						)}
-
-						{activeTab === "widget-format" && (
-							<div>
-								<h3 className="text-lg font-bold text-foreground mb-4">
-									Custom Widget Format
-								</h3>
-								<p className="text-foreground-muted mb-4">
-									Create custom widget types by defining their properties and
-									default values.
-								</p>
-
-								<h4 className="font-semibold text-foreground mb-3">
-									Structure
-								</h4>
-								<pre className="bg-surface border border-border rounded-lg p-4 text-xs overflow-x-auto mb-6">
-									{`{
-  "type": "custom_widget_name",
-  "label": "My Custom Widget",
-  "icon": "Puzzle",
-  "defaultSize": { "width": 200, "height": 100 },
-  "defaultProps": {
-    "text": "Default text",
-    "bgColor": "#ffffff"
-  },
-  "properties": [
-    {
-      "key": "text",
-      "label": "Text",
-      "type": "text",
-      "defaultValue": "Default text"
-    },
-    {
-      "key": "bgColor",
-      "label": "Background",
-      "type": "color",
-      "defaultValue": "#ffffff"
-    },
-    {
-      "key": "size",
-      "label": "Size",
-      "type": "select",
-      "options": [
-        { "label": "Small", "value": "sm" },
-        { "label": "Medium", "value": "md" },
-        { "label": "Large", "value": "lg" }
-      ],
-      "defaultValue": "md"
-    }
-  ]
-}`}
-								</pre>
-
-								<h4 className="font-semibold text-foreground mb-3">
-									Property Types
-								</h4>
-								<ul className="space-y-1 text-foreground-muted text-sm">
-									<li>
-										<code className="text-python-yellow">text</code> — String
-										input
-									</li>
-									<li>
-										<code className="text-python-yellow">number</code> — Numeric
-										input (with min/max)
-									</li>
-									<li>
-										<code className="text-python-yellow">color</code> — Color
-										picker
-									</li>
-									<li>
-										<code className="text-python-yellow">select</code> —
-										Dropdown (requires options array)
-									</li>
-									<li>
-										<code className="text-python-yellow">boolean</code> — Toggle
-										switch
-									</li>
-								</ul>
-
-								<h4 className="font-semibold text-foreground mt-6 mb-3">
-									Available Icons
-								</h4>
-								<p className="text-foreground-muted text-sm">
-									Use any icon name from{" "}
-									<a
-										href="https://lucide.dev/icons"
-										target="_blank"
-										rel="noopener noreferrer"
-										className="text-python-blue hover:underline">
-										Lucide Icons
-									</a>
-								</p>
 							</div>
 						)}
 					</div>

@@ -18,7 +18,10 @@ const eslintConfig = defineConfig([
     "electron-dist/**",
     "standalone-pkg/**",
     "standalone/**",
+    "public/monaco/**",
   ]),
+  // Plain Node scripts, run without a build step.
+  { files: ["scripts/*.js"], rules: { "@typescript-eslint/no-require-imports": "off" } },
 ]);
 
 export default eslintConfig;

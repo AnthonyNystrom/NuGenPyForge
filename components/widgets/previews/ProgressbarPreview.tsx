@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { fractionOf } from "./state";
 
 export function ProgressbarPreview({
 	widget,
@@ -20,7 +21,8 @@ export function ProgressbarPreview({
 			}}>
 			<div
 				style={{
-					width: "60%",
+					// Without a value of its own: partly filled, so it can be told from a frame
+					width: props.value === undefined ? "60%" : `${fractionOf(widget) * 100}%`,
 					height: "100%",
 					backgroundColor: (props.fgColor as string) || "#3b82f6",
 					borderRadius: 4,

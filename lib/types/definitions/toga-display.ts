@@ -1,5 +1,5 @@
 // Toga (BeeWare) display widget definitions
-import { WidgetDefinition, WidgetProps } from "../widget";
+import { WidgetDefinition } from "../widget";
 
 export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 	progressbar: {
@@ -12,10 +12,8 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 			value: 0,
 			running: false,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -39,16 +37,6 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Running (indeterminate)",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -76,10 +64,8 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			direction: "horizontal",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -91,16 +77,6 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Vertical", value: "vertical" },
 				],
 				defaultValue: "horizontal",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -127,10 +103,8 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 300, height: 200 },
 		defaultProps: {
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 		} as any,
@@ -140,16 +114,6 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Background (style=Pack(background_color=))",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -177,10 +141,8 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			imageSrc: "",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 			// Visual
 			bgColor: "transparent",
 		} as any,
@@ -196,16 +158,6 @@ export const togaDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Background (style=Pack(background_color=))",
 				type: "color",
 				defaultValue: "transparent",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",

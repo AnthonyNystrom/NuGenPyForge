@@ -4,7 +4,6 @@ import Image from "next/image";
 import {
 	ArrowLeft,
 	Code,
-	FileCode,
 	Zap,
 	MousePointer,
 	Layout,

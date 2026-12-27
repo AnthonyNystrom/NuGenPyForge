@@ -3,13 +3,12 @@
 # NuGenPyForge Docker Image
 # Multi-stage build: deps -> builder -> runner
 #
-# Runner is Python-first (python:3.12-slim) with Node.js 22 copied from the
-# official node image. This gives us the best of both worlds:
-#   - Proper wheels for all six GUI frameworks (PyQt5, Kivy, wxPython, Toga,
-#     Tkinter, CustomTkinter) on Debian glibc — Alpine musl has no wheels for
-#     several of these.
+# The runner is Debian with its own Python and Node.js 22 copied from the
+# official node image:
+#   - Debian has PyQt5 and wxPython for every platform. PyPI has no Linux wheels
+#     of PyQt5 for arm64 (Docker on Apple silicon), nor of wxPython at all.
 #   - A lean production Next.js standalone server.
-#   - Xvfb so GUI previews render headlessly (/api/python/preview).
+#   - Xvfb, a virtual display, so GUI programs can run.
 #   - PyInstaller available to the /api/python/build endpoint.
 # ==============================================================================
 
@@ -39,9 +38,9 @@ ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
 # -----------------------------------------------------------------------------
-# Stage 3: Production runner (Python 3.12 + Node.js 22)
+# Stage 3: Production runner (Python 3.13 + Node.js 22)
 # -----------------------------------------------------------------------------
-FROM python:3.12-slim AS runner
+FROM debian:trixie-slim AS runner
 
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -52,6 +51,8 @@ ENV NODE_ENV=production \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DISPLAY=:99 \
+    QTWEBENGINE_DISABLE_SANDBOX=1 \
+    VIRTUAL_ENV=/opt/pyforge-venv \
     PATH="/opt/pyforge-venv/bin:$PATH"
 
 # ---- Copy Node.js 22 runtime from official image ----------------------------
@@ -65,9 +66,12 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
 # tini:          proper PID 1 signal forwarding
 # curl/wget:     healthcheck + user scripts
 # ca-certificates: TLS for pip installs, LLM HTTPS calls
-# build-essential / python3-dev: native pip builds (numpy, cffi, etc.)
-# tk / tcl / tk-dev: Tkinter GUI framework
-# xvfb / x11-utils: headless X server for GUI screenshot preview
+# python3-*:     Python with Tkinter, PyQt5 and wxPython; libpython3.13 is what
+#                PyInstaller puts into executables
+# build-essential / pkg-config / lib*-dev: PyGObject and pycairo (for Toga) are
+#                compiled during pip install
+# gir1.2-gtk-3.0: GTK bindings Toga loads at runtime
+# xvfb / x11-utils: virtual display for GUI programs
 # libgl1 / libglib2.0-0 / libxkbcommon0 / libdbus-1-3: Qt / Kivy runtime deps
 # libsdl2-*: Kivy SDL2 backend
 # libgtk-3-0 / libwebkit2gtk-4.1-0: Toga (GTK) + wxPython GTK
@@ -80,11 +84,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         wget \
         ca-certificates \
         build-essential \
+        pkg-config \
+        libcairo2-dev \
+        libgirepository-2.0-dev \
+        gir1.2-gtk-3.0 \
+        python3 \
         python3-dev \
         python3-venv \
-        tk \
-        tcl \
-        tk-dev \
+        libpython3.13 \
+        python3-tk \
+        python3-pyqt5 \
+        python3-pyqt5.qtwebengine \
+        python3-wxgtk4.0 \
+        python3-wxgtk-webview4.0 \
         xvfb \
         x11-utils \
         libgl1 \
@@ -113,39 +125,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # ---- Python virtual environment ---------------------------------------------
 # Isolates the user-facing Python environment from the system interpreter so
-# the /api/python/install-package endpoint can pip install freely.
-RUN python3 -m venv /opt/pyforge-venv && \
+# the /api/python/install-package endpoint can pip install freely. It can use
+# the system packages, which is where Tkinter, PyQt5 and wxPython are.
+RUN python3 -m venv --system-site-packages /opt/pyforge-venv && \
     /opt/pyforge-venv/bin/pip install --upgrade pip setuptools wheel
 
 # ---- Pre-install IDE tooling + GUI frameworks -------------------------------
-# Ruff:          linting (/api/python/lint) and formatting (/api/python/format)
-# PyInstaller:   executable build (/api/python/build)
-# Pillow:        image handling used by preview + widgets
-# customtkinter: one of the six supported GUI frameworks
-# PyQt5:         wheels ship for glibc; installable on Debian slim
-# kivy:          installs with SDL2 system libs above
-# toga:          cross-platform; uses GTK backend on Linux (toga-gtk)
-# wxPython:      GTK-based; wheel availability varies, installed best-effort
-RUN /opt/pyforge-venv/bin/pip install --no-cache-dir \
+# Everything here has to work, so a failure stops the image build.
+#   ruff: linting and formatting; pyinstaller: executables; Pillow: images
+RUN /opt/pyforge-venv/bin/pip install \
         ruff \
         pyinstaller \
         Pillow \
         customtkinter \
-        PyQt5 \
         kivy \
-        toga \
-        toga-gtk \
-    && /opt/pyforge-venv/bin/pip install --no-cache-dir wxPython || \
-       echo "[NuGenPyForge] wxPython skipped (no matching wheel for this platform); install at runtime if needed."
+        toga-gtk
 
-# ---- Symlink venv binaries into PATH ----------------------------------------
-# API routes call `python3`, `pip`, `ruff`, `pyinstaller` by name.
-RUN ln -sf /opt/pyforge-venv/bin/python3 /usr/local/bin/python3 && \
-    ln -sf /opt/pyforge-venv/bin/python  /usr/local/bin/python && \
-    ln -sf /opt/pyforge-venv/bin/pip     /usr/local/bin/pip && \
-    ln -sf /opt/pyforge-venv/bin/pip3    /usr/local/bin/pip3 && \
-    ln -sf /opt/pyforge-venv/bin/ruff    /usr/local/bin/ruff && \
-    ln -sf /opt/pyforge-venv/bin/pyinstaller /usr/local/bin/pyinstaller
+# The IDE promises all six toolkits, so make sure that they are there.
+RUN /opt/pyforge-venv/bin/python -c "import tkinter, customtkinter, PyQt5.QtWidgets, wx, toga_gtk; from importlib.util import find_spec; assert find_spec('kivy')"
 
 # ---- Non-root user ----------------------------------------------------------
 RUN groupadd --system --gid 1001 nodejs && \
@@ -165,12 +162,14 @@ RUN mkdir -p /tmp/nugenpyforge /app/.next && \
     chown -R nextjs:nodejs /tmp/nugenpyforge /app /opt/pyforge-venv /home/nextjs
 
 # ---- Xvfb launcher ----------------------------------------------------------
-# Starts a virtual X server on :99 so the preview route can render GUIs
-# headlessly. Any GUI frameworks that honor $DISPLAY (Tk, Qt, GTK) can draw.
+# Starts a virtual X server on :99, so that programs using Tk, Qt, SDL or GTK
+# can open their windows.
 COPY --chown=nextjs:nodejs <<'EOF' /usr/local/bin/with-xvfb
 #!/usr/bin/env bash
 set -e
 if [ -z "$XVFB_DISABLE" ]; then
+  # Left behind when the container was stopped; Xvfb would refuse to start.
+  rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
   Xvfb :99 -screen 0 1280x1024x24 -ac +extension GLX +render -noreset >/tmp/xvfb.log 2>&1 &
 fi
 exec "$@"

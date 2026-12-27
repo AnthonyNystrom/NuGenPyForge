@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { textOn } from "./state";
 
 export function LabelframePreview({
 	widget,
@@ -9,6 +10,7 @@ export function LabelframePreview({
 	commonStyle: React.CSSProperties;
 }) {
 	const props = widget.props;
+	const background = String(props.bgColor || "#f3f4f6");
 	return (
 		<div
 			style={{
@@ -21,8 +23,7 @@ export function LabelframePreview({
 				style={{
 					width: "100%",
 					height: "100%",
-					backgroundColor:
-						(props.bgColor as string) || "#f3f4f6",
+					backgroundColor: background,
 					border: `${props.borderWidth || 1}px solid ${(props.borderColor as string) || "#e5e7eb"}`,
 					borderRadius: 4,
 				}}
@@ -33,11 +34,10 @@ export function LabelframePreview({
 					position: "absolute",
 					top: 0,
 					left: 12,
-					backgroundColor:
-						(props.bgColor as string) || "#f3f4f6",
+					backgroundColor: background,
 					padding: "0 6px",
 					fontSize: 11,
-					color: (props.fgColor as string) || "#000000",
+					color: background === "transparent" ? (props.fgColor as string) : textOn(background, props.fgColor),
 				}}>
 				{(props.labelText as string) || "Group"}
 			</span>

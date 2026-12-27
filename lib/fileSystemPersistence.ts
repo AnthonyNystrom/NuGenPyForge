@@ -5,23 +5,27 @@ const STORE_NAME = "fileSystem";
 
 let currentProjectId: string | null = null;
 
-export function setCurrentProjectId(id: string): void {
+/** Which project's database saves go to. Null means "nothing is open": saves are dropped. */
+export function setCurrentProjectId(id: string | null): void {
 	currentProjectId = id;
+}
+
+export interface SavedFileSystem {
+	nodes: Record<string, unknown>;
+	rootId: string | null;
+	openFileIds: string[];
+	activeFileId: string | null;
 }
 
 export function isIndexedDBAvailable(): boolean {
 	return typeof window !== "undefined" && typeof indexedDB !== "undefined";
 }
 
-function getDbName(projectId?: string | null): string {
-	const id = projectId ?? currentProjectId;
-	if (id) {
-		return `nugenpyforge-fs-${id}`;
-	}
-	return "nugenpyforge-fs";
+function getDbName(projectId: string): string {
+	return `nugenpyforge-fs-${projectId}`;
 }
 
-function openDb(projectId?: string | null): Promise<IDBDatabase> {
+function openDb(projectId: string): Promise<IDBDatabase> {
 	return new Promise((resolve, reject) => {
 		const dbName = getDbName(projectId);
 		const request = indexedDB.open(dbName, DB_VERSION);
@@ -47,69 +51,63 @@ function openDb(projectId?: string | null): Promise<IDBDatabase> {
 	});
 }
 
-export async function saveFileSystem(state: {
-	nodes: Record<string, unknown>;
-	rootId: string | null;
-	openFileIds: string[];
-	activeFileId: string | null;
-}): Promise<void> {
-	if (!isIndexedDBAvailable()) return;
-
+async function write(projectId: string, key: string, value: unknown): Promise<void> {
+	const db = await openDb(projectId);
 	try {
-		const db = await openDb();
 		await new Promise<void>((resolve, reject) => {
 			const tx = db.transaction(STORE_NAME, "readwrite");
-			const store = tx.objectStore(STORE_NAME);
-			store.put(state, "state");
-			tx.oncomplete = () => { db.close(); resolve(); };
-			tx.onerror = () => { db.close(); reject(tx.error); };
+			tx.objectStore(STORE_NAME).put(value, key);
+			tx.oncomplete = () => resolve();
+			tx.onerror = () => reject(tx.error);
+			tx.onabort = () => reject(tx.error);
 		});
-	} catch (error) {
-		console.error("Failed to save file system to IndexedDB:", error);
+	} finally {
+		db.close();
 	}
 }
 
-export async function loadFileSystem(): Promise<{
-	nodes: Record<string, unknown>;
-	rootId: string | null;
-	openFileIds: string[];
-	activeFileId: string | null;
-}> {
-	const empty = { nodes: {}, rootId: null, openFileIds: [], activeFileId: null };
-
-	if (!isIndexedDBAvailable()) return empty;
-
+async function read<T>(projectId: string, key: string): Promise<T | undefined> {
+	const db = await openDb(projectId);
 	try {
-		const db = await openDb();
-		const result = await new Promise<unknown>((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, "readonly");
-			const store = tx.objectStore(STORE_NAME);
-			const request = store.get("state");
-			request.onsuccess = () => { db.close(); resolve(request.result); };
-			request.onerror = () => { db.close(); reject(request.error); };
+		return await new Promise<T | undefined>((resolve, reject) => {
+			const request = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).get(key);
+			request.onsuccess = () => resolve(request.result as T | undefined);
+			request.onerror = () => reject(request.error);
 		});
-		return (result as typeof empty) ?? empty;
-	} catch (error) {
-		console.error("Failed to load file system from IndexedDB:", error);
-		return empty;
+	} finally {
+		db.close();
 	}
 }
 
-export async function clearFileSystem(): Promise<void> {
-	if (!isIndexedDBAvailable()) return;
+/** Save the open project's files. Rejects if the browser refuses (e.g. disk quota). */
+export async function saveFileSystem(state: SavedFileSystem): Promise<void> {
+	if (!currentProjectId || !isIndexedDBAvailable()) return;
+	await write(currentProjectId, "state", state);
+}
 
-	try {
-		const db = await openDb();
-		await new Promise<void>((resolve, reject) => {
-			const tx = db.transaction(STORE_NAME, "readwrite");
-			const store = tx.objectStore(STORE_NAME);
-			store.clear();
-			tx.oncomplete = () => { db.close(); resolve(); };
-			tx.onerror = () => { db.close(); reject(tx.error); };
-		});
-	} catch (error) {
-		console.error("Failed to clear file system from IndexedDB:", error);
-	}
+/** Files of a project, or null if none are stored. Rejects if the database can't be read. */
+export async function loadFileSystem(projectId: string): Promise<SavedFileSystem | null> {
+	if (!isIndexedDBAvailable()) return null;
+	const saved = await read<SavedFileSystem>(projectId, "state");
+	return saved?.rootId && saved.nodes?.[saved.rootId] ? saved : null;
+}
+
+/** Remember the folder a project mirrors to, so it can be reconnected later. */
+export async function saveDirectoryHandle(
+	projectId: string,
+	handle: FileSystemDirectoryHandle,
+): Promise<void> {
+	if (!isIndexedDBAvailable()) return;
+	await write(projectId, "directoryHandle", handle).catch(() => {
+		// Some browsers can't store handles; the folder is then only used this session.
+	});
+}
+
+export async function loadDirectoryHandle(
+	projectId: string,
+): Promise<FileSystemDirectoryHandle | null> {
+	if (!isIndexedDBAvailable()) return null;
+	return (await read<FileSystemDirectoryHandle>(projectId, "directoryHandle").catch(() => undefined)) ?? null;
 }
 
 export async function deleteProjectFileSystem(projectId: string): Promise<void> {

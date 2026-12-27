@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { textOn } from "./state";
 
 export function ToolbarPreview({
 	widget,
@@ -53,7 +54,7 @@ export function ToolbarPreview({
 							backgroundColor: "rgba(255,255,255,0.5)",
 							border: "1px solid #c0c0c0",
 							borderRadius: 3,
-							color: (props.fgColor as string) || "#222222",
+							color: textOn("#f5f5f5", props.fgColor),
 							minWidth: 28,
 						}}>
 						{/* Icon placeholder */}

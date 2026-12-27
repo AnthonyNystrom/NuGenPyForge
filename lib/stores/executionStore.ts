@@ -34,6 +34,8 @@ interface ExecutionState {
 
 	isTerminalOpen: boolean;
 	terminalHeight: number;
+	/** Where `cd` has led in a project's terminal. Unset means its own folder. */
+	terminalLocation: { projectId: string; cwd: string; previous?: string } | null;
 
 	setEnvironments: (envs: PythonEnvironment[]) => void;
 	selectEnvironment: (env: PythonEnvironment) => void;
@@ -43,17 +45,25 @@ interface ExecutionState {
 
 	startExecution: (processId: string) => void;
 	appendOutput: (line: OutputLine) => void;
-	completeExecution: (exitCode: number) => void;
+	/**
+	 * Record that a process ended. Pass its id where it's known: a stopped
+	 * process can exit after the next one has started, and must not end that.
+	 */
+	completeExecution: (exitCode: number, processId?: string | null) => void;
 	setStatus: (status: ExecutionStatus) => void;
 
 	openTerminal: () => void;
 	closeTerminal: () => void;
 	toggleTerminal: () => void;
 	setTerminalHeight: (height: number) => void;
+	setTerminalLocation: (location: ExecutionState["terminalLocation"]) => void;
 	clearOutput: () => void;
 
 	reset: () => void;
 }
+
+/** Older output is dropped, so a chatty program can't slow the page down. */
+const MAX_OUTPUT_LINES = 5000;
 
 export const useExecutionStore = create<ExecutionState>()(
 	persist(
@@ -70,8 +80,18 @@ export const useExecutionStore = create<ExecutionState>()(
 
 			isTerminalOpen: false,
 			terminalHeight: 200,
+			terminalLocation: null,
 
-			setEnvironments: (envs) => set({ environments: envs }),
+			// Detection only finds the usual places; keep the interpreters the user added.
+			setEnvironments: (detected) =>
+				set((state) => ({
+					environments: [
+						...detected,
+						...state.environments.filter(
+							(env) => env.source === "manual" && !detected.some((d) => d.path === env.path),
+						),
+					],
+				})),
 
 			selectEnvironment: (env) => set({ selectedEnvironment: env }),
 
@@ -82,7 +102,7 @@ export const useExecutionStore = create<ExecutionState>()(
 					source: "manual",
 				};
 				set((state) => ({
-					environments: [...state.environments, env],
+					environments: [...state.environments.filter((e) => e.path !== path), env],
 					selectedEnvironment: env,
 				}));
 			},
@@ -101,14 +121,18 @@ export const useExecutionStore = create<ExecutionState>()(
 
 			appendOutput: (line) =>
 				set((state) => ({
-					outputLines: [...state.outputLines, line],
+					outputLines: [...state.outputLines.slice(1 - MAX_OUTPUT_LINES), line],
 				})),
 
-			completeExecution: (exitCode) =>
-				set({
-					status: "completed",
-					exitCode,
-					processId: null,
+			completeExecution: (exitCode, processId) =>
+				set((state) => {
+					if (processId && state.processId && processId !== state.processId) return state;
+					return {
+						// Stopping a process also makes it exit; keep showing "killed"
+						status: state.status === "killed" ? "killed" : "completed",
+						exitCode,
+						processId: null,
+					};
 				}),
 
 			setStatus: (status) => set({ status }),
@@ -118,6 +142,7 @@ export const useExecutionStore = create<ExecutionState>()(
 			toggleTerminal: () =>
 				set((state) => ({ isTerminalOpen: !state.isTerminalOpen })),
 			setTerminalHeight: (height) => set({ terminalHeight: height }),
+			setTerminalLocation: (terminalLocation) => set({ terminalLocation }),
 			clearOutput: () => set({ outputLines: [], exitCode: null }),
 
 			reset: () =>
@@ -132,6 +157,7 @@ export const useExecutionStore = create<ExecutionState>()(
 		{
 			name: "nugenpyforge-execution",
 			partialize: (state) => ({
+				environments: state.environments.filter((env) => env.source === "manual"),
 				selectedEnvironment: state.selectedEnvironment,
 				terminalHeight: state.terminalHeight,
 			}),

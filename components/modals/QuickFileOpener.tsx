@@ -31,6 +31,24 @@ function getFileIcon(fileName: string) {
 	return <File className="w-4 h-4 text-foreground-muted" />;
 }
 
+/** How well `query` fits: 0 for not at all, highest for the start of the text. */
+function matchScore(text: string, query: string): number {
+	const [inText, wanted] = [text.toLowerCase(), query.trim().toLowerCase()];
+	if (inText.startsWith(wanted)) return inText === wanted ? 100 : 80;
+	const at = inText.indexOf(wanted);
+	if (at >= 0) return /[\W_]/.test(inText[at - 1]) ? 60 : 40;
+	// The letters in order, with others in between: the fewer, the better.
+	let from = -1;
+	let gaps = 0;
+	for (const letter of wanted) {
+		const next = inText.indexOf(letter, from + 1);
+		if (next < 0) return 0;
+		if (from >= 0) gaps += next - from - 1;
+		from = next;
+	}
+	return 2 + 20 / (1 + gaps);
+}
+
 export function QuickFileOpener({ open, onOpenChange }: QuickFileOpenerProps) {
 	const { nodes, openFile } = useFileSystemStore();
 	const [query, setQuery] = useState("");
@@ -40,45 +58,10 @@ export function QuickFileOpener({ open, onOpenChange }: QuickFileOpenerProps) {
 	// Get all files from the file system
 	const allFiles = Object.values(nodes).filter((node) => node.type === "file");
 
-	// Fuzzy search algorithm
-	const fuzzyMatch = (text: string, query: string): { matches: boolean; score: number } => {
-		if (!query) return { matches: true, score: 0 };
-
-		const lowerText = text.toLowerCase();
-		const lowerQuery = query.toLowerCase();
-
-		// Simple fuzzy match: check if all query chars exist in order
-		let queryIndex = 0;
-		let score = 0;
-
-		for (let i = 0; i < lowerText.length; i++) {
-			if (lowerText[i] === lowerQuery[queryIndex]) {
-				score += 1;
-				queryIndex++;
-				if (queryIndex === lowerQuery.length) {
-					return { matches: true, score };
-				}
-			}
-		}
-
-		return { matches: queryIndex === lowerQuery.length, score };
-	};
-
-	// Filter and sort files by fuzzy match
 	const filteredFiles = allFiles
-		.map((file) => {
-			const nameMatch = fuzzyMatch(file.name, query);
-			const pathMatch = fuzzyMatch(file.path, query);
-			const bestScore = Math.max(nameMatch.score, pathMatch.score);
-
-			return {
-				file,
-				matches: nameMatch.matches || pathMatch.matches,
-				score: bestScore,
-			};
-		})
-		.filter((item) => item.matches)
-		.sort((a, b) => b.score - a.score)
+		.map((file) => ({ file, score: Math.max(matchScore(file.name, query), matchScore(file.path, query) - 1) }))
+		.filter(({ score }) => score > 0)
+		.sort((a, b) => b.score - a.score || a.file.path.length - b.file.path.length)
 		.slice(0, 10); // Show top 10 results
 
 	// Handle keyboard navigation

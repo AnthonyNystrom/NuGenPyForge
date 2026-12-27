@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState, useEffect, useCallback } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { toast } from "@/components/ui/Toast";
 import {
 	Save,
@@ -18,7 +18,6 @@ import {
 	HelpCircle,
 	Settings,
 	Palette,
-	Github,
 	Play,
 	Square,
 	RefreshCw,
@@ -46,10 +45,8 @@ import {
 	useWidgetStore,
 	useProjectStore,
 	useHistoryStore,
-	useCodeEditorStore,
 	useExecutionStore,
 } from "@/lib/stores";
-import { Framework } from "@/lib/types";
 import {
 	DocsModal,
 	ProjectSettingsModal,
@@ -57,26 +54,29 @@ import {
 	MissingDependencyModal,
 	NewProjectModal,
 } from "@/components/modals";
-import type { ProjectSettings } from "@/components/modals/NewProjectModal";
 import { ThemeEditorModal } from "@/components/modals/ThemeEditorModal";
 import { ResourceManagerModal } from "@/components/modals/ResourceManagerModal";
 import { ImportCodeModal } from "@/components/modals/ImportCodeModal";
-import { executeCode } from "@/lib/executionClient";
 import type { PythonEnvironment } from "@/lib/stores/executionStore";
 import { exportProjectAsZip, importProject } from "@/lib/projectExport";
-import { gatherProjectFiles } from "@/lib/projectInitializer";
+import { closeProject, createProject, saveProject } from "@/lib/projectLifecycle";
+import { runCurrentFile, runProject, stopExecution, useDependencyPrompt } from "@/lib/runProject";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
-import { detectMissingDependencies, hasDependencyError, type MissingDependency } from "@/lib/dependencyDetection";
+import { useIsElectronMac } from "@/lib/useIsElectronMac";
+import { recordHistory, redoEdit, undoEdit } from "@/lib/widgetActions";
+
+/** GitHub's logo; icon sets such as lucide no longer ship brand marks. */
+function GithubMark({ className }: { className?: string }) {
+	return (
+		<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" className={className}>
+			<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+		</svg>
+	);
+}
 
 export function Toolbar() {
 	// Add left padding on macOS Electron to clear the traffic light buttons (hiddenInset titlebar).
-	// Must be state (not computed inline) to avoid SSR/client hydration mismatch.
-	const [isElectronMac, setIsElectronMac] = useState(false);
-	useEffect(() => {
-		setIsElectronMac(
-			!!window.electronAPI?.isElectron && navigator.platform.includes("Mac"),
-		);
-	}, []);
+	const isElectronMac = useIsElectronMac();
 
 	const { theme, setTheme, resolvedTheme } = useTheme();
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -88,31 +88,20 @@ export function Toolbar() {
 	const [showImportCode, setShowImportCode] = useState(false);
 	const [showCustomEnvInput, setShowCustomEnvInput] = useState(false);
 	const [customEnvPath, setCustomEnvPath] = useState("");
-	const [showMissingDependencies, setShowMissingDependencies] = useState(false);
-	const [missingDependencies, setMissingDependencies] = useState<MissingDependency[]>([]);
-	const [dependencyErrorOutput, setDependencyErrorOutput] = useState<string>("");
+	const dependencyPrompt = useDependencyPrompt();
 	const [showNewProject, setShowNewProject] = useState(false);
 
 	const {
 		widgets,
 		deleteSelectedWidgets,
 		selectedIds,
-		duplicateWidget,
-		loadWidgets,
-		clearAll,
+		duplicateWidgets,
 	} = useWidgetStore();
 	const {
 		currentProject,
 		updateProjectName,
-		exportProjectJSON,
-		importProjectJSON,
-		saveProject,
-		setProjectActive,
 	} = useProjectStore();
-	const { undo, redo, canUndo, canRedo, push } = useHistoryStore();
-
-	const { editorCode } = useCodeEditorStore();
-	const { reset: resetCodeEditor } = useCodeEditorStore();
+	const { canUndo, canRedo, push } = useHistoryStore();
 
 	const {
 		environments,
@@ -121,13 +110,7 @@ export function Toolbar() {
 		addManualEnvironment,
 		isLoadingEnvironments,
 		status: executionStatus,
-		processId,
-		startExecution,
-		appendOutput,
-		completeExecution,
-		setStatus,
 		openTerminal,
-		clearOutput,
 		setEnvironments,
 		setIsLoadingEnvironments,
 		setEnvironmentError,
@@ -158,107 +141,22 @@ export function Toolbar() {
 		fetchEnvironments();
 	}, [setEnvironments, selectEnvironment, setIsLoadingEnvironments, setEnvironmentError]);
 
-	const handleUndo = () => {
-		const previousState = undo(widgets);
-		if (previousState) {
-			loadWidgets(previousState);
-		}
+	const handleSave = async () => {
+		if (await saveProject()) toast.success("Project saved to browser storage.");
+		else toast.error("The project could not be saved in this browser. Export it to keep your changes.");
 	};
 
-	const handleRedo = () => {
-		const nextState = redo(widgets);
-		if (nextState) {
-			loadWidgets(nextState);
-		}
-	};
-
-	const handleSave = () => {
-		saveProject(widgets);
-		toast.success("Project saved to browser storage.");
-	};
-
-	const handleExport = async () => {
-		// Export as ZIP with full project structure
-		await exportProjectAsZip();
-	};
+	const handleExport = exportProjectAsZip;
 
 	const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
 		const file = e.target.files?.[0];
-		if (!file) return;
-
-		const success = await importProject(file);
-		if (success) {
-			// Project imported successfully
-			// Widgets will be loaded by the sync system
-			push(widgets);
-			resetCodeEditor();
-		} else {
-			toast.error("Failed to import project. Please check the file format.");
-		}
-
-		e.target.value = "";
+		e.target.value = ""; // so the same file can be chosen again
+		if (file) await importProject(file);
 	};
 
-	const handleNew = () => {
-		if (
-			widgets.length > 0 &&
-			!confirm("Create a new project? Unsaved changes will be lost.")
-		) {
-			return;
-		}
+	const handleNew = () => setShowNewProject(true);
 
-		// Show new project modal
-		setShowNewProject(true);
-	};
-
-	const handleCloseProject = () => {
-		// Auto-save before closing so widget data is captured in the projectSnapshot.
-		// This ensures the project can be fully restored from Recent even when a
-		// different project is opened next (which would overwrite the shared IndexedDB).
-		saveProject(widgets);
-		// Clear in-memory widget/editor state but keep the file system in IndexedDB.
-		clearAll();
-		resetCodeEditor();
-		setProjectActive(false);
-	};
-
-	const handleCreateProject = (settings: ProjectSettings) => {
-		// Clear everything
-		clearAll(); // Clear widgets
-		resetCodeEditor(); // Reset code editor state
-
-		// Reset file system completely
-		const { reset: resetFileSystem } = useFileSystemStore.getState();
-		resetFileSystem();
-
-		// Create new project with settings
-		const { createNewProject, updateProjectName, updateFramework, updateCanvasSize, updateProjectIcon, setDirectoryHandle } = useProjectStore.getState();
-		createNewProject();
-		updateProjectName(settings.name);
-		updateFramework(settings.framework);
-		updateCanvasSize(settings.canvasWidth, settings.canvasHeight);
-		if (settings.icon) {
-			updateProjectIcon(settings.icon);
-		}
-		// Save directory handle for file system operations
-		if (settings.directoryHandle) {
-			setDirectoryHandle(settings.directoryHandle);
-		}
-
-		// Initialize fresh file system for the new project
-		const { initializeProjectFileSystem } = require("@/lib/projectInitializer");
-		initializeProjectFileSystem();
-
-		// Immediately persist to recentProjects so the project survives app restart
-		useProjectStore.getState().saveProject([]);
-	};
-
-	const handleDuplicate = () => {
-		if (selectedIds.length === 1) {
-			push(widgets);
-			duplicateWidget(selectedIds[0]);
-		}
-	};
+	const handleOpen = () => fileInputRef.current?.click();
 
 	const handleDelete = () => {
 		if (selectedIds.length > 0) {
@@ -274,282 +172,49 @@ export function Toolbar() {
 		setTheme(themes[nextIndex]);
 	};
 
-	const handleRun = useCallback(async () => {
-		if (executionStatus === "running") {
-			// Kill running process
-			if (processId) {
-				try {
-					await fetch("/api/python/kill", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ processId }),
-					});
-					setStatus("killed");
-					appendOutput({
-						text: "Process terminated by user.",
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				} catch {
-					appendOutput({
-						text: "Failed to kill process.",
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				}
-			}
-			return;
-		}
-
-		const code = useCodeEditorStore.getState().editorCode;
-		if (!code.trim()) return;
-
-		const pythonPath = selectedEnvironment?.path || "python3";
-
-		clearOutput();
-		openTerminal();
-
-		appendOutput({
-			text: `Running with ${selectedEnvironment?.name || pythonPath}...\n`,
-			stream: "system",
-			timestamp: Date.now(),
-		});
-
-		// Check if we have a multi-file project structure
-		const projectFiles = gatherProjectFiles();
-		const hasProjectStructure = projectFiles.length > 0;
-
-		if (hasProjectStructure) {
-			// Multi-file execution - send all project files
-			appendOutput({
-				text: `Executing multi-file project (${projectFiles.length} files)...\n`,
-				stream: "system",
-				timestamp: Date.now(),
-			});
-
-			await executeCode(code, pythonPath, {
-				onStarted: (pid) => {
-					startExecution(pid);
-				},
-				onOutput: (line) => {
-					appendOutput(line);
-				},
-				onExit: (exitCode) => {
-					completeExecution(exitCode);
-					appendOutput({
-						text: `\nProcess exited with code ${exitCode}`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-
-					// Check for dependency errors if exit code is non-zero
-					if (exitCode !== 0) {
-						const allOutput = useExecutionStore.getState().outputLines
-							.map(line => line.text)
-							.join('\n');
-
-						if (hasDependencyError(allOutput)) {
-							const dependencies = detectMissingDependencies(allOutput);
-							if (dependencies.length > 0) {
-								setMissingDependencies(dependencies);
-								setDependencyErrorOutput(allOutput);
-								setShowMissingDependencies(true);
-							}
-						}
-					}
-				},
-				onError: (message) => {
-					setStatus("error");
-					appendOutput({
-						text: `Error: ${message}`,
-						stream: "stderr",
-						timestamp: Date.now(),
-					});
-				},
-			}, {
-				files: projectFiles,
-				mainFile: "main.py",
-			});
-		} else {
-			// Legacy single-file execution
-			await executeCode(code, pythonPath, {
-				onStarted: (pid) => {
-					startExecution(pid);
-				},
-				onOutput: (line) => {
-					appendOutput(line);
-				},
-				onExit: (exitCode) => {
-					completeExecution(exitCode);
-					appendOutput({
-						text: `\nProcess exited with code ${exitCode}`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-
-					// Check for dependency errors if exit code is non-zero
-					if (exitCode !== 0) {
-						const allOutput = useExecutionStore.getState().outputLines
-							.map(line => line.text)
-							.join('\n');
-
-						if (hasDependencyError(allOutput)) {
-							const dependencies = detectMissingDependencies(allOutput);
-							if (dependencies.length > 0) {
-								setMissingDependencies(dependencies);
-								setDependencyErrorOutput(allOutput);
-								setShowMissingDependencies(true);
-							}
-						}
-					}
-				},
-				onError: (message) => {
-					setStatus("error");
-					appendOutput({
-						text: `Error: ${message}`,
-						stream: "stderr",
-						timestamp: Date.now(),
-					});
-				},
-			});
-		}
-	}, [
-		executionStatus,
-		processId,
-		selectedEnvironment,
-		clearOutput,
-		openTerminal,
-		startExecution,
-		appendOutput,
-		completeExecution,
-		setStatus,
-	]);
-
-	const handleRunCurrentFile = useCallback(async () => {
-		if (executionStatus === "running") {
-			// Same kill logic as handleRun
-			if (processId) {
-				try {
-					await fetch("/api/python/kill", {
-						method: "POST",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ processId }),
-					});
-					setStatus("killed");
-					appendOutput({
-						text: "Process terminated by user.",
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				} catch {
-					appendOutput({
-						text: "Failed to kill process.",
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				}
-			}
-			return;
-		}
-
-		if (!activeFileId) return;
-
-		const activeNode = nodes[activeFileId];
-		if (!activeNode || !activeNode.name.endsWith(".py")) return;
-
-		const pythonPath = selectedEnvironment?.path || "python3";
-
-		clearOutput();
-		openTerminal();
-
-		appendOutput({
-			text: `Running ${activeNode.name} with ${selectedEnvironment?.name || pythonPath}...\n`,
-			stream: "system",
-			timestamp: Date.now(),
-		});
-
-		// Get all project files for multi-file execution
-		const projectFiles = gatherProjectFiles();
-
-		await executeCode(activeNode.content || "", pythonPath, {
-			onStarted: (pid) => {
-				startExecution(pid);
-			},
-			onOutput: (line) => {
-				appendOutput(line);
-			},
-			onExit: (exitCode) => {
-				completeExecution(exitCode);
-				appendOutput({
-					text: `\nProcess exited with code ${exitCode}`,
-					stream: "system",
-					timestamp: Date.now(),
-				});
-			},
-			onError: (message) => {
-				setStatus("error");
-				appendOutput({
-					text: `Error: ${message}`,
-					stream: "stderr",
-					timestamp: Date.now(),
-				});
-			},
-		}, {
-			files: projectFiles,
-			mainFile: activeNode.name,
-		});
-	}, [
-		executionStatus,
-		processId,
-		activeFileId,
-		nodes,
-		selectedEnvironment,
-		clearOutput,
-		openTerminal,
-		startExecution,
-		appendOutput,
-		completeExecution,
-		setStatus,
-	]);
-
-	// ─── Electron native menu wiring ──────────────────────────────────────────
-	// Use refs so each listener always calls the latest handler without needing
-	// the effect to re-run (and re-register) on every render.
-	const handleNewRef = useRef(handleNew);
-	handleNewRef.current = handleNew;
-	const handleExportRef = useRef(handleExport);
-	handleExportRef.current = handleExport;
-	const handleRunRef = useRef(handleRun);
-	handleRunRef.current = handleRun;
-	const handleRunCurrentFileRef = useRef(handleRunCurrentFile);
-	handleRunCurrentFileRef.current = handleRunCurrentFile;
-	const handleCloseProjectRef = useRef(handleCloseProject);
-	handleCloseProjectRef.current = handleCloseProject;
+	// ─── Keyboard and native menu ─────────────────────────────────────────────
+	// The ref gives the listeners, registered once, the latest handlers.
+	const actionsRef = useRef({ handleNew, handleOpen, handleSave, handleExport });
+	useEffect(() => {
+		actionsRef.current = { handleNew, handleOpen, handleSave, handleExport };
+	});
 
 	useEffect(() => {
-		if (typeof window === "undefined" || !window.electronAPI) return;
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+			const key = e.key.toLowerCase();
+			const action =
+				key === "s" && !e.shiftKey
+					? actionsRef.current.handleSave
+					: key === "o" && !e.shiftKey
+						? actionsRef.current.handleOpen
+						: key === "e" && e.shiftKey
+							? actionsRef.current.handleExport
+							: null;
+			if (!action) return;
+			e.preventDefault();
+			void action();
+		};
+		// The desktop app's native menu owns these shortcuts.
+		if (window.electronAPI) return;
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, []);
 
-		const unsubs = [
-			// File menu
-			window.electronAPI.onMenuAction("newProject", () => handleNewRef.current()),
-			window.electronAPI.onMenuAction("openProject", () => handleCloseProjectRef.current()),
-			window.electronAPI.onMenuAction("save", () => {
-				// Silent save — skip the alert that handleSave shows
-				useProjectStore.getState().saveProject(useWidgetStore.getState().widgets);
-			}),
-			window.electronAPI.onMenuAction("export", () => handleExportRef.current()),
-			// Run menu
-			window.electronAPI.onMenuAction("runProject", () => handleRunRef.current()),
-			window.electronAPI.onMenuAction("runCurrentFile", () => handleRunCurrentFileRef.current()),
-			window.electronAPI.onMenuAction("stopExecution", () => {
-				if (useExecutionStore.getState().status === "running") {
-					handleRunRef.current(); // handleRun stops the process when already running
-				}
-			}),
+	useEffect(() => {
+		const api = window.electronAPI;
+		if (!api) return;
+		const unsubscribe = [
+			api.onMenuAction("newProject", () => actionsRef.current.handleNew()),
+			api.onMenuAction("openProject", () => actionsRef.current.handleOpen()),
+			api.onMenuAction("save", () => void actionsRef.current.handleSave()),
+			api.onMenuAction("export", () => void actionsRef.current.handleExport()),
+			api.onMenuAction("runProject", () => void runProject()),
+			api.onMenuAction("runCurrentFile", () => void runCurrentFile()),
+			api.onMenuAction("stopExecution", () => void stopExecution()),
 		];
-
-		return () => unsubs.forEach((u) => u());
-	}, []); // empty — refs always hold the latest handlers
+		return () => unsubscribe.forEach((off) => off());
+	}, []);
 
 	const handleEnvironmentChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
 		const value = e.target.value;
@@ -597,9 +262,9 @@ export function Toolbar() {
 						label="Open"
 						shortcut="Ctrl+O"
 						tooltip="Open a saved project file"
-						onClick={() => fileInputRef.current?.click()}
+						onClick={handleOpen}
 					/>
-					<ToolbarButton icon={LogOut} label="Close Project" tooltip="Save and close the current project" onClick={handleCloseProject} />
+					<ToolbarButton icon={LogOut} label="Close Project" tooltip="Save and close the current project" onClick={closeProject} />
 					<ToolbarButton
 						icon={Download}
 						label="Export"
@@ -624,7 +289,7 @@ export function Toolbar() {
 						label="Undo"
 						shortcut="Ctrl+Z"
 						tooltip="Undo last widget change"
-						onClick={handleUndo}
+						onClick={undoEdit}
 						disabled={!canUndo()}
 					/>
 					<ToolbarButton
@@ -632,7 +297,7 @@ export function Toolbar() {
 						label="Redo"
 						shortcut="Ctrl+Shift+Z"
 						tooltip="Redo last undone change"
-						onClick={handleRedo}
+						onClick={redoEdit}
 						disabled={!canRedo()}
 					/>
 
@@ -642,8 +307,11 @@ export function Toolbar() {
 						icon={Copy}
 						label="Duplicate"
 						tooltip="Duplicate the selected widget"
-						onClick={handleDuplicate}
-						disabled={selectedIds.length !== 1}
+						onClick={() => {
+							recordHistory();
+							duplicateWidgets(selectedIds);
+						}}
+						disabled={selectedIds.length === 0}
 					/>
 					<ToolbarButton
 						icon={Trash2}
@@ -716,7 +384,7 @@ export function Toolbar() {
 								<Tooltip>
 									<TooltipTrigger asChild>
 										<button
-											onClick={handleRun}
+											onClick={stopExecution}
 											className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors bg-red-500 hover:bg-red-600 text-white">
 											<Square className="w-4 h-4" />
 											<span>Stop</span>
@@ -733,7 +401,7 @@ export function Toolbar() {
 								<Tooltip>
 									<TooltipTrigger asChild>
 										<button
-											onClick={handleRun}
+											onClick={runProject}
 											disabled={!selectedEnvironment}
 											data-tour="run-button"
 											className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg transition-colors bg-green-600 hover:bg-green-700 text-white disabled:opacity-50 disabled:cursor-not-allowed">
@@ -771,7 +439,7 @@ export function Toolbar() {
 								</Tooltip>
 								<DropdownMenuContent align="end" className="w-56">
 									<DropdownMenuItem
-										onClick={handleRun}
+										onClick={runProject}
 										className="flex items-center gap-2 cursor-pointer">
 										<Play className="w-4 h-4" />
 										<div className="flex-1">
@@ -782,7 +450,7 @@ export function Toolbar() {
 									</DropdownMenuItem>
 									<DropdownMenuSeparator />
 									<DropdownMenuItem
-										onClick={handleRunCurrentFile}
+										onClick={runCurrentFile}
 										className="flex items-center gap-2 cursor-pointer">
 										<FileCode className="w-4 h-4" />
 										<div className="flex-1">
@@ -842,6 +510,13 @@ export function Toolbar() {
 
 					<div className="h-6 w-px bg-border" />
 
+					<ToolbarButton
+						icon={HelpCircle}
+						label="Help"
+						tooltip="Open the documentation"
+						onClick={() => setShowDocs(true)}
+					/>
+
 					{/* Github */}
 					<Tooltip>
 						<TooltipTrigger asChild>
@@ -851,7 +526,7 @@ export function Toolbar() {
 								rel="noopener noreferrer"
 								aria-label="View Source on GitHub"
 								className="p-2 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors">
-								<Github className="w-5 h-5" />
+								<GithubMark className="w-5 h-5" />
 							</a>
 						</TooltipTrigger>
 						<TooltipContent>View source code on GitHub</TooltipContent>
@@ -938,16 +613,16 @@ export function Toolbar() {
 				onClose={() => setShowLLMSettings(false)}
 			/>
 			<MissingDependencyModal
-				isOpen={showMissingDependencies}
-				onClose={() => setShowMissingDependencies(false)}
-				dependencies={missingDependencies}
-				errorOutput={dependencyErrorOutput}
+				isOpen={dependencyPrompt.dependencies.length > 0}
+				onClose={dependencyPrompt.dismiss}
+				dependencies={dependencyPrompt.dependencies}
+				errorOutput={dependencyPrompt.output}
 				pythonPath={selectedEnvironment?.path || "python3"}
 			/>
 			{showNewProject && (
 				<NewProjectModal
 					onClose={() => setShowNewProject(false)}
-					onCreate={handleCreateProject}
+					onCreate={createProject}
 				/>
 			)}
 		</>

@@ -52,7 +52,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -74,7 +79,7 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			message: "Select a file",
 			wildcard: "All files (*.*)|*.*",
-			style: "wx.FD_OPEN | wx.FD_FILE_MUST_EXIST",
+			style: "wx.FLP_OPEN | wx.FLP_FILE_MUST_EXIST",
 			// Sizer styling
 			sizerProportion: 0,
 			sizerFlag: "wx.ALL",
@@ -98,11 +103,10 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Picker Style",
 				type: "select",
 				options: [
-					{ label: "Open File", value: "wx.FD_OPEN | wx.FD_FILE_MUST_EXIST" },
-					{ label: "Save File", value: "wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT" },
-					{ label: "Multiple Files", value: "wx.FD_OPEN | wx.FD_MULTIPLE" },
+					{ label: "Open File", value: "wx.FLP_OPEN | wx.FLP_FILE_MUST_EXIST" },
+					{ label: "Save File", value: "wx.FLP_SAVE | wx.FLP_OVERWRITE_PROMPT" },
 				],
-				defaultValue: "wx.FD_OPEN | wx.FD_FILE_MUST_EXIST",
+				defaultValue: "wx.FLP_OPEN | wx.FLP_FILE_MUST_EXIST",
 			},
 			{
 				key: "sizerProportion",
@@ -115,7 +119,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -164,7 +173,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -184,20 +198,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 		icon: "Clock",
 		defaultSize: { width: 120, height: 28 },
 		defaultProps: {
-			style: "wx.adv.TP_DEFAULT",
 			// Sizer styling
 			sizerProportion: 0,
 			sizerFlag: "wx.ALL",
 			sizerBorder: 5,
 		} as any,
 		properties: [
-			{
-				key: "style",
-				label: "Style",
-				type: "select",
-				options: [{ label: "Default", value: "wx.adv.TP_DEFAULT" }],
-				defaultValue: "wx.adv.TP_DEFAULT",
-			},
 			{
 				key: "sizerProportion",
 				label: "Proportion",
@@ -209,7 +215,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -253,7 +264,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -304,7 +320,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -327,10 +348,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			text: "Ready",
 			fields: 1,
-			// Sizer styling
-			sizerProportion: 0,
-			sizerFlag: "wx.EXPAND",
-			sizerBorder: 0,
 		} as any,
 		properties: [
 			{
@@ -346,28 +363,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 				min: 1,
 				max: 10,
 				defaultValue: 1,
-			},
-			{
-				key: "sizerProportion",
-				label: "Proportion",
-				type: "number",
-				min: 0,
-				max: 10,
-				defaultValue: 0,
-			},
-			{
-				key: "sizerFlag",
-				label: "Sizer Flags",
-				type: "text",
-				defaultValue: "wx.EXPAND",
-			},
-			{
-				key: "sizerBorder",
-				label: "Border",
-				type: "number",
-				min: 0,
-				max: 50,
-				defaultValue: 0,
 			},
 		],
 	},
@@ -417,7 +412,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -440,10 +440,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			interval: 1000,
 			enabled: false,
-			// Not a visible widget
-			sizerProportion: 0,
-			sizerFlag: "wx.ALL",
-			sizerBorder: 5,
 		} as any,
 		properties: [
 			{
@@ -460,28 +456,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 				type: "boolean",
 				defaultValue: false,
 			},
-			{
-				key: "sizerProportion",
-				label: "Sizer Proportion",
-				type: "number",
-				min: 0,
-				max: 10,
-				defaultValue: 0,
-			},
-			{
-				key: "sizerFlag",
-				label: "Sizer Flags",
-				type: "text",
-				defaultValue: "wx.ALL",
-			},
-			{
-				key: "sizerBorder",
-				label: "Sizer Border",
-				type: "number",
-				min: 0,
-				max: 50,
-				defaultValue: 5,
-			},
 		],
 	},
 
@@ -495,7 +469,7 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			url: "https://www.example.com",
 			// Sizer styling
 			sizerProportion: 1,
-			sizerFlag: "wx.EXPAND | wx.ALL",
+			sizerFlag: "wx.ALL|wx.EXPAND",
 			sizerBorder: 5,
 		} as any,
 		properties: [
@@ -516,8 +490,14 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
-				defaultValue: "wx.EXPAND | wx.ALL",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "All Sides + Expand", value: "wx.ALL|wx.EXPAND" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
+				defaultValue: "wx.ALL|wx.EXPAND",
 			},
 			{
 				key: "sizerBorder",
@@ -576,7 +556,12 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
 				defaultValue: "wx.ALL",
 			},
 			{
@@ -621,8 +606,13 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 			{
 				key: "sizerFlag",
 				label: "Sizer Flags",
-				type: "text",
-				defaultValue: "wx.ALL | wx.ALIGN_CENTER",
+				type: "select",
+				options: [
+					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
+				],
+				defaultValue: "wx.ALL",
 			},
 			{
 				key: "sizerBorder",
@@ -644,10 +634,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			toolbarItems: "New,Open,Save,|,Cut,Copy,Paste",
 			style: "wx.TB_HORIZONTAL | wx.TB_FLAT",
-			// Sizer styling
-			sizerProportion: 0,
-			sizerFlag: "wx.EXPAND",
-			sizerBorder: 0,
 		} as any,
 		properties: [
 			{
@@ -666,28 +652,6 @@ export const wxPythonSpecializedWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Horizontal Text", value: "wx.TB_HORIZONTAL | wx.TB_TEXT" },
 				],
 				defaultValue: "wx.TB_HORIZONTAL | wx.TB_FLAT",
-			},
-			{
-				key: "sizerProportion",
-				label: "Proportion",
-				type: "number",
-				min: 0,
-				max: 10,
-				defaultValue: 0,
-			},
-			{
-				key: "sizerFlag",
-				label: "Sizer Flags",
-				type: "text",
-				defaultValue: "wx.EXPAND",
-			},
-			{
-				key: "sizerBorder",
-				label: "Border",
-				type: "number",
-				min: 0,
-				max: 50,
-				defaultValue: 0,
 			},
 		],
 	},

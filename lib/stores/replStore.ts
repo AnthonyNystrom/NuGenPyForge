@@ -17,7 +17,7 @@ interface ReplState {
 	addEntry: (entry: Omit<ReplEntry, "id" | "timestamp">) => void;
 	clearEntries: () => void;
 	setExecuting: (executing: boolean) => void;
-	setSessionId: (id: string) => void;
+	setSessionId: (id: string | null) => void;
 	addToHistory: (command: string) => void;
 	navigateHistory: (direction: "up" | "down") => string | null;
 	resetHistoryIndex: () => void;
@@ -74,8 +74,9 @@ export const useReplStore = create<ReplState>((set, get) => ({
 					? commandHistory.length - 1
 					: Math.max(0, historyIndex - 1);
 		} else {
-			newIndex =
-				historyIndex === -1 ? -1 : Math.min(commandHistory.length - 1, historyIndex + 1);
+			// Past the newest entry is the empty line you started from
+			if (historyIndex === -1) return null; // keep what is being typed
+			newIndex = historyIndex === commandHistory.length - 1 ? -1 : historyIndex + 1;
 		}
 
 		set({ historyIndex: newIndex });

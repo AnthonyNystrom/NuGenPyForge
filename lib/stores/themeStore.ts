@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { useWidgetStore } from "./widgetStore";
+import { useHistoryStore } from "./historyStore";
 
 export interface ColorTheme {
 	id: string;
@@ -212,7 +213,7 @@ export const useThemeStore = create<ThemeState>()(
 				const theme = get().getActiveTheme();
 				if (!theme) return;
 
-				const { widgets, updateWidgetProps } = useWidgetStore.getState();
+				const { widgets } = useWidgetStore.getState();
 
 				// Map widget types to appropriate theme colors
 				const colorMappings: Record<string, { bgColor?: string; fgColor?: string; borderColor?: string }> = {
@@ -239,12 +240,13 @@ export const useThemeStore = create<ThemeState>()(
 					switch:       { bgColor: theme.colors.primary },
 				};
 
-				for (const widget of widgets) {
-					const mapping = colorMappings[widget.type];
-					if (mapping) {
-						updateWidgetProps(widget.id, mapping);
-					}
-				}
+				useHistoryStore.getState().push(widgets);
+				useWidgetStore.setState({
+					widgets: widgets.map((widget) => {
+						const mapping = colorMappings[widget.type];
+						return mapping ? { ...widget, props: { ...widget.props, ...mapping } } : widget;
+					}),
+				});
 			},
 		}),
 		{

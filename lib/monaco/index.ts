@@ -7,3 +7,4 @@ export { registerColorProvider } from "./colorProvider";
 export { setupTodoHighlighter } from "./todoHighlighter";
 export { registerFormatProvider } from "./formatProvider";
 export { setupWidgetRegionDecorations } from "./widgetRegions";
+export { registerInlineCompletions } from "./inlineCompletions";

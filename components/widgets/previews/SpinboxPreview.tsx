@@ -1,4 +1,5 @@
 import React from "react";
+import { num } from "@/lib/generators/values";
 import { Widget } from "@/lib/types/widget";
 
 export function SpinboxPreview({
@@ -9,7 +10,7 @@ export function SpinboxPreview({
 	commonStyle: React.CSSProperties;
 }) {
 	const props = widget.props;
-	const value = (props.from as number) || 0;
+	const value = num([props.value, props.initial, props.from, props.min], 0);
 	return (
 		<div
 			style={{

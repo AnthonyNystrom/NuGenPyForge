@@ -1,20 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { writeFileSync, readFileSync, unlinkSync, mkdtempSync, rmdirSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { promisify } from "util";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { getSafeEnv } from "@/lib/safeEnv";
-
-const execFileAsync = promisify(execFile);
+import { RuffError, runRuff } from "@/lib/ruff";
 
 /**
  * Format Python code using `ruff format`. Returns the formatted source.
  *
- * If Ruff is not installed or formatting fails, returns the original
- * code unchanged with `formatted: false` so the editor can leave the
- * document untouched.
+ * If Ruff is not installed or the code has a syntax error, returns the original
+ * code with `formatted: false` so the editor can leave the document untouched.
  */
 export async function POST(request: NextRequest) {
 	if (!checkRateLimit("python-format", 30, 60_000)) {
@@ -24,63 +19,38 @@ export async function POST(request: NextRequest) {
 		);
 	}
 
-	let body: { code?: string };
+	let body: { code?: string; pythonPath?: string };
 	try {
 		body = await request.json();
 	} catch {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
 
-	const { code } = body;
+	const { code, pythonPath } = body;
 	if (!code || typeof code !== "string") {
-		return NextResponse.json(
-			{ error: "Missing or invalid 'code' field" },
-			{ status: 400 },
-		);
+		return NextResponse.json({ error: "Missing or invalid 'code' field" }, { status: 400 });
 	}
 
-	let tempDir: string;
-	let scriptPath: string;
+	let tempDir: string | undefined;
 	try {
 		tempDir = mkdtempSync(join(tmpdir(), "nugenpyforge-format-"));
-		scriptPath = join(tempDir, "script.py");
+		const scriptPath = join(tempDir, "script.py");
 		writeFileSync(scriptPath, code, "utf-8");
-	} catch (err) {
-		console.error("Failed to write temp file for formatting:", err);
-		return NextResponse.json(
-			{ error: "Failed to write temp file", code, formatted: false },
-			{ status: 500 },
+		await runRuff(
+			["format", "--no-cache", "--quiet", scriptPath],
+			typeof pythonPath === "string" ? pythonPath : undefined,
 		);
-	}
-
-	try {
-		await execFileAsync("ruff", ["format", "--quiet", scriptPath], {
-			timeout: 5000,
-			env: getSafeEnv(),
-		});
-		const formatted = readFileSync(scriptPath, "utf-8");
-		return NextResponse.json({ code: formatted, formatted: true });
-	} catch (err: unknown) {
-		// Ruff not installed, formatting failed, or syntax error — return original
-		const isMissing =
-			err && typeof err === "object" && "code" in err && err.code === "ENOENT";
-		console.warn(
-			isMissing
-				? "Ruff not found — format request ignored"
-				: "Ruff format error:",
-			err,
-		);
+		return NextResponse.json({ code: readFileSync(scriptPath, "utf-8"), formatted: true });
+	} catch (error) {
 		return NextResponse.json({
 			code,
 			formatted: false,
-			error: isMissing ? "Ruff not installed" : "Format failed",
+			error:
+				error instanceof RuffError && error.reason !== "failed"
+					? error.message
+					: "Format failed. Check the code for syntax errors.",
 		});
 	} finally {
-		try {
-			unlinkSync(scriptPath);
-			rmdirSync(tempDir);
-		} catch {
-			// Ignore cleanup errors
-		}
+		if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 	}
 }

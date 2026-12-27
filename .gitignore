@@ -18,6 +18,8 @@
 /.next/
 /out/
 next-env.d.ts
+# Copied from node_modules by scripts/copy-monaco.js
+/public/monaco/
 
 # =============================================================================
 # Production / Build

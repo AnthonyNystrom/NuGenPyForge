@@ -1,5 +1,5 @@
 // wxPython display widget definitions
-import { WidgetDefinition, WidgetProps } from "../widget";
+import { WidgetDefinition } from "../widget";
 
 export const wxPythonDisplayWidgets: Record<string, WidgetDefinition> = {
 	progressbar: {
@@ -58,8 +58,10 @@ export const wxPythonDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Sizer Flags",
 				type: "select",
 				options: [
-					{ label: "All + Expand", value: "wx.ALL|wx.EXPAND" },
 					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "All Sides + Expand", value: "wx.ALL|wx.EXPAND" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
 				],
 				defaultValue: "wx.ALL|wx.EXPAND",
 			},
@@ -109,8 +111,10 @@ export const wxPythonDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Sizer Flags",
 				type: "select",
 				options: [
-					{ label: "All + Expand", value: "wx.ALL|wx.EXPAND" },
 					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "All Sides + Expand", value: "wx.ALL|wx.EXPAND" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
 				],
 				defaultValue: "wx.ALL|wx.EXPAND",
 			},
@@ -157,8 +161,10 @@ export const wxPythonDisplayWidgets: Record<string, WidgetDefinition> = {
 				label: "Sizer Flags",
 				type: "select",
 				options: [
-					{ label: "All + Expand", value: "wx.ALL|wx.EXPAND" },
 					{ label: "All Sides", value: "wx.ALL" },
+					{ label: "All Sides + Expand", value: "wx.ALL|wx.EXPAND" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
 				],
 				defaultValue: "wx.ALL|wx.EXPAND",
 			},
@@ -214,7 +220,8 @@ export const wxPythonDisplayWidgets: Record<string, WidgetDefinition> = {
 				type: "select",
 				options: [
 					{ label: "All Sides", value: "wx.ALL" },
-					{ label: "Center", value: "wx.ALL|wx.ALIGN_CENTER" },
+					{ label: "Top & Bottom", value: "wx.TOP|wx.BOTTOM" },
+					{ label: "Left & Right", value: "wx.LEFT|wx.RIGHT" },
 				],
 				defaultValue: "wx.ALL",
 			},

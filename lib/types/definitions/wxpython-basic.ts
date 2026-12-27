@@ -464,21 +464,10 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			sizerProportion: 1,
 			sizerFlag: "wx.ALL|wx.EXPAND",
 			sizerBorder: 5,
-			sizerOrientation: "wx.VERTICAL",
 			// Visual
 			bgColor: "#f0f0f0",
 		} as any,
 		properties: [
-			{
-				key: "sizerOrientation",
-				label: "Sizer Orientation",
-				type: "select",
-				options: [
-					{ label: "Vertical", value: "wx.VERTICAL" },
-					{ label: "Horizontal", value: "wx.HORIZONTAL" },
-				],
-				defaultValue: "wx.VERTICAL",
-			},
 			{
 				key: "sizerProportion",
 				label: "Proportion (0=fixed)",
@@ -529,7 +518,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			sizerAlign: "wx.ALIGN_CENTER_VERTICAL",
 			// Visual
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -544,12 +532,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Checked",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "variable",
-				label: "Variable Name",
-				type: "text",
-				defaultValue: "",
 			},
 			{
 				key: "command",
@@ -589,15 +571,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (SetForegroundColour)",
 				type: "color",
 				defaultValue: "#000000",
-			},
-			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
 			},
 			{
 				key: "fontSize",
@@ -652,7 +625,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			sizerAlign: "wx.ALIGN_CENTER_VERTICAL",
 			// Visual
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -714,15 +686,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#000000",
 			},
 			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
-			},
-			{
 				key: "fontSize",
 				label: "Font Size",
 				type: "number",
@@ -776,7 +739,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			// Visual
 			bgColor: "#e5e7eb",
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -791,12 +753,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Initially Pressed",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "variable",
-				label: "Variable Name",
-				type: "text",
-				defaultValue: "",
 			},
 			{
 				key: "command",
@@ -844,15 +800,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#000000",
 			},
 			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
-			},
-			{
 				key: "fontSize",
 				label: "Font Size",
 				type: "number",
@@ -878,7 +825,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -936,15 +882,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (SetForegroundColour)",
 				type: "color",
 				defaultValue: "#000000",
-			},
-			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
 			},
 			{
 				key: "fontSize",
@@ -1148,7 +1085,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -1215,15 +1151,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#000000",
 			},
 			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
-			},
-			{
 				key: "fontSize",
 				label: "Font Size",
 				type: "number",
@@ -1248,7 +1175,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -1308,15 +1234,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#000000",
 			},
 			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
-			},
-			{
 				key: "fontSize",
 				label: "Font Size",
 				type: "number",
@@ -1342,7 +1259,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "Default",
 			fontSize: 10,
 		} as any,
 		properties: [
@@ -1403,15 +1319,6 @@ export const wxPythonBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (SetForegroundColour)",
 				type: "color",
 				defaultValue: "#000000",
-			},
-			{
-				key: "font",
-				label: "Font Family (SetFont)",
-				type: "select",
-				options: [
-					{ label: "Default", value: "Default" },
-				],
-				defaultValue: "Default",
 			},
 			{
 				key: "fontSize",

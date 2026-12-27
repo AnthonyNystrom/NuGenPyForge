@@ -2,6 +2,7 @@
 import { Widget, Framework } from "@/lib/types/widget";
 import { v4 as uuidv4 } from "uuid";
 import { isWidgetSupported } from "@/lib/widgetCapabilities";
+import { withBounds } from "@/lib/widgetModel";
 
 export interface WidgetTemplate {
 	id: string;
@@ -2608,7 +2609,7 @@ export const WIDGET_TEMPLATES: WidgetTemplate[] = [
 				name: "search_title",
 				position: { x: 20, y: 20 },
 				size: { width: 560, height: 30 },
-				layout: { type: "place", x: 20, y: 30, width: 560, height: 30 },
+				layout: { type: "place", x: 20, y: 20, width: 560, height: 30 },
 				props: { text: "Search", fontSize: 16, fontWeight: "bold", anchor: "w" },
 				zIndex: 1,
 			},
@@ -3164,45 +3165,23 @@ export function isTemplateCompatible(template: WidgetTemplate, framework: Framew
 }
 
 /**
- * Convert template widgets to actual widgets with unique IDs
- * Resolves parentName references to actual parentId values
+ * Create widgets from a template, moved so the template's top-left corner is at
+ * (x, y). Names are the template's own: add them with widgetStore.insertWidgets,
+ * which makes them unique.
  */
-export function instantiateTemplate(template: WidgetTemplate, offsetX = 0, offsetY = 0): Widget[] {
-	// First pass: Create all widgets with UUIDs
-	const widgetsWithIds = template.widgets.map((w) => ({
-		...w,
-		id: uuidv4(),
-		position: {
-			x: w.position.x + offsetX,
-			y: w.position.y + offsetY,
-		},
-		layout: w.layout.type === "place"
-			? {
-					...w.layout,
-					x: w.layout.x + offsetX,
-					y: w.layout.y + offsetY,
-			  }
-			: w.layout,
-	}));
+export function instantiateTemplate(template: WidgetTemplate, x: number, y: number): Widget[] {
+	const left = Math.min(...template.widgets.map((w) => w.position.x));
+	const top = Math.min(...template.widgets.map((w) => w.position.y));
+	const ids = new Map<string, string>(template.widgets.map((w) => [w.name, uuidv4()]));
 
-	// Create name-to-id mapping
-	const nameToId = new Map<string, string>();
-	widgetsWithIds.forEach((widget, index) => {
-		const originalName = template.widgets[index].name;
-		if (originalName) {
-			nameToId.set(originalName, widget.id);
-		}
-	});
-
-	// Second pass: Resolve parentName to parentId
-	return widgetsWithIds.map((widget, index) => {
-		const originalWidget = template.widgets[index] as any;
-		if (originalWidget.parentName && nameToId.has(originalWidget.parentName)) {
-			return {
-				...widget,
-				parentId: nameToId.get(originalWidget.parentName),
-			};
-		}
-		return widget;
-	});
+	return template.widgets.map(({ parentName, ...widget }) =>
+		withBounds(
+			{
+				...structuredClone(widget),
+				id: ids.get(widget.name)!,
+				parentId: parentName ? ids.get(parentName) : undefined,
+			},
+			{ x: widget.position.x - left + x, y: widget.position.y - top + y },
+		),
+	);
 }

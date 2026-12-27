@@ -948,7 +948,7 @@ export const customtkinterBasicWidgets: Record<string, WidgetDefinition> = {
 		type: "switch",
 		label: "Switch",
 		icon: "ToggleLeft",
-		defaultSize: { width: 80, height: 32 },
+		defaultSize: { width: 120, height: 32 },
 		defaultProps: {
 			text: "Switch",
 			checked: false,

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { X, Search, Command } from "lucide-react";
+import { X, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface PaletteCommand {
@@ -204,13 +204,13 @@ export function useCommandPalette() {
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			// Ctrl+Shift+P or Cmd+Shift+P
-			if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "P") {
+			if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "p") {
 				e.preventDefault();
 				setIsOpen(true);
 			}
 
 			// Ctrl+K or Cmd+K (alternative)
-			if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+			if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
 				e.preventDefault();
 				setIsOpen(true);
 			}

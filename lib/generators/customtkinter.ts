@@ -1,141 +1,560 @@
 // CustomTkinter code generator
-import { Widget, GeneratorOptions } from "@/lib/types";
-import { normalizeWidgetNames } from "@/lib/pythonNames";
-import { generateGenericParameters, escapePyString } from "./propertyFormatter";
-import type { SpecialCasesMap } from "./propertyFormatter";
-import { ctkEventMap } from "@/lib/events/customtkinter-events";
+import type { GeneratorOptions, Widget } from "@/lib/types";
+import { region } from "@/lib/codeMerge";
+import { escapePyString } from "./propertyFormatter";
+import { behindOf, readableOn, withReadableText } from "./backdrop";
+import { normalizeWidgets } from "./handlers";
+import { py, pyList, textColor } from "./props";
+import {
+	ANCHORS, CURSORS, TREE_VIRTUAL_EVENTS, TkForm, TkWidget, oneOf, quoted, radioValue, variableName,
+	type Option, type TkFlavor,
+} from "./tkCommon";
 
-/** Check if a color value is valid (not transparent or empty) */
-function isValidColor(color: unknown): color is string {
-	return typeof color === 'string' && color !== '' && color !== 'transparent';
-}
-
-/**
- * Property name mappings for CustomTkinter
- * Maps generic property names to CTk-specific names
- */
-const CTK_PROPERTY_MAP: Record<string, string> = {
-	bgColor: "fg_color",
-	fgColor: "text_color",
-	backgroundColor: "fg_color",
-	foregroundColor: "text_color",
-	textColor: "text_color",
-	borderColor: "border_color",
-	borderWidth: "border_width",
-	placeholder: "placeholder_text",
+const CUSTOMTKINTER: TkFlavor = {
+	window: "self",
+	configure: "configure",
+	background: "fg_color",
+	commandEvents: {
+		button: ["click"],
+		checkbox: ["click", "toggle"],
+		toggle: ["click", "toggle"],
+		switch: ["click", "toggle"],
+		radio: ["click", "select"],
+		slider: ["value_change"],
+		combobox: ["select"],
+		optionmenu: ["select"],
+		segmentedbutton: ["value_change", "select"],
+		messagebox: ["click"],
+	},
+	valueCommands: new Set(["slider", "combobox", "optionmenu", "segmentedbutton"]),
+	virtualEvents: TREE_VIRTUAL_EVENTS,
 };
 
-/**
- * Generate CustomTkinter widget properties using generic system
- */
-function generateCTkProperties(
-	widget: Widget,
-	indent: string,
-	specialCases: string[]
-): string[] {
-	const lines: string[] = [];
-	const genericParams = generateGenericParameters(widget, 'customtkinter', {
-		[widget.type]: specialCases
-	});
+/** Widgets whose bind() raises NotImplementedError. */
+const NO_BIND = new Set(["segmentedbutton", "notebook"]);
 
-	// Convert to CustomTkinter format and map property names
-	genericParams.forEach(param => {
-		const eqIdx = param.indexOf('=');
-		if (eqIdx === -1) return;
-		const key = param.substring(0, eqIdx);
-		const value = param.substring(eqIdx + 1);
-		const ctkKey = CTK_PROPERTY_MAP[key] || key;
-		lines.push(`${indent}${ctkKey}=${value},`);
-	});
+const PARENT = "self";
 
-	return lines;
+/** Font tuple: ("Arial", 13, "bold"). CustomTkinter needs a family and a size. */
+function font(w: TkWidget, underline = false): string | undefined {
+	const f = w.p.font();
+	if (!f && !underline) return undefined;
+	// CustomTkinter passes on the styles one by one: "bold underline" would be a single, unknown one.
+	const styles = [...(f?.bold ? ["bold"] : []), ...(underline ? ["underline"] : [])];
+	return `(${[py(f?.family ?? "Arial"), f?.size ?? 13, ...styles.map(py)].join(", ")})`;
 }
 
-/**
- * Generate layout code for a widget based on its layout type
- *
- * IMPORTANT: CustomTkinter requires width/height to be passed to the widget constructor,
- * NOT to the .place() method. Only x and y are allowed in .place()
- */
-function generateWidgetLayout(widget: Widget, widgetName: string): string {
-	const { layout } = widget;
-
-	if (layout.type === "place") {
-		const options: string[] = [];
-		options.push(`x=${Math.round(layout.x)}`);
-		options.push(`y=${Math.round(layout.y)}`);
-		// CustomTkinter does NOT allow width/height in .place() - they must be in constructor
-		// if (layout.width) options.push(`width=${layout.width}`);
-		// if (layout.height) options.push(`height=${layout.height}`);
-		return `        self.${widgetName}.place(${options.join(", ")})`;
-	}
-
-	if (layout.type === "grid") {
-		const options: string[] = [];
-		options.push(`row=${layout.row}`);
-		options.push(`column=${layout.column}`);
-		if (layout.rowspan && layout.rowspan > 1)
-			options.push(`rowspan=${layout.rowspan}`);
-		if (layout.columnspan && layout.columnspan > 1)
-			options.push(`columnspan=${layout.columnspan}`);
-		if (layout.sticky) options.push(`sticky="${layout.sticky}"`);
-		if (layout.padx) options.push(`padx=${layout.padx}`);
-		if (layout.pady) options.push(`pady=${layout.pady}`);
-		if (layout.ipadx) options.push(`ipadx=${layout.ipadx}`);
-		if (layout.ipady) options.push(`ipady=${layout.ipady}`);
-		return `        self.${widgetName}.grid(${options.join(", ")})`;
-	}
-
-	if (layout.type === "pack") {
-		const options: string[] = [];
-		if (layout.side) options.push(`side="${layout.side}"`);
-		if (layout.fill) options.push(`fill="${layout.fill}"`);
-		if (layout.expand !== undefined)
-			options.push(`expand=${layout.expand ? "True" : "False"}`);
-		if (layout.padx) options.push(`padx=${layout.padx}`);
-		if (layout.pady) options.push(`pady=${layout.pady}`);
-		if (layout.ipadx) options.push(`ipadx=${layout.ipadx}`);
-		if (layout.ipady) options.push(`ipady=${layout.ipady}`);
-		if (layout.anchor) options.push(`anchor="${layout.anchor}"`);
-		return `        self.${widgetName}.pack(${options.join(", ")})`;
-	}
-
-	return "";
+function size(w: TkWidget): Option[] {
+	return [
+		["width", w.width],
+		["height", w.height],
+		surroundings(w),
+	];
 }
 
-/**
- * Look up the correct CTk event binding for a handler name.
- */
-function getCTkBindingForHandler(
-	handlerName: string,
-	widgetName: string
-): { binding: string; bindingType: string; signature: string } | null {
-	const suffix = handlerName.replace(`on_${widgetName}_`, '');
-	const key = `on_${suffix}`;
-	const entry = ctkEventMap[key];
-	if (!entry) return null;
-	if (entry.binding.startsWith("N/A")) return null;
-	return { binding: entry.binding, bindingType: entry.bindingType || "bind", signature: entry.signature };
+/** Color of the corners outside a rounded shape, and behind text. */
+function surroundings(w: TkWidget): Option {
+	return ["bg_color", quoted(behindOf(w.widget))];
+}
+
+/** Background, text colour and font. */
+function look(w: TkWidget): Option[] {
+	return [
+		["fg_color", quoted(w.p.color("bgColor"))],
+		["text_color", quoted(textColor(w.p))],
+		["font", font(w)],
+	];
+}
+
+/** Corner and border options; `borderWidth`/`borderColor` are the names some widgets use for them. */
+function shape(w: TkWidget): Option[] {
+	return [
+		["corner_radius", w.p.integer("corner_radius")],
+		["border_width", w.p.integer("border_width") ?? w.p.integer("borderWidth")],
+		["border_color", quoted(w.p.color("border_color") ?? w.p.color("borderColor"))],
+	];
+}
+
+/** Colour properties that carry the name of their option. */
+function colors(w: TkWidget, ...names: string[]): Option[] {
+	return names.map((name) => [name, quoted(w.p.color(name))]);
+}
+
+/** A picture as wide as the widget, or an icon next to its text. */
+function photo(w: TkWidget, key: string, beside: boolean): string | undefined {
+	const source = w.p.text(key);
+	if (!source) return undefined;
+	const icon = Math.max(8, Math.min(w.width, w.height) - 10);
+	const measure = beside ? `${icon}, ${icon}` : `${w.width}, ${w.height}`;
+	return w.image(source, (image) => `ctk.CTkImage(${image}, size=(${measure}))`);
+}
+
+function entry(w: TkWidget, target: string, width: number, options: Option[] = []) {
+	w.form.create(target, "ctk.CTkEntry", PARENT, [
+		["width", width],
+		["height", w.height],
+		surroundings(w),
+		["placeholder_text", quoted(w.p.text("placeholder"))],
+		["placeholder_text_color", quoted(w.p.color("placeholder_text_color"))],
+		...look(w),
+		...shape(w),
+		...options,
+	]);
+}
+
+function buildWidget(w: TkWidget) {
+	const { form, p, ref, widget, width, height } = w;
+	const { x, y } = widget.position;
+	const place = (target = ref) => form.place(target, widget, false);
+
+	switch (widget.type) {
+		case "button": {
+			const picture = photo(w, "image", true);
+			const padding = p.integer("padding");
+			form.create(ref, "ctk.CTkButton", PARENT, [
+				["text", py(p.text("text") ?? "Button")],
+				...size(w),
+				["image", picture],
+				...look(w),
+				...shape(w),
+				...colors(w, "hover_color", "text_color_disabled"),
+				["border_spacing", padding !== undefined && padding !== 8 && padding >= 0 ? padding : undefined],
+				["hover", p.bool("hover") === false ? "False" : undefined],
+				["state", oneOf(p.text("state"), "disabled")],
+				["cursor", oneOf(p.text("cursor"), CURSORS)],
+				["command", w.command()],
+			]);
+			return place();
+		}
+
+		case "label":
+		case "statusbar": {
+			const isStatus = widget.type === "statusbar";
+			const picture = photo(w, "image", false);
+			form.create(ref, "ctk.CTkLabel", PARENT, [
+				["text", py(isStatus ? w.statusText() : (p.text("text") ?? "Label"))],
+				...size(w),
+				["image", picture],
+				...look(w),
+				["corner_radius", p.integer("corner_radius")],
+				["anchor", isStatus ? '"w"' : oneOf(p.text("anchor"), ANCHORS)],
+				["justify", oneOf(p.text("justify"), "left center right")],
+				["cursor", oneOf(p.text("cursor"), CURSORS)],
+			]);
+			return place();
+		}
+
+		case "image": {
+			const picture = photo(w, "imageSrc", false);
+			form.create(ref, "ctk.CTkLabel", PARENT, [
+				["text", picture ? '""' : '"[Image]"'],
+				["image", picture],
+				...size(w),
+				["fg_color", quoted(p.color("bgColor"))],
+			]);
+			return place();
+		}
+
+		case "entry":
+		case "passwordinput":
+			entry(w, ref, width, [
+				["show", widget.type === "passwordinput" ? '"*"' : quoted(p.text("show"))],
+				["state", oneOf(p.text("state"), "disabled")],
+				["cursor", oneOf(p.text("cursor"), CURSORS)],
+			]);
+			return place();
+
+		case "spinbox":
+		case "doublespinbox": {
+			form.line("# CustomTkinter has no spinbox, so this is an entry for a number");
+			const from = p.number("from") ?? 0;
+			entry(w, ref, width);
+			place();
+			form.line(`# Allowed values: ${from} to ${p.number("to") ?? 100}`);
+			form.line(`${ref}.insert(0, ${py(p.text("value") ?? String(from))})`);
+			return;
+		}
+
+		case "frame":
+			form.create(ref, "ctk.CTkFrame", PARENT, [
+				...size(w),
+				["fg_color", quoted(p.color("bgColor"))],
+				...shape(w),
+			]);
+			return place();
+
+		case "labelframe":
+			form.create(ref, "ctk.CTkFrame", PARENT, [
+				...size(w),
+				["fg_color", quoted(p.color("bgColor"))],
+				...shape(w),
+			]);
+			place();
+			// Drawn inside the frame, so it needs no geometry manager of its own.
+			form.create(`${ref}_label`, "ctk.CTkLabel", ref, [
+				["text", py(p.text("labelText") ?? "Group")],
+				["font", font(w)],
+				["height", 20],
+			]);
+			form.placeAt(`${ref}_label`, 12, 4);
+			return;
+
+		case "checkbox":
+		case "toggle":
+		case "switch":
+		case "radio": {
+			const isRadio = widget.type === "radio";
+			const isSwitch = widget.type === "switch" || widget.type === "toggle";
+			form.create(ref, isRadio ? "ctk.CTkRadioButton" : isSwitch ? "ctk.CTkSwitch" : "ctk.CTkCheckBox", PARENT, [
+				["text", py(p.text("text") ?? (isRadio ? "Radio Option" : isSwitch ? "" : "Checkbox"))],
+				...size(w),
+				["variable", `self.${variableName(widget)}`],
+				["value", isRadio ? py(radioValue(widget)) : undefined],
+				...look(w),
+				["corner_radius", p.integer("corner_radius")],
+				...(isRadio
+					? ([
+							["border_width_checked", p.integer("border_width_checked")],
+							["border_width_unchecked", p.integer("border_width_unchecked")],
+						] as Option[])
+					: ([["border_width", isSwitch ? undefined : p.integer("border_width")]] as Option[])),
+				...(isSwitch
+					? ([
+							["switch_width", p.integer("switch_width")],
+							["switch_height", p.integer("switch_height")],
+							...colors(w, "button_color", "button_hover_color", "progress_color"),
+						] as Option[])
+					: colors(w, "hover_color", "border_color", ...(isRadio ? [] : ["checkmark_color"]))),
+				["command", w.command()],
+			]);
+			return place();
+		}
+
+		case "combobox": {
+			const values = p.list("values", ["Option 1", "Option 2", "Option 3"]);
+			form.create(ref, "ctk.CTkComboBox", PARENT, [
+				["values", pyList(values)],
+				...size(w),
+				...look(w),
+				...shape(w),
+				...colors(w, "button_color", "dropdown_fg_color", "dropdown_text_color", "dropdown_hover_color"),
+				["command", w.command()],
+			]);
+			place();
+			if (values.length > 0) form.line(`${ref}.set(${py(values[0])})  # Set initial value`);
+			// Last, because set() has no effect on a disabled combobox.
+			const state = oneOf(p.text("state"), "readonly disabled");
+			if (state) form.line(`${ref}.configure(state=${state})`);
+			return;
+		}
+
+		case "optionmenu":
+			form.create(ref, "ctk.CTkOptionMenu", PARENT, [
+				["values", pyList(p.list("values", ["Option 1", "Option 2", "Option 3"]))],
+				...size(w),
+				...look(w),
+				["corner_radius", p.integer("corner_radius")],
+				["command", w.command()],
+			]);
+			form.line(`${ref}.set(${py(p.text("selected") ?? p.list("values", ["Option 1"])[0] ?? "")})`);
+			return place();
+
+		case "segmentedbutton":
+			form.create(ref, "ctk.CTkSegmentedButton", PARENT, [
+				["values", pyList(p.list("values", ["Segment 1", "Segment 2", "Segment 3"]))],
+				...size(w),
+				...look(w),
+				["selected_color", quoted(p.color("selectedColor"))],
+				["command", w.command()],
+			]);
+			form.line(`${ref}.set(${py(p.text("selected") ?? p.list("values", ["Segment 1"])[0] ?? "")})`);
+			return place();
+
+		case "textarea":
+			form.create(ref, "ctk.CTkTextbox", PARENT, [
+				...size(w),
+				["wrap", oneOf(p.text("wrap"), "none char word")],
+				...look(w),
+				...shape(w),
+				["state", oneOf(p.text("state"), "disabled")],
+			]);
+			return place();
+
+		case "progressbar":
+		case "activityindicator": {
+			const isActivity = widget.type === "activityindicator";
+			const mode = p.choice("mode", ["determinate", "indeterminate"]) ?? (isActivity ? "indeterminate" : "determinate");
+			const maximum = p.number("maximum") || 100;
+			form.create(ref, "ctk.CTkProgressBar", PARENT, [
+				...size(w),
+				["mode", py(mode)],
+				["fg_color", quoted(p.color("bgColor"))],
+				["progress_color", quoted(p.color("progress_color") ?? p.color("progressColor"))],
+				...shape(w),
+			]);
+			place();
+			if (mode === "determinate") form.line(`${ref}.set(0)  # From 0.0 to 1.0: set(value / ${maximum})`);
+			else if (p.bool("running") !== false) form.line(`${ref}.start()  # Call stop() to end the animation`);
+			return;
+		}
+
+		case "slider": {
+			const from = p.number("from") ?? 0;
+			const to = p.number("to") ?? 100;
+			form.create(ref, "ctk.CTkSlider", PARENT, [
+				...size(w),
+				["from_", Math.min(from, to)],
+				["to", from === to ? to + 1 : Math.max(from, to)],
+				["orientation", p.text("orient") === "vertical" ? '"vertical"' : '"horizontal"'],
+				["fg_color", quoted(p.color("bgColor"))],
+				["corner_radius", p.integer("corner_radius")],
+				...colors(w, "button_color", "button_hover_color", "progress_color"),
+				["command", w.command()],
+			]);
+			return place();
+		}
+
+		case "listbox": {
+			form.line("# CustomTkinter has no listbox, so the items are buttons in a scrollable frame");
+			// The scrollbar and padding come on top of the size given here.
+			form.create(ref, "ctk.CTkScrollableFrame", PARENT, [
+				["width", Math.max(20, width - 22)],
+				["height", Math.max(20, height - 12)],
+				surroundings(w),
+				["fg_color", quoted(p.color("bgColor"))],
+			]);
+			place();
+			const itemColor = p.color("fgColor") ?? (p.color("bgColor") && readableOn(p.color("bgColor")!));
+			const items = p.list("items", ["Item 1", "Item 2", "Item 3"]);
+			const selected = w.take(["select"], "item");
+			form.line(`for item in ${pyList(items)}:`);
+			form.line(`    ctk.CTkButton(`);
+			form.line(`        ${ref}, text=item, anchor="w", fg_color="transparent",`);
+			// A button's own text color is meant for a colored button.
+			form.line(`        text_color=${quoted(itemColor) ?? '("black", "white")'},`);
+			if (font(w)) form.line(`        font=${font(w)},`);
+			if (selected.length > 0) {
+				form.line(`        command=lambda item=item: (${selected.map((h) => `self.${h}(item)`).join(", ")}),`);
+			}
+			form.line(`    ).pack(fill="x")`);
+			return;
+		}
+
+		case "canvas":
+			form.create(ref, "tk.Canvas", PARENT, [
+				["bg", quoted(p.color("canvasBgColor"))],
+				["highlightthickness", p.integer("borderWidth")],
+				["highlightbackground", quoted(p.color("borderColor"))],
+			]);
+			return form.place(ref, widget, true);
+
+		case "menubar":
+			return w.menubar([
+				["bg", quoted(p.color("bgColor"))],
+				["fg", quoted(p.color("fgColor"))],
+				["font", font(w)],
+			]);
+
+		case "table":
+		case "treeview":
+			return w.tree(PARENT, font(w));
+
+		case "notebook": {
+			const changed = w.take(["tab_change"], "tab");
+			form.create(ref, "ctk.CTkTabview", PARENT, [
+				...size(w),
+				["fg_color", quoted(p.color("bgColor"))],
+				...shape(w),
+				...colors(w, "segmented_button_fg_color", "segmented_button_selected_color"),
+				[
+					"command",
+					changed.length > 0 ? `lambda: (${changed.map((h) => `self.${h}(${ref}.get())`).join(", ")})` : undefined,
+				],
+			]);
+			place();
+			for (const tab of new Set(p.list("tabs", ["Tab 1", "Tab 2", "Tab 3"]))) form.line(`${ref}.add(${py(tab)})`);
+			return;
+		}
+
+		case "scrollframe":
+			form.create(ref, "ctk.CTkScrollableFrame", PARENT, [
+				// The scrollbar and padding come on top of the size given here.
+				["width", Math.max(20, width - 22)],
+				["height", Math.max(20, height - 12)],
+				["fg_color", quoted(p.color("bgColor"))],
+				...shape(w),
+				...colors(w, "scrollbar_button_color", "scrollbar_button_hover_color"),
+			]);
+			return place();
+
+		case "panedwindow": {
+			form.line("# CustomTkinter has no paned window, so this is a frame with two fixed panes");
+			const vertical = (p.text("orientation") ?? p.text("orient")) === "vertical";
+			const gap = Math.max(0, p.integer("sashWidth") ?? 4);
+			form.create(ref, "ctk.CTkFrame", PARENT, [...size(w), ["fg_color", quoted(p.color("bgColor"))]]);
+			place();
+			const paneWidth = vertical ? width - 8 : Math.floor((width - 8 - gap) / 2);
+			const paneHeight = vertical ? Math.floor((height - 8 - gap) / 2) : height - 8;
+			form.line(`${ref}_pane1 = ctk.CTkFrame(${ref}, width=${paneWidth}, height=${paneHeight})`);
+			form.placeAt(`${ref}_pane1`, 4, 4);
+			form.line(`${ref}_pane2 = ctk.CTkFrame(${ref}, width=${paneWidth}, height=${paneHeight})`);
+			form.placeAt(`${ref}_pane2`, vertical ? 4 : 4 + paneWidth + gap, vertical ? 4 + paneHeight + gap : 4);
+			return;
+		}
+
+		case "toolbar": {
+			form.create(ref, "ctk.CTkFrame", PARENT, [...size(w), ["fg_color", quoted(p.color("bgColor"))]]);
+			place();
+			let offset = 4;
+			for (const item of w.toolbarItems()) {
+				if (!item) {
+					form.line(`ttk.Separator(${ref}, orient="vertical").place(x=${offset}, y=4, height=${height - 8})`);
+					offset += 8;
+					continue;
+				}
+				const itemWidth = Math.max(50, item.label.length * 8 + 12);
+				form.create("", `ctk.CTkButton`, ref, [
+					["text", py(item.label)],
+					["width", itemWidth],
+					["height", height - 8],
+					["fg_color", '"transparent"'],
+					["text_color", quoted(p.color("fgColor") ?? (p.color("bgColor") && readableOn(p.color("bgColor")!))) ?? '("black", "white")'],
+					["font", font(w)],
+					["command", item.command],
+				]);
+				form.lines[form.lines.length - 1] += `.place(x=${offset}, y=4)`;
+				offset += itemWidth + 4;
+			}
+			return;
+		}
+
+		case "messagebox":
+		case "colorpicker": {
+			const isMessage = widget.type === "messagebox";
+			const command = isMessage ? w.messageBox() : w.colorCommand();
+			form.create(ref, "ctk.CTkButton", PARENT, [
+				["text", py(p.text("text") ?? (isMessage ? "Show Message" : "Choose Color"))],
+				...size(w),
+				...look(w),
+				...shape(w),
+				["command", command],
+			]);
+			return place();
+		}
+
+		case "filepicker":
+		case "datepicker": {
+			const isFile = widget.type === "filepicker";
+			const button = isFile ? 72 : 32;
+			entry(w, `${ref}_entry`, width - button - 4);
+			form.placeAt(`${ref}_entry`, x, y);
+			form.line(`${ref} = ${ref}_entry`);
+			form.create(`${ref}_btn`, "ctk.CTkButton", PARENT, [
+				["text", isFile ? '"Browse"' : '"\\u25BC"'],
+				["width", button],
+				["height", height],
+				["command", isFile ? w.browseCommand() : w.todayCommand()],
+			]);
+			form.placeAt(`${ref}_btn`, x + width - button, y);
+			return;
+		}
+
+		case "timepicker":
+			entry(w, ref, width, [["justify", '"center"']]);
+			place();
+			form.line(`${ref}.insert(0, ${w.currentTime()})`);
+			return;
+
+		case "hyperlink":
+			form.create(ref, "ctk.CTkLabel", PARENT, [
+				["text", py(p.text("text") ?? "Click here")],
+				...size(w),
+				["fg_color", quoted(p.color("bgColor"))],
+				["text_color", py(p.color("fgColor") ?? "#3b82f6")],
+				["font", font(w, true)],
+				["cursor", '"hand2"'],
+			]);
+			place();
+			return w.openOnClick();
+
+		case "timer":
+			form.create(ref, "ctk.CTkLabel", PARENT, [
+				["text", py(p.text("text") ?? "00:00:00")],
+				...size(w),
+				...look(w),
+			]);
+			place();
+			return w.startTimer();
+
+		case "led":
+			return w.led(PARENT);
+
+		case "separator": {
+			const vertical = p.text("orientation") === "vertical";
+			form.create(ref, "ctk.CTkFrame", PARENT, [
+				["width", vertical ? 2 : width],
+				["height", vertical ? height : 2],
+				["fg_color", quoted(p.color("bgColor"))],
+			]);
+			return place();
+		}
+
+		case "scrollbar":
+			form.create(ref, "ctk.CTkScrollbar", PARENT, [
+				...size(w),
+				["orientation", p.text("orientation") === "horizontal" ? '"horizontal"' : '"vertical"'],
+				["fg_color", quoted(p.color("bgColor"))],
+			]);
+			form.line(`# Connect it: ${ref}.configure(command=self.other.yview) and self.other.configure(yscrollcommand=${ref}.set)`);
+			return place();
+
+		// Not in the CustomTkinter palette, but a design can bring them along from another framework.
+		case "chart":
+		case "webview":
+		case "calendar": {
+			const library = { chart: "matplotlib", webview: "tkinterweb", calendar: "tkcalendar" }[widget.type];
+			const title = p.text("chartTitle") ?? p.text("url") ?? widget.type;
+			form.line(`# CustomTkinter has no ${widget.type}; this is a placeholder for one from: pip install ${library}`);
+			form.create(ref, "ctk.CTkLabel", PARENT, [["text", py(title)], ...size(w), ["fg_color", quoted(p.color("bgColor"))]]);
+			return place();
+		}
+
+		default:
+			form.line(`# WARNING: Widget type '${widget.type}' is not supported by CustomTkinter`);
+	}
 }
 
 export function generateCustomTkinterCode(
 	widgets: Widget[],
 	options: GeneratorOptions,
 ): string {
-	widgets = normalizeWidgetNames(widgets);
+	const readable = withReadableText(normalizeWidgets(widgets, "customtkinter", options), "#000000");
+	widgets = readable.widgets;
 	const lines: string[] = [];
-	const usesPIL = options.icon || widgets.some((w) => w.type === "image" || (w.props.image && typeof w.props.image === 'string' && w.props.image !== ''));
-	const usesFiledialog = widgets.some((w) => w.type === "filepicker");
-	const usesColorchooser = widgets.some((w) => w.type === "colorpicker");
-	const usesWebbrowser = widgets.some((w) => w.type === "hyperlink") ||
-		widgets.some(w => w.events && Object.values(w.events).some(code => code && code.includes("webbrowser")));
+	const form = new TkForm(CUSTOMTKINTER, widgets);
+	for (const widget of widgets) {
+		form.line("");
+		form.line(`# ${widget.name}`);
+		const w = new TkWidget(form, widget);
+		buildWidget(w);
+		if (!NO_BIND.has(widget.type)) w.bindRemaining();
+	}
+	const methods = form.methodLines();
+	if (options.icon) {
+		form.imports.add("import base64");
+		form.imports.add("from io import BytesIO");
+		form.imports.add("from PIL import Image, ImageTk");
+	}
+	if (widgets.some((w) => Object.values(w.events ?? {}).some((code) => code?.includes("webbrowser")))) {
+		form.imports.add("import webbrowser");
+	}
 
 	// Imports
 	lines.push('"""');
 	lines.push("CustomTkinter is a modern UI library for Python.");
 	lines.push("Install it with: pip install customtkinter");
 	lines.push("Documentation: https://customtkinter.tomschimansky.com/");
-	if (usesPIL) {
+	if (form.imports.has("from PIL import Image, ImageTk")) {
 		lines.push("");
 		lines.push(
 			"Check that Pillow is installed (usually comes with customtkinter):",
@@ -147,21 +566,23 @@ export function generateCustomTkinterCode(
 	lines.push("");
 	lines.push("import customtkinter as ctk");
 	lines.push("import tkinter as tk");
-	if (usesPIL) {
-		lines.push("from PIL import Image");
-	}
-	if (usesFiledialog) {
-		lines.push("from tkinter import filedialog");
-	}
-	if (usesColorchooser) {
-		lines.push("from tkinter import colorchooser");
-	}
-	if (usesWebbrowser) {
-		lines.push("import webbrowser");
-	}
+	lines.push(...form.imports);
 	lines.push("from tkinter import ttk");
 	lines.push("from tkinter import messagebox");
 	lines.push("");
+	// Add cross-form imports
+	if (options.siblingForms && options.siblingForms.length > 0) {
+		lines.push(
+			...region("forms", [
+				"# Other forms in this project",
+				...options.siblingForms.map(
+					(form) => `from ${form.pyFileName.replace(/\.py$/, "")} import ${form.className}`,
+				),
+			]),
+		);
+		lines.push("");
+	}
+
 	lines.push("# Set appearance mode and default color theme");
 	lines.push(
 		'ctk.set_appearance_mode("System")  # Modes: "System", "Dark", "Light"',
@@ -171,16 +592,6 @@ export function generateCustomTkinterCode(
 	);
 	lines.push("");
 	lines.push("");
-
-	// Add cross-form imports
-	if (options.siblingForms && options.siblingForms.length > 0) {
-		lines.push("# Other forms in this project");
-		for (const form of options.siblingForms) {
-			const moduleName = form.pyFileName.replace(/\.py$/, "");
-			lines.push(`from ${moduleName} import ${form.className}`);
-		}
-		lines.push("");
-	}
 
 	// Class definition
 	if (options.isMainForm === false) {
@@ -193,6 +604,7 @@ export function generateCustomTkinterCode(
 		lines.push("        super().__init__()");
 	}
 	lines.push(`        self.title("${escapePyString(options.windowTitle)}")`);
+	lines.push("        # @NgPyForge:setup-begin");
 	lines.push(
 		`        self.geometry("${options.windowSize.width}x${options.windowSize.height}")`,
 	);
@@ -205,9 +617,6 @@ export function generateCustomTkinterCode(
 		lines.push("        try:");
 		lines.push("            import ctypes");
 		lines.push("            import sys");
-		lines.push("            import base64");
-		lines.push("            from io import BytesIO");
-		lines.push("            from PIL import Image, ImageTk");
 		lines.push("            if sys.platform == 'win32':");
 		lines.push("                # Fix taskbar icon on Windows");
 		lines.push(
@@ -228,37 +637,7 @@ export function generateCustomTkinterCode(
 		lines.push('            print(f"Failed to set icon: {e}")');
 		lines.push("        ");
 	}
-
-	lines.push("        # Initialize variables");
-
-	// Generate variables for checkboxes, toggles, and radios
-	const checkboxVars = new Set<string>();
-	const toggleVars = new Set<string>();
-	const radioVars = new Set<string>();
-
-	widgets.forEach((widget) => {
-		if (widget.type === "checkbox") {
-			const varName = (widget.props.variable as string) || `${widget.name}_var`;
-			if (!checkboxVars.has(varName)) {
-				checkboxVars.add(varName);
-				lines.push(`        self.${varName} = ctk.BooleanVar()`);
-			}
-		}
-		if (widget.type === "toggle" || widget.type === "switch") {
-			const varName = (widget.props.variable as string) || `${widget.name}_var`;
-			if (!toggleVars.has(varName)) {
-				toggleVars.add(varName);
-				lines.push(`        self.${varName} = ctk.BooleanVar()`);
-			}
-		}
-		if (widget.type === "radio") {
-			const varName = (widget.props.variable as string) || `${widget.name}_var`;
-			if (!radioVars.has(varName)) {
-				radioVars.add(varName);
-				lines.push(`        self.${varName} = ctk.StringVar()`);
-			}
-		}
-	});
+	lines.push("        # @NgPyForge:setup-end");
 
 	lines.push("        ");
 	lines.push("        # Create widgets");
@@ -268,29 +647,10 @@ export function generateCustomTkinterCode(
 	lines.push('        """Create and place all widgets"""');
 	lines.push("        # @NgPyForge:widget-begin");
 
-	// Generate widget creation code
-	widgets.forEach((widget) => {
-		lines.push("        ");
-		lines.push(`        # ${widget.name}`);
-		lines.push(...generateCustomTkinterWidget(widget));
-		// Emit bind calls for widget.events using event map lookup
-		if (widget.events) {
-			Object.keys(widget.events).forEach((handlerName: string) => {
-				const info = getCTkBindingForHandler(handlerName, widget.name);
-				if (!info) return; // Skip unknown or N/A events
-				if (info.bindingType === "command") {
-					// command= events are set in the widget constructor
-					return;
-				}
-				// Use .bind() with the correct Tk event string
-				if (info.signature.includes("event")) {
-					lines.push(`        self.${widget.name}.bind("${info.binding}", self.${handlerName})`);
-				} else {
-					lines.push(`        self.${widget.name}.bind("${info.binding}", lambda e: self.${handlerName}())`);
-				}
-			});
-		}
-	});
+	const setup = new TkForm(CUSTOMTKINTER, widgets);
+	if (readable.ground) setup.line(`self.configure(fg_color="${readable.ground}")`);
+	setup.createVariables("ctk");
+	lines.push(...setup.lines, ...form.lines);
 
 	if (widgets.length === 0) {
 		lines.push("        pass  # Add your widgets here");
@@ -307,125 +667,7 @@ export function generateCustomTkinterCode(
 	lines.push("    # ==========================================");
 	lines.push("    ");
 
-	// Collect custom event handlers from widget.events
-	const customHandlers = new Map<string, string>(); // handler name -> Python code
-	widgets.forEach((widget) => {
-		if (widget.events) {
-			Object.entries(widget.events).forEach(([eventName, code]) => {
-				if (code && code.trim()) {
-					customHandlers.set(eventName, code);
-				}
-			});
-		}
-	});
-
-	// Collect all event handler names that need stubs
-	const commands = new Set<string>();
-	widgets.forEach((widget) => {
-		const hasEvents = widget.events && Object.keys(widget.events).length > 0;
-		const command = widget.props.command as string;
-		const hasCommand = command && command.trim();
-		if (hasCommand) {
-			commands.add(command);
-		} else if (hasEvents && ["button", "checkbox", "radio", "switch"].includes(widget.type)) {
-			// Widget has events defined in Event Editor but no explicit command prop —
-			// wire the default handler name so command= has a target
-			commands.add(`on_${widget.name}_click`);
-		} else if (hasEvents && widget.type === "toggle") {
-			commands.add(`on_${widget.name}_toggle`);
-		}
-		// Basic widgets with NO events AND NO command: skip entirely (no auto-wiring)
-		// Specialized widgets always get stubs (their whole purpose is the handler)
-		if (!hasEvents && widget.type === "messagebox") {
-			commands.add(`on_${widget.name}_click`);
-		}
-		if (!hasEvents && widget.type === "filepicker") {
-			commands.add(`on_${widget.name}_browse`);
-		}
-		if (!hasEvents && widget.type === "colorpicker") {
-			commands.add(`on_${widget.name}_pick`);
-		}
-		if (!hasEvents && widget.type === "datepicker") {
-			commands.add(`on_${widget.name}_pick`);
-		}
-		if (!hasEvents && widget.type === "hyperlink") {
-			commands.add(`on_${widget.name}_click`);
-		}
-		if (!hasEvents && widget.type === "timer") {
-			commands.add(`on_${widget.name}_tick`);
-		}
-		if (!hasEvents && widget.type === "toolbar") {
-			const toolbarItems = ((widget.props.toolbarItems as string) || "New,Open,Save")
-				.split(",").map((s: string) => s.trim()).filter((s: string) => s && s !== "|");
-			toolbarItems.forEach((item: string) => {
-				commands.add(`on_${widget.name}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`);
-			});
-		}
-		if (!hasEvents && widget.type === "menubar") {
-			const menus = ((widget.props.menus as string) || "File,Edit,View,Help")
-				.split(",").map((s: string) => s.trim());
-			menus.forEach((menu: string) => {
-				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
-				commands.add(`on_${widget.name}_${menuVar}_item`);
-			});
-		}
-		// Add all widget.events handlers to commands set
-		if (widget.events) {
-			Object.keys(widget.events).forEach((handlerName: string) => {
-				commands.add(handlerName);
-			});
-		}
-	});
-
-	// Generate event handlers: use custom code if available, otherwise generate stub
-	commands.forEach((command) => {
-		if (customHandlers.has(command)) {
-			const customCode = customHandlers.get(command)!;
-			// Detect whether the stored code already includes a `def` line
-			// (prebuilt handlers do; user-typed body-only code does not).
-			const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(customCode);
-
-			if (hasDefLine) {
-				// Treat as a complete method — just re-indent to class level
-				const codeLines = customCode.split('\n');
-				codeLines.forEach((line) => {
-					if (line.trim()) {
-						lines.push('    ' + line);
-					} else {
-						lines.push('');
-					}
-				});
-			} else {
-				// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
-				// Use event=None so the same handler works for both command= and .bind() callbacks
-				lines.push(`    def ${command}(self, event=None):`);
-				const codeLines = customCode.split('\n');
-				const nonEmpty = codeLines.filter((l) => l.trim()).length > 0;
-				if (nonEmpty) {
-					codeLines.forEach((line) => {
-						if (line.trim()) {
-							lines.push('        ' + line);
-						} else {
-							lines.push('');
-						}
-					});
-				} else {
-					lines.push('        pass');
-				}
-			}
-			lines.push("    ");
-		} else {
-			// Generate empty stub — event=None so it works for both command= and .bind() callbacks
-			lines.push(`    def ${command}(self, event=None):`);
-			lines.push('        """');
-			lines.push(`        Handle ${command} event`);
-			lines.push("        TODO: Implement your logic here");
-			lines.push('        """');
-			lines.push("        pass");
-			lines.push("    ");
-		}
-	});
-
+	lines.push(...methods);
 
 	// Main block
 	lines.push("");
@@ -444,911 +686,4 @@ export function generateCustomTkinterCode(
 	lines.push("");
 
 	return lines.join("\n");
-}
-
-function generateCustomTkinterWidget(widget: Widget): string[] {
-	const lines: string[] = [];
-	const props = widget.props;
-	const name = widget.name;
-
-	switch (widget.type) {
-		case "button":
-			// CTkImage for image property
-			if (props.image && typeof props.image === 'string' && props.image !== '') {
-				lines.push(`        self.${name}_img = ctk.CTkImage(light_image=Image.open("${escapePyString(props.image as string)}"), size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}))`);
-			}
-			lines.push(`        self.${name} = ctk.CTkButton(`);
-			lines.push(`            self,`);
-			// Special case: text is required parameter
-			lines.push(`            text="${escapePyString(props.text as string || "Button")}",`);
-			// Size properties (always needed)
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor) && props.bgColor !== "#3b82f6") {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor) && props.fgColor !== "#ffffff") {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			if (props.image && typeof props.image === 'string' && props.image !== '') {
-				lines.push(`            image=self.${name}_img,`);
-			}
-			// Generic properties (AUTO-GENERATED)
-			const buttonGenericProps = generateCTkProperties(widget, "            ", [
-				'text', 'width', 'height', 'command', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor', 'image'
-			]);
-			lines.push(...buttonGenericProps);
-			const hasBtnCommand = props.command && String(props.command).trim();
-			const hasBtnEvents = widget.events && Object.keys(widget.events).length > 0;
-			if (hasBtnCommand || hasBtnEvents) {
-				const btnCommand = (props.command as string) || `on_${name}_click`;
-				lines.push(`            command=self.${btnCommand}`);
-			}
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "label":
-			// CTkImage for image property
-			if (props.image && typeof props.image === 'string' && props.image !== '') {
-				lines.push(`        self.${name}_img = ctk.CTkImage(light_image=Image.open("${escapePyString(props.image as string)}"), size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)}))`);
-			}
-			lines.push(`        self.${name} = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Label")}",`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			if (props.image && typeof props.image === 'string' && props.image !== '') {
-				lines.push(`            image=self.${name}_img,`);
-			}
-			// AUTO-GENERATED properties
-			const labelGenericProps = generateCTkProperties(widget, "            ", ['text', 'width', 'height', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor', 'image']);
-			lines.push(...labelGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "entry":
-			lines.push(`        self.${name} = ctk.CTkEntry(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const entryGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...entryGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "frame":
-			lines.push(`        self.${name} = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const frameGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'bgColor', 'fgColor']);
-			lines.push(...frameGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "checkbox": {
-			const cbVarName = (props.variable as string) || `${name}_var`;
-			const hasCbCommand = props.command && String(props.command).trim();
-			const hasCbEvents = widget.events && Object.keys(widget.events).length > 0;
-			lines.push(`        self.${name} = ctk.CTkCheckBox(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Checkbox")}",`);
-			lines.push(`            variable=self.${cbVarName},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const checkboxGenericProps = generateCTkProperties(widget, "            ", ['text', 'variable', 'command', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...checkboxGenericProps);
-			if (hasCbCommand || hasCbEvents) {
-				const cbCommand = (props.command as string) || `on_${name}_click`;
-				lines.push(`            command=self.${cbCommand}`);
-			}
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "toggle": {
-			const toggleVarName = (props.variable as string) || `${name}_var`;
-			const hasToggleCommand = props.command && String(props.command).trim();
-			const hasToggleEvents = widget.events && Object.keys(widget.events).length > 0;
-			lines.push(`        self.${name} = ctk.CTkSwitch(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "")}",`);
-			lines.push(`            variable=self.${toggleVarName},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const toggleGenericProps = generateCTkProperties(widget, "            ", ['text', 'variable', 'command', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...toggleGenericProps);
-			if (hasToggleCommand || hasToggleEvents) {
-				const toggleCommand = (props.command as string) || `on_${name}_toggle`;
-				lines.push(`            command=self.${toggleCommand}`);
-			}
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "switch": {
-			const swVarName = (props.variable as string) || `${name}_var`;
-			const hasSwCommand = props.command && String(props.command).trim();
-			const hasSwEvents = widget.events && Object.keys(widget.events).length > 0;
-			lines.push(`        self.${name} = ctk.CTkSwitch(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "")}",`);
-			lines.push(`            variable=self.${swVarName},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const switchGenericProps = generateCTkProperties(widget, "            ", ['text', 'variable', 'command', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...switchGenericProps);
-			if (hasSwCommand || hasSwEvents) {
-				const swCommand = (props.command as string) || `on_${name}_click`;
-				lines.push(`            command=self.${swCommand}`);
-			}
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "radio": {
-			const rbVarName = (props.variable as string) || `${name}_var`;
-			const rbValue = (props.value as string) || name;
-			const hasRbCommand = props.command && String(props.command).trim();
-			const hasRbEvents = widget.events && Object.keys(widget.events).length > 0;
-			lines.push(`        self.${name} = ctk.CTkRadioButton(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Radio Option")}",`);
-			lines.push(`            variable=self.${rbVarName},`);
-			lines.push(`            value="${escapePyString(rbValue)}",`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const radioGenericProps = generateCTkProperties(widget, "            ", ['text', 'variable', 'value', 'command', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...radioGenericProps);
-			if (hasRbCommand || hasRbEvents) {
-				const rbCommand = (props.command as string) || `on_${name}_click`;
-				lines.push(`            command=self.${rbCommand}`);
-			}
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "combobox":
-			const values = Array.isArray(props.values)
-				? props.values
-				: (typeof props.values === "string"
-						? props.values
-						: "Option 1,Option 2,Option 3"
-					).split(",");
-			lines.push(`        self.${name} = ctk.CTkComboBox(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            values=${JSON.stringify(values)},`);
-			const cbState = props.state === "disabled" ? "disabled" : "normal";
-			lines.push(`            state="${cbState}",`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const comboboxGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'values', 'state', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...comboboxGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(
-				`        self.${name}.set("${escapePyString(values[0])}")  # Set initial value`,
-			);
-			break;
-
-		case "textarea":
-			lines.push(`        self.${name} = ctk.CTkTextbox(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (props.font && props.font !== "Default") {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 12}${props.fontWeight === "bold" ? ', "bold"' : ''}),`);
-			}
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const textareaGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'font', 'fontSize', 'fontWeight', 'bgColor', 'fgColor']);
-			lines.push(...textareaGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "progressbar":
-			lines.push(`        self.${name} = ctk.CTkProgressBar(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const progressbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'mode', 'maximum', 'bgColor', 'fgColor']); // maximum not supported in CTkProgressBar
-			lines.push(...progressbarGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.mode === "indeterminate") {
-				lines.push(`        self.${name}.configure(mode="indeterminate")`);
-				lines.push(`        self.${name}.start()`);
-			} else {
-				lines.push(`        # Set value: self.${name}.set(0.5)  # 0.0 to 1.0`);
-			}
-			break;
-
-		case "slider":
-			const ctkSliderOrient = props.orient === "vertical" ? "vertical" : "horizontal";
-			lines.push(`        self.${name} = ctk.CTkSlider(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            from_=${props.from || 0},`);
-			lines.push(`            to=${props.to || 100},`);
-			lines.push(`            orientation="${ctkSliderOrient}",`);
-			if (isValidColor(props.bgColor)) {
-				lines.push(`            fg_color="${props.bgColor}",`);
-			}
-			// AUTO-GENERATED properties
-			const sliderGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'from', 'to', 'orient', 'orientation', 'bgColor', 'fgColor']);
-			lines.push(...sliderGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "spinbox":
-			// CustomTkinter doesn't have a native spinbox, use CTkEntry with buttons
-			lines.push(`        # CustomTkinter doesn't have native Spinbox - using Entry`);
-			lines.push(`        self.${name} = ctk.CTkEntry(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            placeholder_text="${props.from || 0}",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const spinboxGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'from', 'to', 'increment']);
-		lines.push(...spinboxGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.insert(0, "${escapePyString(String(props.from || 0))}")`);
-			break;
-
-		case "listbox":
-			// Note: CustomTkinter doesn't have a native Listbox widget
-			// Using a scrollable frame with labels as an alternative
-			const ctkListItems = Array.isArray(props.items)
-				? props.items
-				: typeof props.items === "string"
-					? (props.items as string).split(",")
-					: ["Item 1", "Item 2", "Item 3"];
-			lines.push(
-				`        # CustomTkinter doesn't have native Listbox - using scrollable frame`,
-			);
-			lines.push(`        self.${name}_frame = ctk.CTkScrollableFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// CTkScrollableFrame only accepts a few kwargs (width/height set above);
-		// emit no other widget props here — data/selection props (selectionMode,
-		// alternatingRowColors, …) would crash, especially after a framework switch.
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_frame.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
-			);
-			lines.push(`        self.${name} = self.${name}_frame  # alias for event binding`);
-			lines.push(`        self.${name}_items = []`);
-			ctkListItems.forEach((item: string, index: number) => {
-				lines.push(
-					`        self.${name}_item_${index} = ctk.CTkLabel(self.${name}_frame, text="${escapePyString(item.trim())}")`,
-				);
-				lines.push(
-					`        self.${name}_item_${index}.pack(fill="x", padx=5, pady=2)`,
-				);
-				lines.push(
-					`        self.${name}_items.append(self.${name}_item_${index})`,
-				);
-			});
-			break;
-
-		case "canvas":
-			// CustomTkinter doesn't have a native canvas, use tkinter's Canvas
-			lines.push(
-				`        # Note: Using tkinter Canvas as CustomTkinter doesn't have a native Canvas`,
-			);
-			lines.push(`        self.${name} = tk.Canvas(`);
-			lines.push(`            self,`);
-			if (typeof props.canvasBgColor === 'string' && props.canvasBgColor && props.canvasBgColor !== 'transparent') {
-				lines.push(`            bg="${props.canvasBgColor}",`);
-			}
-			if (props.borderWidth) {
-				lines.push(`            highlightthickness=${props.borderWidth},`);
-			}
-			if (props.borderColor) {
-				lines.push(`            highlightbackground="${props.borderColor}",`);
-			}
-			// AUTO-GENERATED properties (excluding special cases handled above)
-			const canvasGenericProps = generateCTkProperties(widget, "            ", ['canvasBgColor', 'borderWidth', 'borderColor', 'bgColor', 'fgColor']);
-			lines.push(...canvasGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "image": {
-			const ctkImageSrc = (props.imageSrc as string) || "";
-			const ctkIsBase64 = ctkImageSrc.startsWith("data:");
-
-			lines.push(`        # Load image for ${name}`);
-			if (ctkIsBase64) {
-				const ctkBase64Data = ctkImageSrc.split(",")[1] || "";
-				lines.push(`        import base64`);
-				lines.push(`        from io import BytesIO`);
-				lines.push(
-					`        self.${name}_data = base64.b64decode("${ctkBase64Data}")`,
-				);
-				lines.push(
-					`        self.${name}_pil = Image.open(BytesIO(self.${name}_data))`,
-				);
-				lines.push(`        self.${name}_image = ctk.CTkImage(`);
-				lines.push(`            light_image=self.${name}_pil,`);
-				lines.push(`            dark_image=self.${name}_pil,`);
-				lines.push(`            size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`);
-				lines.push(`        )`);
-			} else if (ctkImageSrc) {
-				const ctkImagePath = ctkImageSrc;
-				lines.push(`        import os`);
-				lines.push(`        self.${name}_image = ctk.CTkImage(`);
-				lines.push(`            light_image=Image.open("${escapePyString(ctkImagePath)}") if os.path.exists("${escapePyString(ctkImagePath)}") else None,`);
-				lines.push(`            dark_image=Image.open("${escapePyString(ctkImagePath)}") if os.path.exists("${escapePyString(ctkImagePath)}") else None,`);
-				lines.push(`            size=(${Math.round(widget.size.width)}, ${Math.round(widget.size.height)})`);
-				lines.push(`        )`);
-			} else {
-				lines.push(`        self.${name}_image = None  # No image source provided`);
-			}
-			lines.push(`        self.${name} = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            image=self.${name}_image,`);
-			lines.push(`            text=""`);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "menubar": {
-			const menus = ((props.menus as string) || "File,Edit,View,Help").split(",").map((s) => s.trim());
-			lines.push(`        # Using tkinter Menu (CustomTkinter doesn't have native menu)`);
-			lines.push(`        self.${name} = tk.Menu(self)`);
-			lines.push(`        self.config(menu=self.${name})`);
-			menus.forEach((menu) => {
-				const menuVar = menu.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "menu";
-				lines.push(`        self.${name}_${menuVar} = tk.Menu(self.${name}, tearoff=0)`);
-				lines.push(`        self.${name}.add_cascade(label="${escapePyString(menu)}", menu=self.${name}_${menuVar})`);
-				const menuHandler = `on_${name}_${menuVar}_item`;
-				lines.push(`        self.${name}_${menuVar}.add_command(label="Item 1", command=self.${menuHandler})`);
-				lines.push(`        self.${name}_${menuVar}.add_command(label="Item 2", command=self.${menuHandler})`);
-			});
-			break;
-		}
-
-		case "treeview": {
-			const cols = ((props.columns as string) || "Name,Value,Type").split(",").map((s) => s.trim());
-			lines.push(`        # Using ttk.Treeview (no CustomTkinter equivalent)`);
-			lines.push(`        self.${name} = ttk.Treeview(`);
-			lines.push(`            self,`);
-			lines.push(`            columns=(${cols.map((c) => `"${escapePyString(c)}"`).join(", ")}),`);
-			lines.push(`            show="${props.heading !== false ? "headings" : "tree"}",`);
-		// ttk.Treeview accepts only a few options (columns/show set above); other
-		// widget props (selectionMode, alternatingRowColors, …) raise errors.
-			lines.push(`        )`);
-			cols.forEach((col) => {
-				lines.push(`        self.${name}.heading("${escapePyString(col)}", text="${escapePyString(col)}")`);
-				lines.push(`        self.${name}.column("${escapePyString(col)}", width=80)`);
-			});
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "notebook": {
-			const tabs = ((props.tabs as string) || "Tab 1,Tab 2,Tab 3").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = ctk.CTkTabview(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const notebookGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'tabs']);
-		lines.push(...notebookGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			tabs.forEach((tab) => {
-				lines.push(`        self.${name}.add("${escapePyString(tab)}")`);
-			});
-			break;
-		}
-
-		case "labelframe":
-			lines.push(`        self.${name} = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const labelframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'labelText', 'fgColor']);
-		lines.push(...labelframeGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}_label = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.labelText as string || "Group")}",`);
-			lines.push(`            fg_color=ctk.ThemeManager.theme["CTkFrame"]["fg_color"]`);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_label.place(x=${Math.round(widget.position.x + 12)}, y=${Math.round(widget.position.y - 10)})`,
-			);
-			break;
-
-		case "messagebox": {
-			const msgType = (props.messageType as string) || "info";
-			const msgTitle = (props.messageTitle as string) || "Information";
-			const msgText = (props.messageText as string) || "This is a message.";
-			const msgCmd = (props.command as string) || `on_${name}_click`;
-			lines.push(`        self.${name} = ctk.CTkButton(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Show Message")}",`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            command=self.${msgCmd},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const messageboxGenericProps = generateCTkProperties(widget, "            ", ['text', 'width', 'height', 'command', 'messageType', 'messageTitle', 'messageText']);
-		lines.push(...messageboxGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        # Note: ${msgCmd} shows messagebox.show${msgType}("${escapePyString(msgTitle)}", "${escapePyString(msgText)}")`);
-			break;
-		}
-
-		case "filepicker": {
-			lines.push(`        self.${name}_var = ctk.StringVar()`);
-			lines.push(`        self.${name}_entry = ctk.CTkEntry(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width - 80)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            textvariable=self.${name}_var,`);
-			if (props.placeholder) {
-				lines.push(`            placeholder_text="${escapePyString(props.placeholder as string)}",`);
-			}
-		// AUTO-GENERATED properties (excluding special cases)
-		const filepickerGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'placeholder', 'filetype', 'filetypes', 'fileTypes']);
-		lines.push(...filepickerGenericProps);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_entry.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
-			);
-			lines.push(`        self.${name}_btn = ctk.CTkButton(`);
-			lines.push(`            self,`);
-			lines.push(`            text="Browse",`);
-			lines.push(`            width=72,`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            command=self.on_${name}_browse`);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_btn.place(x=${Math.round(widget.position.x + widget.size.width - 72)}, y=${Math.round(widget.position.y)})`,
-			);
-			lines.push(`        self.${name} = self.${name}_entry  # alias for event binding`);
-			break;
-		}
-
-		case "scrollframe":
-			lines.push(`        self.${name} = ctk.CTkScrollableFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const scrollframeGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'fgColor']);
-		lines.push(...scrollframeGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "panedwindow": {
-			const orient = (props.orientation as string) || "horizontal";
-			lines.push(`        # CustomTkinter doesn't have a native paned window`);
-			lines.push(`        # Using two frames side by side`);
-			lines.push(`        self.${name}_frame = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const panedwindowGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'orientation', 'orient', 'sashWidth', 'sashwidth', 'fgColor']);
-		lines.push(...panedwindowGenericProps);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_frame.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
-			);
-			if (orient === "horizontal") {
-				const halfW = Math.round(widget.size.width / 2) - 4;
-				lines.push(`        self.${name}_pane1 = ctk.CTkFrame(self.${name}_frame, width=${halfW}, height=${Math.round(widget.size.height - 8)})`);
-				lines.push(`        self.${name}_pane1.place(x=4, y=4)`);
-				lines.push(`        self.${name}_pane2 = ctk.CTkFrame(self.${name}_frame, width=${halfW}, height=${Math.round(widget.size.height - 8)})`);
-				lines.push(`        self.${name}_pane2.place(x=${halfW + 8}, y=4)`);
-			} else {
-				const halfH = Math.floor(widget.size.height / 2) - 4;
-				lines.push(`        self.${name}_pane1 = ctk.CTkFrame(self.${name}_frame, width=${widget.size.width - 8}, height=${halfH})`);
-				lines.push(`        self.${name}_pane1.place(x=4, y=4)`);
-				lines.push(`        self.${name}_pane2 = ctk.CTkFrame(self.${name}_frame, width=${widget.size.width - 8}, height=${halfH})`);
-				lines.push(`        self.${name}_pane2.place(x=4, y=${halfH + 8})`);
-			}
-			lines.push(`        self.${name} = self.${name}_frame  # alias for event binding`);
-			break;
-		}
-
-		case "statusbar":
-			lines.push(`        self.${name} = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(((props.sections as string) || "Ready").split(",").filter((s) => s.trim() !== "|").map((s) => s.trim()).join("  |  "))}",`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            anchor="w",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const statusbarGenericProps = generateCTkProperties(widget, "            ", ['text', 'width', 'height', 'sections']);
-		lines.push(...statusbarGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "toolbar": {
-			const items = ((props.toolbarItems as string) || "New,Open,Save").split(",").map((s) => s.trim());
-			lines.push(`        self.${name} = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const toolbarGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'toolbarItems', 'tools', 'fgColor']);
-		lines.push(...toolbarGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			let xOff = 4;
-			items.forEach((item) => {
-				if (item === "|") {
-					lines.push(`        ttk.Separator(self.${name}, orient="vertical").place(x=${xOff}, y=4, height=${widget.size.height - 8})`);
-					xOff += 8;
-				} else {
-					const tbHandlerName = `on_${name}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-				lines.push(`        ctk.CTkButton(self.${name}, text="${escapePyString(item)}", width=50, height=${widget.size.height - 8}, command=self.${tbHandlerName}).place(x=${xOff}, y=4)`);
-					xOff += 54;
-				}
-			});
-			break;
-		}
-
-		case "datepicker":
-			lines.push(`        # Date picker (entry + button)`);
-			lines.push(`        self.${name}_var = ctk.StringVar()`);
-			lines.push(`        self.${name}_entry = ctk.CTkEntry(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width - 36)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            textvariable=self.${name}_var,`);
-			lines.push(`            placeholder_text="${escapePyString(props.placeholder as string || "Select date...")}",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const datepickerGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'placeholder', 'dateFormat']);
-		lines.push(...datepickerGenericProps);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}_entry.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
-			);
-			{
-				const dpCommand = (props.command as string) || `on_${name}_pick`;
-				lines.push(`        self.${name}_btn = ctk.CTkButton(`);
-				lines.push(`            self,`);
-				lines.push(`            text="\\u25BC",`);
-				lines.push(`            width=32,`);
-				lines.push(`            height=${Math.round(widget.size.height)},`);
-				lines.push(`            command=self.${dpCommand}`);
-				lines.push(`        )`);
-				lines.push(
-					`        self.${name}_btn.place(x=${Math.round(widget.position.x + widget.size.width - 32)}, y=${Math.round(widget.position.y)})`,
-				);
-				lines.push(`        # Consider using: pip install tkcalendar`);
-			}
-			break;
-
-		case "timepicker":
-			lines.push(`        # Time picker (entry with validation)`);
-			lines.push(`        self.${name}_var = ctk.StringVar(value="00:00:00")`);
-			lines.push(`        self.${name} = ctk.CTkEntry(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            textvariable=self.${name}_var,`);
-			lines.push(`            placeholder_text="${escapePyString(props.placeholder as string || "Select time...")}",`);
-			lines.push(`            justify="center",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const timepickerGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'placeholder', 'dateFormat']);
-		lines.push(...timepickerGenericProps);
-			lines.push(`        )`);
-			lines.push(
-				`        self.${name}.place(x=${Math.round(widget.position.x)}, y=${Math.round(widget.position.y)})`,
-			);
-			lines.push(`        # Format: HH:MM:SS for 24-hour or HH:MM AM/PM for 12-hour`);
-			break;
-
-		case "colorpicker": {
-			const cpCommand = (props.command as string) || `on_${name}_pick`;
-			lines.push(`        self.${name}_color = "${props.defaultColor || "#3b82f6"}"`);
-			lines.push(`        self.${name} = ctk.CTkButton(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Choose Color")}",`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            command=self.${cpCommand},`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const colorpickerGenericProps = generateCTkProperties(widget, "            ", ['text', 'width', 'height', 'command', 'defaultColor']);
-		lines.push(...colorpickerGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        # Note: on_${name}_pick uses colorchooser.askcolor()`);
-			break;
-		}
-
-		case "hyperlink":
-			lines.push(`        self.${name} = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "Click here")}",`);
-			lines.push(`            text_color="${props.fgColor || "#3b82f6"}",`);
-			lines.push(`            cursor="hand2",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const hyperlinkGenericProps = generateCTkProperties(widget, "            ", ['text', 'fgColor', 'url']);
-		lines.push(...hyperlinkGenericProps);
-			lines.push(`        )`);
-			lines.push(`        self.${name}.bind("<Button-1>", lambda e: self.on_${name}_click())`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        # Note: on_${name}_click opens webbrowser.open("${escapePyString(props.url as string || "https://example.com")}")`);
-			break;
-
-		case "timer":
-			lines.push(`        self.${name}_seconds = 0`);
-			lines.push(`        self.${name} = ctk.CTkLabel(`);
-			lines.push(`            self,`);
-			lines.push(`            text="${escapePyString(props.text as string || "00:00:00")}",`);
-			if (props.font) {
-				lines.push(`            font=("${escapePyString(props.font as string)}", ${props.fontSize || 16}),`);
-			}
-			if (isValidColor(props.fgColor)) {
-				lines.push(`            text_color="${props.fgColor}",`);
-			}
-		// AUTO-GENERATED properties (excluding special cases)
-		const timerGenericProps = generateCTkProperties(widget, "            ", ['text', 'font', 'fontSize', 'fgColor', 'interval', 'running']);
-		lines.push(...timerGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        # Call self.on_${name}_tick() to start`);
-			lines.push(`        # Uses self.after(${props.interval || 1000}, self.on_${name}_tick)`);
-			break;
-
-		case "led":
-			lines.push(`        # Using tkinter Canvas for LED (no CTk equivalent)`);
-			lines.push(`        self.${name} = tk.Canvas(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${Math.round(widget.size.width)},`);
-			lines.push(`            height=${Math.round(widget.size.height)},`);
-			lines.push(`            highlightthickness=0,`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const ledGenericProps = generateCTkProperties(widget, "            ", ['width', 'height', 'ledColor', 'on', 'bgColor', 'fgColor']);
-		lines.push(...ledGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}_color = "${props.ledColor || "#22c55e"}"`);
-			lines.push(`        self.${name}_oval = self.${name}.create_oval(`);
-			lines.push(`            2, 2, ${widget.size.width - 2}, ${widget.size.height - 2},`);
-			lines.push(`            fill=self.${name}_color,`);
-			lines.push(`            outline="#d1d5db"`);
-			lines.push(`        )`);
-			break;
-
-		case "chart":
-			lines.push(`        # Chart placeholder - use matplotlib for actual charts`);
-			lines.push(`        # pip install matplotlib`);
-			lines.push(`        # from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg`);
-			lines.push(`        # from matplotlib.figure import Figure`);
-			const chartBg = (typeof props.bgColor === 'string' && props.bgColor && props.bgColor !== 'transparent') ? props.bgColor : "#ffffff";
-			lines.push(`        self.${name} = tk.Canvas(`);
-			lines.push(`            self,`);
-			lines.push(`            bg="${chartBg}",`);
-			lines.push(`            highlightthickness=1,`);
-			lines.push(`            highlightbackground="#d1d5db",`);
-		// AUTO-GENERATED properties (excluding special cases)
-		const chartGenericProps = generateCTkProperties(widget, "            ", ['bgColor', 'fgColor', 'chartTitle', 'chartType']);
-		lines.push(...chartGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			lines.push(`        self.${name}.create_text(${widget.size.width / 2}, ${widget.size.height / 2}, text="${escapePyString(String(props.chartTitle || "Chart"))} (${escapePyString(String(props.chartType || "bar"))})", fill="#9ca3af")`);
-			break;
-
-		case "separator":
-			const orientation = props.orientation || "horizontal";
-			lines.push(`        self.${name} = ttk.Separator(`);
-			lines.push(`            self,`);
-			lines.push(`            orient="${orientation}",`);
-		// AUTO-GENERATED properties (excluding special cases handled above)
-		const separatorGenericProps = generateCTkProperties(widget, "            ", ['orientation', 'bgColor', 'fgColor']);
-		lines.push(...separatorGenericProps);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "activityindicator":
-			lines.push(`        # Activity Indicator (indeterminate progress bar)`);
-			lines.push(`        self.${name} = ctk.CTkProgressBar(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${widget.size?.width || 200},`);
-			lines.push(`            mode="indeterminate"`);
-			lines.push(`        )`);
-			lines.push(generateWidgetLayout(widget, name));
-			if (props.running !== false) {
-				lines.push(`        self.${name}.start()  # Start indeterminate animation`);
-			}
-			break;
-
-		case "table":
-			{
-				const tableCols = ((props.columns as string) || "Name,Value").split(",").map((s: string) => s.trim()).filter(Boolean);
-				lines.push(`        # Table (using ttk.Treeview - CustomTkinter has no native table)`);
-				lines.push(`        self.${name} = ttk.Treeview(`);
-				lines.push(`            self,`);
-				lines.push(`            columns=(${tableCols.map((c: string) => `"${escapePyString(c)}"`).join(", ")}),`);
-				lines.push(`            show="headings"`);
-				lines.push(`        )`);
-				tableCols.forEach((col: string) => {
-					lines.push(`        self.${name}.heading("${escapePyString(col)}", text="${escapePyString(col)}")`);
-					lines.push(`        self.${name}.column("${escapePyString(col)}", width=100)`);
-				});
-				lines.push(generateWidgetLayout(widget, name));
-			}
-			break;
-
-		case "webview":
-			lines.push(`        # WebView placeholder - use tkinterweb: pip install tkinterweb`);
-			lines.push(`        # from tkinterweb import HtmlFrame`);
-			lines.push(`        # self.${name} = HtmlFrame(self, horizontal_scrollbar="auto")`);
-			lines.push(`        # self.${name}.load_url("${escapePyString(props.url as string || "https://www.example.com")}")`);
-			lines.push(`        self.${name} = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${widget.size?.width || 400},`);
-			lines.push(`            height=${widget.size?.height || 300}`);
-			lines.push(`        )`);
-			lines.push(`        ctk.CTkLabel(self.${name}, text="WebView: ${escapePyString(props.url as string || "https://example.com")}").pack(pady=10)`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "calendar":
-			lines.push(`        # Calendar - use tkcalendar: pip install tkcalendar`);
-			lines.push(`        # from tkcalendar import Calendar`);
-			lines.push(`        # self.${name} = Calendar(self, selectmode="day")`);
-			lines.push(`        self.${name} = ctk.CTkFrame(`);
-			lines.push(`            self,`);
-			lines.push(`            width=${widget.size?.width || 300},`);
-			lines.push(`            height=${widget.size?.height || 200}`);
-			lines.push(`        )`);
-			lines.push(`        ctk.CTkLabel(self.${name}, text="📅 Calendar (install tkcalendar)").pack(pady=4)`);
-			lines.push(`        ctk.CTkLabel(self.${name}, text="pip install tkcalendar", font=ctk.CTkFont(size=10)).pack()`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-
-		case "optionmenu": {
-			const omChoices = String(props.values || "Option 1,Option 2,Option 3").split(",").map((s: string) => s.trim());
-			const omSelected = String(props.selected || omChoices[0] || "Option 1");
-			lines.push(`        self.${name} = ctk.CTkOptionMenu(self, values=[${omChoices.map((c: string) => `"${escapePyString(c)}"`).join(", ")}])`);
-			lines.push(`        self.${name}.set("${escapePyString(omSelected)}")`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "passwordinput": {
-			const passPlaceholder = String(props.placeholder || "Enter password...");
-			lines.push(`        self.${name} = ctk.CTkEntry(self, show="*", placeholder_text="${escapePyString(passPlaceholder)}")`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "segmentedbutton": {
-			const sbValues = String(props.values || "Segment 1,Segment 2,Segment 3").split(",").map((s: string) => s.trim());
-			const sbSelected = String(props.selected || sbValues[0] || "Segment 1");
-			lines.push(`        self.${name} = ctk.CTkSegmentedButton(self, values=[${sbValues.map((s: string) => `"${escapePyString(s)}"`).join(", ")}])`);
-			lines.push(`        self.${name}.set("${escapePyString(sbSelected)}")`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "scrollbar": {
-			const sbOrient = (props.orientation === "horizontal") ? "horizontal" : "vertical";
-			lines.push(`        self.${name} = ctk.CTkScrollbar(self, orientation="${sbOrient}")`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		case "doublespinbox": {
-			const dsbFrom = props.from ?? 0;
-			const dsbTo = props.to ?? 99.99;
-			const dsbVal = String(props.value || "0.0");
-			lines.push(`        # CTk has no native double spinbox — using CTkEntry with float hint`);
-			lines.push(`        self.${name} = ctk.CTkEntry(self, placeholder_text="${escapePyString(String(dsbFrom))} \u2013 ${escapePyString(String(dsbTo))}")`);
-			lines.push(`        self.${name}.insert(0, "${escapePyString(dsbVal)}")`);
-			lines.push(generateWidgetLayout(widget, name));
-			break;
-		}
-
-		default:
-			lines.push(`        # WARNING: Widget type '${widget.type}' is not supported by CustomTkinter`);
-	}
-
-	return lines;
 }

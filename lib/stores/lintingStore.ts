@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useFileSystemStore } from "./fileSystemStore";
 
 /** Framework-agnostic diagnostic — works with both CodeMirror and Monaco */
 export interface EditorDiagnostic {
@@ -19,6 +20,9 @@ interface FileDiagnostics {
 interface LintingState {
 	// Map of fileId to diagnostics
 	fileDiagnostics: Map<string, FileDiagnostics>;
+
+	/** Why files can't be checked at the moment (e.g. Ruff isn't installed), or null. */
+	unavailable: string | null;
 
 	// Update diagnostics for a specific file
 	setFileDiagnostics: (
@@ -45,6 +49,7 @@ interface LintingState {
 
 export const useLintingStore = create<LintingState>((set, get) => ({
 	fileDiagnostics: new Map(),
+	unavailable: null,
 
 	setFileDiagnostics: (fileId, fileName, diagnostics) => {
 		set((state) => {
@@ -93,3 +98,11 @@ export const useLintingStore = create<LintingState>((set, get) => ({
 		});
 	},
 }));
+
+// Forget the problems of files that were deleted or belong to a closed project.
+useFileSystemStore.subscribe((state, previous) => {
+	if (state.nodes === previous.nodes) return;
+	if (Object.keys(previous.nodes).some((id) => !state.nodes[id])) {
+		useLintingStore.getState().pruneDeletedFiles(new Set(Object.keys(state.nodes)));
+	}
+});

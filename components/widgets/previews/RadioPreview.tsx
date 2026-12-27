@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { isOn } from "./state";
 
 export function RadioPreview({
 	widget,
@@ -35,7 +36,7 @@ export function RadioPreview({
 						width: 8,
 						height: 8,
 						borderRadius: "50%",
-						backgroundColor: "#3b82f6",
+						backgroundColor: isOn(widget) ? "#3b82f6" : "transparent",
 					}}
 				/>
 			</div>

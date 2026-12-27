@@ -1,187 +1,89 @@
 /**
- * Property coverage audit.
+ * Property coverage audit: does every property the Property panel offers change
+ * the generated code?
  *
- * For each (framework, widget, property) triple, this script:
- *  1. Generates code with the property set to a unique sentinel value
- *  2. Generates code WITHOUT the property
- *  3. Diffs the two outputs
- *  4. Reports the property as "live" (output differs) or "ghost" (output identical)
+ * Each property of each widget is set to several valid values. It is "live"
+ * when they lead to different code — with the widget's default properties or,
+ * for one that only matters together with another (an image's position, a
+ * disabled colour), with one other property changed as well. Otherwise it is a
+ * "ghost": the user can edit it and nothing happens. Choices that produce the
+ * same code as another choice are listed separately.
  *
- * "Ghost" properties are exposed in the UI but have no effect on generated code —
- * users can change them but nothing happens. They are confusing and should either
- * be wired up or removed from the widget definition.
- *
- * Run with:  npm run audit:properties
- *
- * Exit code is 0 always — this is a report, not a gate. Use the JSON output
- * to track regressions.
+ * Run with: npm run audit:properties [-- --framework=tkinter,pyqt]
+ * Exits with 1 when there are ghosts that EXPECTED doesn't explain.
  */
-
+import { GENERATORS } from "../lib/formCodegen";
+import type { Framework, PropertyDefinition, Widget, WidgetType } from "../lib/types";
 import { getWidgetDefinitions } from "../lib/types/definitions";
-import { shouldIncludeProperty } from "../lib/generators/propertyCategories";
-import { generateTkinterCode } from "../lib/generators/tkinter";
-import { generateCustomTkinterCode } from "../lib/generators/customtkinter";
-import { generatePyQtCode } from "../lib/generators/pyqt";
-import { generateKivyCode } from "../lib/generators/kivy";
-import { generateTogaCode } from "../lib/generators/toga";
-import { generateWxPythonCode } from "../lib/generators/wxpython";
-import type { Framework, Widget, PropertyDefinition, WidgetType } from "../lib/types";
 import { isWidgetSupported } from "../lib/widgetCapabilities";
-import { v4 as uuidv4 } from "uuid";
 
-const FRAMEWORKS: Framework[] = [
-	"tkinter",
-	"customtkinter",
-	"pyqt",
-	"kivy",
-	"toga",
-	"wxpython",
-];
+/** Position, size and name are not read from the props. */
+const NOT_PROPS = new Set(["x", "y", "width", "height", "id", "name"]);
 
-const generators: Record<Framework, (widgets: Widget[], options: any) => string> = {
-	tkinter: generateTkinterCode,
-	customtkinter: generateCustomTkinterCode,
-	pyqt: generatePyQtCode,
-	kivy: generateKivyCode,
-	toga: generateTogaCode,
-	wxpython: generateWxPythonCode,
+/** Ghosts that are right as they are: "framework.widget.property" → why. */
+const EXPECTED: Record<string, string> = {
+	"wxpython.radio.variable": "groups radio buttons, so it only shows with two of them",
 };
 
-// Properties that are intentionally NOT generated as constructor/setter args.
-// These are processed via separate machinery (style sheets, layout managers,
-// event bindings, etc.) so the simple "does the value appear in output" test
-// would mark them as ghost when they're really fine.
-//
-// We track them so the report can categorize them as "intentional" rather
-// than "ghost".
-const INTENTIONALLY_EXCLUDED: ReadonlySet<string> = new Set([
-	// Identification
-	"id",
-	"name",
-	"type",
-	// Layout — handled by place/grid/pack
-	"x",
-	"y",
-	"width",
-	"height",
-	"position",
-	"size",
-	"layout",
-	"zIndex",
-	"sizerProportion",
-	"sizerFlag",
-	"sizerBorder",
-	"sizerAlign",
-	"sizerOrientation",
-	"packDirection",
-	"packPadding",
-	"packFlex",
-	"packAlignment",
-	// Events — handled separately
-	"events",
-	"onClick",
-	"onChange",
-	"onSubmit",
-	// Container content — handled by child widgets
-	"children",
-	"items",
-	"tabs",
-	"columns",
-	"data",
-	"rows",
-]);
+const PIXEL =
+	"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-interface PropertyAuditResult {
-	framework: Framework;
-	widgetType: WidgetType;
-	propertyKey: string;
-	propertyType: string;
-	status: "live" | "ghost" | "excluded" | "unsupported";
-	note?: string;
-}
+/** Text properties that need a certain format; anything else is free text. */
+const TEXT_VALUES: Record<string, unknown[]> = {
+	filetypes: ["*.txt", "*.png *.jpg"],
+	scrollregion: ["0,0,300,300", "0,0,500,500"],
+	cursor: ["hand2", "watch"],
+	command: ["save_file", "open_file"],
+	variable: ["choice_a", "choice_b"],
+	url: ["https://example.com/a", "https://example.com/b"],
+	columns: ["A, B", "C, D, E"],
+	values: ["A, B", "C, D, E"],
+	fontFamily: ["Courier New", "Times New Roman"],
+	geometry: ["300x200", "500x400"],
+	validators: ["Email", "MinLength(3)"],
+	fileTypes: ["png, jpg", "txt"],
+	minDate: ["2024-01-31", "2025-06-01"],
+	maxDate: ["2030-01-31", "2031-06-01"],
+};
 
-interface FrameworkSummary {
-	framework: Framework;
-	total: number;
-	live: number;
-	ghost: number;
-	excluded: number;
-	unsupported: number;
-	coverage: string;
-}
-
-/** Generate a sentinel value of the right type for a property. */
-function sentinelFor(prop: PropertyDefinition, salt: number): unknown {
+function probeValues(prop: PropertyDefinition): unknown[] {
 	switch (prop.type) {
-		case "text":
-			return `__NGPF_AUDIT_${salt}__`;
 		case "number":
-			// Use a distinctive 4-digit number unlikely to collide with defaults
-			return 7000 + (salt % 1000);
+			return [1, 2, 3, 7, 20, 45, 120, 0, -1];
 		case "color":
-			// Distinctive hex code
-			return `#abcd${(salt % 256).toString(16).padStart(2, "0")}`;
+			return ["#ab12cd", "#12cdab"];
 		case "boolean":
-			// Flip from default
-			return prop.defaultValue === true ? false : true;
+			return [true, false];
 		case "select":
-			// Pick an option different from the default if possible
-			if (prop.options && prop.options.length > 0) {
-				const def = String(prop.defaultValue ?? "");
-				const alt = prop.options.find((o) => String(o.value) !== def);
-				return alt?.value ?? prop.options[0].value;
-			}
-			return `__NGPF_AUDIT_${salt}__`;
+			return (prop.options ?? []).map((option) => option.value);
 		case "array":
-			return [`__NGPF_AUDIT_${salt}__`];
+			return [["First"], ["Second", "Third"]];
 		case "image":
-			return `__NGPF_AUDIT_IMG_${salt}__`;
+			return [PIXEL, "picture.png"];
 		default:
-			return `__NGPF_AUDIT_${salt}__`;
+			return TEXT_VALUES[prop.key] ?? ["First text", "Second text"];
 	}
 }
 
-/** Check whether a sentinel value appears in the generated code. */
-function sentinelAppears(prop: PropertyDefinition, value: unknown, code: string): boolean {
-	if (typeof value === "string") {
-		return code.includes(value);
-	}
-	if (typeof value === "number") {
-		return code.includes(String(value));
-	}
-	if (typeof value === "boolean") {
-		// Booleans render as True/False in Python, but they could also flip another
-		// flag. We do a strict check: did the Python truth/false token appear in
-		// a way that wasn't there before? Caller should diff outputs instead.
-		return false;
-	}
-	if (Array.isArray(value)) {
-		return value.some((v) => typeof v === "string" && code.includes(v));
-	}
-	return false;
-}
+type Layout = Widget["layout"];
+const LAYOUTS: Layout[] = [
+	{ type: "place", x: 50, y: 50, width: 100, height: 30 },
+	{ type: "pack", side: "top" },
+	{ type: "grid", row: 0, column: 0 },
+];
 
-function buildBaseWidget(
-	widgetType: WidgetType,
-	defaultProps: Record<string, unknown>,
-): Widget {
-	return {
-		id: uuidv4(),
-		type: widgetType,
-		name: `audit_widget`,
+function generate(framework: Framework, type: WidgetType, props: Widget["props"], layout: Layout): string {
+	const widget: Widget = {
+		id: "w",
+		type,
+		name: "audit_widget",
 		position: { x: 50, y: 50 },
 		size: { width: 100, height: 30 },
-		layout: { type: "place" } as any,
-		props: { ...defaultProps },
+		layout,
+		props,
 		zIndex: 1,
 	};
-}
-
-function generateForFramework(
-	framework: Framework,
-	widget: Widget,
-): string {
-	return generators[framework]([widget], {
+	return GENERATORS[framework]([widget], {
 		className: "AuditForm",
 		windowTitle: "Audit",
 		windowSize: { width: 400, height: 300 },
@@ -190,222 +92,75 @@ function generateForFramework(
 	});
 }
 
-function auditProperty(
-	framework: Framework,
-	widgetType: WidgetType,
-	prop: PropertyDefinition,
-	defaultProps: Record<string, unknown>,
-	salt: number,
-): PropertyAuditResult {
-	// Skip framework-incompatible widgets
-	if (!isWidgetSupported(framework, widgetType)) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "unsupported",
-		};
+/** Defaults first, then with one other property changed, then in other layouts. */
+function* contexts(defaults: Widget["props"], properties: PropertyDefinition[], key: string): Generator<[Widget["props"], Layout]> {
+	yield [defaults, LAYOUTS[0]];
+	for (const other of properties) {
+		if (other.key === key) continue;
+		const values = other.type === "select" || other.type === "boolean" ? probeValues(other) : probeValues(other).slice(0, 1);
+		for (const value of values) yield [{ ...defaults, [other.key]: value }, LAYOUTS[0]];
 	}
-
-	// Skip intentionally excluded properties
-	if (INTENTIONALLY_EXCLUDED.has(prop.key)) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "excluded",
-			note: "intentionally handled outside generator (layout / event / id)",
-		};
-	}
-
-	// If the framework's shouldIncludeProperty would skip this prop, treat
-	// it as intentionally excluded (e.g., bgColor on PyQt — handled via stylesheet,
-	// or size_hint_x on Kivy — overridden by absolute positioning)
-	if (!shouldIncludeProperty(prop.key, framework)) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "excluded",
-			note: "framework-specific handling (stylesheet / Pack style / canvas)",
-		};
-	}
-
-	// Build a baseline widget with default props (no audit prop)
-	const baselineProps = { ...defaultProps };
-	delete baselineProps[prop.key];
-	const baselineWidget = buildBaseWidget(widgetType, baselineProps);
-
-	let baselineCode = "";
-	try {
-		baselineCode = generateForFramework(framework, baselineWidget);
-	} catch (e) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "ghost",
-			note: `baseline generation crashed: ${(e as Error).message.slice(0, 80)}`,
-		};
-	}
-
-	// Build a probed widget with the sentinel value
-	const sentinel = sentinelFor(prop, salt);
-	const probedProps = { ...defaultProps, [prop.key]: sentinel };
-	const probedWidget = buildBaseWidget(widgetType, probedProps);
-
-	let probedCode = "";
-	try {
-		probedCode = generateForFramework(framework, probedWidget);
-	} catch (e) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "ghost",
-			note: `probed generation crashed: ${(e as Error).message.slice(0, 80)}`,
-		};
-	}
-
-	// Compare: does adding this prop change the generated code at all?
-	const codeChanged = probedCode !== baselineCode;
-	if (!codeChanged) {
-		return {
-			framework,
-			widgetType,
-			propertyKey: prop.key,
-			propertyType: prop.type,
-			status: "ghost",
-			note: "value has no effect on generated code",
-		};
-	}
-
-	// For text/image sentinels, also verify the actual value made it into the output.
-	// This catches cases where the generator emits a placeholder but ignores the value.
-	// NOTE: `color` is intentionally excluded — some frameworks convert hex to a native
-	// representation (e.g. Kivy hex → RGBA float tuple), so the literal hex won't appear
-	// even when the color is correctly applied. The `codeChanged` check above already
-	// proves the color value affects the output.
-	if ((prop.type === "text" || prop.type === "image") && typeof sentinel === "string") {
-		if (!sentinelAppears(prop, sentinel, probedCode)) {
-			return {
-				framework,
-				widgetType,
-				propertyKey: prop.key,
-				propertyType: prop.type,
-				status: "ghost",
-				note: "code changed but sentinel value not present",
-			};
-		}
-	}
-
-	return {
-		framework,
-		widgetType,
-		propertyKey: prop.key,
-		propertyType: prop.type,
-		status: "live",
-	};
+	yield [defaults, LAYOUTS[1]];
+	yield [defaults, LAYOUTS[2]];
 }
 
-function runAudit(): { results: PropertyAuditResult[]; summaries: FrameworkSummary[] } {
-	const results: PropertyAuditResult[] = [];
-	let salt = 0;
+interface Audit {
+	status: "live" | "ghost";
+	/** Choices that lead to the same code as another one. */
+	same: unknown[][];
+}
 
-	for (const framework of FRAMEWORKS) {
-		const definitions = getWidgetDefinitions(framework);
-		for (const [widgetType, definition] of Object.entries(definitions)) {
-			for (const prop of definition.properties) {
-				results.push(
-					auditProperty(
-						framework,
-						widgetType as WidgetType,
-						prop,
-						definition.defaultProps as Record<string, unknown>,
-						salt++,
-					),
-				);
+function audit(framework: Framework, type: WidgetType, prop: PropertyDefinition): Audit {
+	const definition = getWidgetDefinitions(framework)[type];
+	const values = probeValues(prop);
+	for (const [props, layout] of contexts(definition.defaultProps, definition.properties, prop.key)) {
+		const byCode = new Map<string, unknown[]>();
+		for (const value of values) {
+			const code = generate(framework, type, { ...props, [prop.key]: value }, layout);
+			byCode.set(code, [...(byCode.get(code) ?? []), value]);
+		}
+		if (byCode.size < 2) continue;
+		return { status: "live", same: prop.type === "select" ? [...byCode.values()].filter((group) => group.length > 1) : [] };
+	}
+	return { status: "ghost", same: [] };
+}
+
+const only = process.argv.find((a) => a.startsWith("--framework="))?.split("=")[1].split(",");
+const summary: Record<string, unknown>[] = [];
+const ghosts: string[] = [];
+const expected: string[] = [];
+const same: string[] = [];
+
+for (const framework of (Object.keys(GENERATORS) as Framework[]).filter((fw) => !only || only.includes(fw))) {
+	const count = { live: 0, ghost: 0, expected: 0 };
+	for (const [type, definition] of Object.entries(getWidgetDefinitions(framework))) {
+		if (!isWidgetSupported(framework, type as WidgetType)) continue;
+		const missing: string[] = [];
+		for (const prop of definition.properties.filter((p) => !NOT_PROPS.has(p.key))) {
+			const result = audit(framework, type as WidgetType, prop);
+			const id = `${framework}.${type}.${prop.key}`;
+			if (result.status === "live") count.live++;
+			else if (EXPECTED[id]) {
+				count.expected++;
+				expected.push(`${id}: ${EXPECTED[id]}`);
+			} else {
+				count.ghost++;
+				missing.push(prop.key);
 			}
+			for (const group of result.same) same.push(`${id}: ${group.map(String).join(" = ")}`);
 		}
+		if (missing.length > 0) ghosts.push(`${framework}.${type}: ${missing.join(", ")}`);
 	}
-
-	const summaries: FrameworkSummary[] = FRAMEWORKS.map((framework) => {
-		const fw = results.filter((r) => r.framework === framework);
-		const live = fw.filter((r) => r.status === "live").length;
-		const ghost = fw.filter((r) => r.status === "ghost").length;
-		const excluded = fw.filter((r) => r.status === "excluded").length;
-		const unsupported = fw.filter((r) => r.status === "unsupported").length;
-		const total = fw.length;
-		const denom = live + ghost; // exclude intentionally-excluded and unsupported
-		const coverage =
-			denom > 0 ? `${Math.round((live / denom) * 100)}%` : "n/a";
-		return { framework, total, live, ghost, excluded, unsupported, coverage };
-	});
-
-	return { results, summaries };
+	const coverage = Math.round((count.live / Math.max(1, count.live + count.ghost)) * 100);
+	summary.push({ Framework: framework, Live: count.live, Ghost: count.ghost, Expected: count.expected, Coverage: `${coverage}%` });
 }
 
-// ─── Main ──────────────────────────────────────────────────────────────────
-
-const { results, summaries } = runAudit();
-
-const RESET = "\x1b[0m";
-const GREEN = "\x1b[32m";
-const RED = "\x1b[31m";
-const YELLOW = "\x1b[33m";
-const DIM = "\x1b[2m";
-
-console.log(`\n${"━".repeat(70)}\n PROPERTY COVERAGE AUDIT\n${"━".repeat(70)}\n`);
-
-console.log("Framework summary (live = property affects generated code, ghost = ignored):\n");
-console.table(
-	summaries.map((s) => ({
-		Framework: s.framework,
-		"Live ✓": s.live,
-		"Ghost ✗": s.ghost,
-		Excluded: s.excluded,
-		Unsupported: s.unsupported,
-		Coverage: s.coverage,
-	})),
-);
-
-const ghosts = results.filter((r) => r.status === "ghost");
-console.log(`\n${RED}Ghost properties (UI shows them but generator ignores them):${RESET}\n`);
-
-// Group ghosts by framework → widget
-const grouped: Record<string, Record<string, string[]>> = {};
-for (const g of ghosts) {
-	grouped[g.framework] ??= {};
-	grouped[g.framework][g.widgetType] ??= [];
-	grouped[g.framework][g.widgetType].push(g.propertyKey);
-}
-
-for (const [framework, widgets] of Object.entries(grouped)) {
-	const widgetCount = Object.keys(widgets).length;
-	const propCount = Object.values(widgets).reduce((s, p) => s + p.length, 0);
-	console.log(`  ${YELLOW}${framework}${RESET} (${widgetCount} widgets, ${propCount} ghost properties)`);
-	for (const [widget, props] of Object.entries(widgets)) {
-		console.log(`    ${widget}: ${props.join(", ")}`);
-	}
-}
-
-const totalGhosts = ghosts.length;
-const totalLive = results.filter((r) => r.status === "live").length;
-const overallCoverage =
-	totalLive + totalGhosts > 0
-		? Math.round((totalLive / (totalLive + totalGhosts)) * 100)
-		: 0;
-
-console.log(`\n${"━".repeat(70)}`);
-console.log(
-	`Overall: ${GREEN}${totalLive} live${RESET} + ${RED}${totalGhosts} ghost${RESET} = ${overallCoverage}% coverage`,
-);
-console.log(`${DIM}(excluded and unsupported properties not counted)${RESET}\n`);
-
-// Always exit 0 — this is a report, not a gate.
-process.exit(0);
+console.log("Properties that change the generated code (live) or don't (ghost):");
+console.table(summary);
+const print = (title: string, lines: string[]) => {
+	if (lines.length > 0) console.log(`\n${title}\n${lines.map((line) => `  ${line}`).join("\n")}`);
+};
+print("Ghosts:", ghosts);
+print("Without effect on purpose:", expected);
+print("Choices that produce the same code:", same);
+process.exitCode = ghosts.length > 0 ? 1 : 0;

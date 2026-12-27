@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useRef, useEffect } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MonacoEditorWrapper } from "./MonacoEditor";
 import {
 	registerHoverProvider,
@@ -8,12 +8,14 @@ import {
 	registerCompletionsProvider,
 	registerColorProvider,
 	registerFormatProvider,
+	registerInlineCompletions,
 	setupTodoHighlighter,
 	setupWidgetRegionDecorations,
 } from "@/lib/monaco";
 import type { editor as MonacoEditor } from "monaco-editor";
 import type { Monaco } from "@monaco-editor/react";
 import { useExecutionStore } from "@/lib/stores";
+import { useRevealStore } from "@/lib/stores/revealStore";
 import { useLintingStore, type EditorDiagnostic } from "@/lib/stores/lintingStore";
 
 interface CodeEditorProps {
@@ -39,7 +41,10 @@ export function CodeEditor({
 }: CodeEditorProps) {
 	const { selectedEnvironment } = useExecutionStore();
 	const { setFileDiagnostics } = useLintingStore();
-	const lintDisposableRef = useRef<{ dispose(): void } | null>(null);
+	const [mounted, setMounted] = useState<{
+		editor: MonacoEditor.IStandaloneCodeEditor;
+		monaco: Monaco;
+	} | null>(null);
 	const todoDisposableRef = useRef<{ dispose(): void } | null>(null);
 	const widgetRegionDisposableRef = useRef<{ dispose(): void } | null>(null);
 
@@ -50,6 +55,7 @@ export function CodeEditor({
 			registerCompletionsProvider(monaco);
 			registerColorProvider(monaco);
 			registerFormatProvider(monaco);
+			registerInlineCompletions(monaco);
 
 			// Per-editor decoration providers
 			todoDisposableRef.current?.dispose();
@@ -58,42 +64,55 @@ export function CodeEditor({
 			widgetRegionDisposableRef.current?.dispose();
 			widgetRegionDisposableRef.current = setupWidgetRegionDecorations(editor, monaco);
 
-			// Always dispose any prior linting subscription, even if linting is now off,
-			// to prevent leaks when conditions transition from on → off.
-			lintDisposableRef.current?.dispose();
-			lintDisposableRef.current = null;
-
-			// Setup linting if Python and environment available
-			if (linting && language === "python" && selectedEnvironment?.path) {
-				lintDisposableRef.current = setupLinting(editor, monaco, {
-					pythonPath: selectedEnvironment.path,
-					fileId,
-					fileName,
-					onDiagnostics: (markers) => {
-						if (fileId && fileName) {
-							const model = editor.getModel();
-							if (!model) return;
-							const diagnostics: EditorDiagnostic[] = markers.map((m) => ({
-								from: model.getOffsetAt({ lineNumber: m.startLineNumber, column: m.startColumn }),
-								to: model.getOffsetAt({ lineNumber: m.endLineNumber, column: m.endColumn }),
-								severity: m.severity === monaco.MarkerSeverity.Error ? "error"
-									: m.severity === monaco.MarkerSeverity.Warning ? "warning" : "info",
-								message: m.message,
-								source: m.source,
-							}));
-							setFileDiagnostics(fileId, fileName, diagnostics);
-						}
-					},
-				});
-			}
+			setMounted({ editor, monaco });
 		},
-		[linting, language, selectedEnvironment?.path, fileId, fileName, setFileDiagnostics],
+		[],
 	);
+
+	// Lint separately from mounting: the Python environment is usually detected
+	// only after the editor is already open.
+	const pythonPath = selectedEnvironment?.path;
+	useEffect(() => {
+		if (!mounted || !linting || language !== "python" || !pythonPath) return;
+		const { editor, monaco } = mounted;
+		const subscription = setupLinting(editor, monaco, {
+			pythonPath,
+			fileName,
+			onAvailability: (problem) => useLintingStore.setState({ unavailable: problem }),
+			onDiagnostics: (markers) => {
+				const model = editor.getModel();
+				if (!fileId || !fileName || !model) return;
+				const diagnostics: EditorDiagnostic[] = markers.map((m) => ({
+					from: model.getOffsetAt({ lineNumber: m.startLineNumber, column: m.startColumn }),
+					to: model.getOffsetAt({ lineNumber: m.endLineNumber, column: m.endColumn }),
+					severity:
+						m.severity === monaco.MarkerSeverity.Error
+							? "error"
+							: m.severity === monaco.MarkerSeverity.Warning
+								? "warning"
+								: "info",
+					message: m.message,
+					source: m.source,
+				}));
+				setFileDiagnostics(fileId, fileName, diagnostics);
+			},
+		});
+		return () => subscription.dispose();
+	}, [mounted, linting, language, pythonPath, fileId, fileName, setFileDiagnostics]);
+
+	// Jump to a line requested by the Problems or Code Metrics panel.
+	const reveal = useRevealStore((s) => s.target);
+	useEffect(() => {
+		if (!mounted || !reveal || reveal.fileId !== fileId) return;
+		mounted.editor.setPosition({ lineNumber: reveal.line, column: 1 });
+		mounted.editor.revealLineInCenter(reveal.line);
+		mounted.editor.focus();
+		useRevealStore.getState().done();
+	}, [mounted, reveal, fileId]);
 
 	// Dispose all per-editor providers on unmount
 	useEffect(() => {
 		return () => {
-			lintDisposableRef.current?.dispose();
 			todoDisposableRef.current?.dispose();
 			widgetRegionDisposableRef.current?.dispose();
 		};

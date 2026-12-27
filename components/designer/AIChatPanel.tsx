@@ -1,15 +1,30 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { Bot, Send, X, Trash2, Copy, Code, Loader2 } from "lucide-react";
-import { useLLMStore } from "@/lib/stores/llmStore";
+import { Bot, Send, Trash2, Copy, Loader2 } from "lucide-react";
+import { connectionSettings, useLLMStore } from "@/lib/stores/llmStore";
+import { useChatStore } from "@/lib/stores/chatStore";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
+import { useProjectStore } from "@/lib/stores/projectStore";
 import { toast } from "@/components/ui/Toast";
 
-interface Message {
-	role: "user" | "assistant";
-	content: string;
-	timestamp: number;
+/** The code the user is working on. For a designer tab, that's the form's module. */
+function getCurrentFile(): string | undefined {
+	const { activeFileId, nodes } = useFileSystemStore.getState();
+	const active = activeFileId ? nodes[activeFileId] : undefined;
+	if (!active || active.type !== "file") return undefined;
+
+	let file = active;
+	if (active.name.endsWith(".ngpf")) {
+		const form = useProjectStore
+			.getState()
+			.currentProject.forms?.find((f) => `${f.name}.ngpf` === active.name);
+		const siblings = active.parentId ? nodes[active.parentId]?.children : undefined;
+		const moduleId = siblings?.find((id) => nodes[id]?.name === form?.pyFileName);
+		if (!moduleId) return undefined;
+		file = nodes[moduleId];
+	}
+	return file.isBinary ? undefined : `File: ${file.name}\n\n${file.content || ""}`;
 }
 
 interface AIChatPanelProps {
@@ -17,10 +32,10 @@ interface AIChatPanelProps {
 	onClose: () => void;
 }
 
-export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
-	const [messages, setMessages] = useState<Message[]>([]);
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- the sidebar controls visibility
+export function AIChatPanel(_props: AIChatPanelProps) {
+	const { messages, isLoading, addMessage, setLoading, clear } = useChatStore();
 	const [input, setInput] = useState("");
-	const [isLoading, setIsLoading] = useState(false);
 	const messagesEndRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -28,18 +43,9 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 		provider,
 		enabled,
 		enableChat,
-		openaiApiKey,
-		openaiModel,
-		openaiBaseUrl,
-		anthropicApiKey,
-		anthropicModel,
-		ollamaBaseUrl,
-		ollamaModel,
 		maxTokens,
 		temperature,
 	} = useLLMStore();
-
-	const { activeFileId, nodes } = useFileSystemStore();
 
 	// Auto-scroll to bottom
 	useEffect(() => {
@@ -54,57 +60,26 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 			return;
 		}
 
-		const userMessage: Message = {
-			role: "user",
-			content: input.trim(),
-			timestamp: Date.now(),
-		};
-
-		setMessages((prev) => [...prev, userMessage]);
+		const content = input.trim();
+		// Earlier error reports aren't something the model said
+		const history = messages.filter((message) => !message.isError);
+		addMessage({ role: "user", content });
 		setInput("");
-		setIsLoading(true);
+		setLoading(true);
 
 		try {
-			// Get current file content for context
-			const activeNode = activeFileId ? nodes[activeFileId] : null;
-			const currentFile =
-				activeNode && activeNode.type === "file"
-					? `File: ${activeNode.name}\n\n${activeNode.content || ""}`
-					: undefined;
-
-			// Build conversation history
-			const conversationMessages = messages.map((m) => ({
-				role: m.role,
-				content: m.content,
-			}));
-
-			conversationMessages.push({
-				role: "user",
-				content: userMessage.content,
-			});
-
 			const response = await fetch("/api/llm/chat", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					provider,
-					messages: conversationMessages,
-					currentFile,
+					...connectionSettings(),
+					messages: [...history, { role: "user", content }].map(({ role, content }) => ({
+						role,
+						content,
+					})),
+					currentFile: getCurrentFile(),
 					maxTokens,
 					temperature,
-					apiKey:
-						provider === "openai"
-							? openaiApiKey
-							: provider === "anthropic"
-								? anthropicApiKey
-								: undefined,
-					model:
-						provider === "openai"
-							? openaiModel
-							: provider === "anthropic"
-								? anthropicModel
-								: ollamaModel,
-					baseUrl: provider === "openai" ? openaiBaseUrl : ollamaBaseUrl,
 				}),
 			});
 
@@ -115,23 +90,20 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 
 			const data = await response.json();
 
-			const assistantMessage: Message = {
+			addMessage({
 				role: "assistant",
-				content: data.response,
-				timestamp: Date.now(),
-			};
-
-			setMessages((prev) => [...prev, assistantMessage]);
+				content: data.truncated
+					? `${data.response}\n\n[Cut off at the length limit. Raise Max Tokens in the AI settings for longer answers.]`
+					: data.response,
+			});
 		} catch (error) {
-			console.error("Chat error:", error);
-			const errorMessage: Message = {
+			addMessage({
 				role: "assistant",
-				content: `❌ Error: ${error instanceof Error ? error.message : "Unknown error"}. Please check your AI settings.`,
-				timestamp: Date.now(),
-			};
-			setMessages((prev) => [...prev, errorMessage]);
+				isError: true,
+				content: `❌ ${error instanceof Error ? error.message : "Unknown error"}`,
+			});
 		} finally {
-			setIsLoading(false);
+			setLoading(false);
 		}
 	};
 
@@ -148,12 +120,9 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 
 	const clearChat = () => {
 		if (confirm("Clear all messages?")) {
-			setMessages([]);
+			clear();
 		}
 	};
-
-	// Always show when embedded in sidebar
-	// if (!isOpen) return null;
 
 	return (
 		<div className="h-full bg-background flex flex-col">
@@ -164,7 +133,7 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 						<Bot className="w-12 h-12 mb-4 opacity-50" />
 						<p className="text-sm mb-2">AI Assistant Ready</p>
 						<p className="text-xs">
-							Ask me about Python, Tkinter, PyQt5, or code help!
+							Ask about your code, Python, or any of the six GUI frameworks
 						</p>
 						{provider === "none" && (
 							<p className="text-xs mt-4 text-orange-500">
@@ -261,6 +230,15 @@ export function AIChatPanel({ isOpen, onClose }: AIChatPanelProps) {
 						className="px-2 py-1 text-xs bg-background border border-border rounded hover:bg-surface-hover transition-colors">
 						Add docs
 					</button>
+					{messages.length > 0 && (
+						<button
+							onClick={clearChat}
+							disabled={isLoading}
+							title="Clear conversation"
+							className="ml-auto px-2 py-1 text-xs bg-background border border-border rounded hover:bg-surface-hover transition-colors disabled:opacity-50">
+							<Trash2 className="w-3 h-3" />
+						</button>
+					)}
 				</div>
 			</div>
 

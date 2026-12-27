@@ -22,7 +22,8 @@ export function TimerPreview({
 					(props.bgColor as string) === "transparent"
 						? "transparent"
 						: (props.bgColor as string),
-				color: (props.fgColor as string) || "#000000",
+				// Without a color of its own: the one that can be read on the window
+				color: props.fgColor === "#000000" ? undefined : (props.fgColor as string),
 				fontFamily: "Courier New, monospace",
 			}}>
 			{(props.text as string) || "00:00:00"}

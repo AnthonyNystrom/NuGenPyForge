@@ -13,10 +13,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			message: "Your message here",
 			dialogType: "info",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -44,16 +42,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "info",
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -68,17 +56,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				min: 0,
 				max: 10,
 				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
 			},
 		],
 	},
@@ -95,10 +72,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			multiselect: false,
 			buttonText: "Browse...",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -131,16 +106,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: false,
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -156,17 +121,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				max: 10,
 				defaultValue: 0,
 			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
-			},
 		],
 	},
 
@@ -180,10 +134,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			minDate: "",
 			maxDate: "",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -199,16 +151,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "",
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -223,17 +165,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				min: 0,
 				max: 10,
 				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
 			},
 		],
 	},
@@ -246,22 +177,10 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 120, height: 36 },
 		defaultProps: {
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
 			{
 				key: "packPadding",
 				label: "Padding",
@@ -277,17 +196,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				min: 0,
 				max: 10,
 				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
 			},
 		],
 	},
@@ -303,10 +211,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			url: "https://example.com",
 			fgColor: "#0000FF",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -328,16 +234,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#0000FF",
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -353,17 +249,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				max: 10,
 				defaultValue: 0,
 			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
-			},
 		],
 	},
 
@@ -378,10 +263,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			onColor: "#00FF00",
 			offColor: "#808080",
 			// Implemented using Canvas in Toga
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -403,16 +286,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#808080",
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -428,17 +301,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				max: 10,
 				defaultValue: 0,
 			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
-			},
 		],
 	},
 
@@ -452,7 +314,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 			interval: 1000,
 			enabled: false,
 			// Not a visible widget, but can be represented
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
 		} as any,
@@ -483,10 +344,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			url: "https://www.example.com",
 			// Pack styling
-			packDirection: "COLUMN",
 			packPadding: 0,
 			packFlex: 1,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -494,16 +353,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "URL",
 				type: "text",
 				defaultValue: "https://www.example.com",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "COLUMN",
 			},
 			{
 				key: "packPadding",
@@ -521,17 +370,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				max: 10,
 				defaultValue: 1,
 			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
-			},
 		],
 	},
 
@@ -544,10 +382,8 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			running: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -555,16 +391,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Running",
 				type: "boolean",
 				defaultValue: true,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -581,17 +407,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				min: 0,
 				max: 10,
 				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
 			},
 		],
 	},
@@ -604,11 +419,6 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 400, height: 40 },
 		defaultProps: {
 			items: "New,Open,Save,|,Cut,Copy,Paste",
-			// Implemented as Box container with buttons in Toga
-			packDirection: "ROW",
-			packPadding: 5,
-			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -617,43 +427,21 @@ export const togaSpecializedWidgets: Record<string, WidgetDefinition> = {
 				type: "text",
 				defaultValue: "New,Open,Save,|,Cut,Copy,Paste",
 			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
-				key: "packPadding",
-				label: "Padding",
-				type: "number",
-				min: 0,
-				max: 50,
-				defaultValue: 5,
-			},
-			{
-				key: "packFlex",
-				label: "Flex (0=fixed, 1=grow)",
-				type: "number",
-				min: 0,
-				max: 10,
-				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
-			},
+		],
+	},
+	// Toga has no status bar of its own: this is a label at the bottom of the window
+	statusbar: {
+		type: "statusbar",
+		label: "Status Bar",
+		icon: "Minus",
+		defaultSize: { width: 400, height: 28 },
+		defaultProps: {
+			sections: "Ready,Ln 1,Col 1",
+		} as any,
+		properties: [
+			{ key: "sections", label: "Sections (comma-separated)", type: "text", defaultValue: "Ready,Ln 1,Col 1" },
+			{ key: "bgColor", label: "Background Color", type: "color", defaultValue: "transparent" },
+			{ key: "fgColor", label: "Text Color", type: "color", defaultValue: "#000000" },
 		],
 	},
 	detailedlist: {

@@ -1,9 +1,13 @@
 "use client";
 
 import React, { useRef, useCallback, useEffect } from "react";
-import Editor, { OnMount, OnChange, type Monaco } from "@monaco-editor/react";
+import Editor, { loader, type OnMount, type OnChange, type Monaco } from "@monaco-editor/react";
 import type { editor as MonacoEditor } from "monaco-editor";
 import { useTheme } from "@/components/providers";
+
+// Serve the editor from this app (see scripts/copy-monaco.js) rather than the
+// default CDN, so it works offline and needs no third-party scripts.
+loader.config({ paths: { vs: "/monaco/vs" } });
 
 // Register the NuGenPyForge dark theme once
 let themeRegistered = false;

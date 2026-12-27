@@ -3,9 +3,10 @@
 //
 // Non-intrusive: only fires when the user explicitly invokes
 // "Format Document" (Shift+Alt+F or via the command palette).
-// Silently no-ops if Ruff is not installed.
 
 import type * as monacoNs from "monaco-editor";
+import { toast } from "@/components/ui/Toast";
+import { useExecutionStore } from "@/lib/stores/executionStore";
 
 let formatDisposable: monacoNs.IDisposable | null = null;
 
@@ -14,13 +15,17 @@ async function fetchFormatted(code: string): Promise<string | null> {
 		const res = await fetch("/api/python/format", {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ code }),
+			body: JSON.stringify({
+				code,
+				pythonPath: useExecutionStore.getState().selectedEnvironment?.path,
+			}),
 		});
 		if (!res.ok) return null;
 		const data = await res.json();
 		if (data?.formatted && typeof data.code === "string") {
 			return data.code;
 		}
+		if (data?.error) toast.error(data.error);
 		return null;
 	} catch (err) {
 		console.warn("Format request failed:", err);

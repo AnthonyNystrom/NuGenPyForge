@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import {
 	X,
 	Activity,
@@ -102,6 +103,8 @@ export function ProjectHealthModal({ isOpen, onClose }: ProjectHealthModalProps)
 		if (filter === "all") return report.issues;
 		return report.issues.filter((i) => i.severity === filter);
 	}, [report.issues, filter]);
+
+	useCloseOnEscape(isOpen, onClose);
 
 	if (!isOpen) return null;
 

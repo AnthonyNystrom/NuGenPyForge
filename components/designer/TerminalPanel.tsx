@@ -3,9 +3,8 @@
 import React, { useRef, useEffect, useState, useCallback } from "react";
 import { Terminal, Trash2, X, Loader2, FolderOpen } from "lucide-react";
 import { useExecutionStore } from "@/lib/stores";
-import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
-import { executeTerminalCommand } from "@/lib/terminalClient";
+import { executeTerminalCommand, syncProjectDirectory } from "@/lib/terminalClient";
 import { gatherProjectFiles } from "@/lib/projectInitializer";
 import { cn } from "@/lib/utils";
 
@@ -27,9 +26,10 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 		startExecution,
 		completeExecution,
 		setStatus,
+		terminalLocation: location,
+		setTerminalLocation,
 	} = useExecutionStore();
 
-	const { nodes } = useFileSystemStore();
 	const { currentProject } = useProjectStore();
 
 	const containerRef = useRef<HTMLDivElement>(null);
@@ -41,8 +41,8 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 	const [commandInput, setCommandInput] = useState("");
 	const [commandHistory, setCommandHistory] = useState<string[]>([]);
 	const [historyIndex, setHistoryIndex] = useState(-1);
-	const [workingDirectory, setWorkingDirectory] = useState<string | undefined>(undefined);
-	const [previousDirectory, setPreviousDirectory] = useState<string | undefined>(undefined);
+	// Opening another project starts in that project's folder again
+	const workingDirectory = location?.projectId === currentProject.id ? location.cwd : undefined;
 
 	// Auto-scroll to bottom when new output arrives
 	useEffect(() => {
@@ -60,55 +60,6 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 			}, 100);
 		}
 	}, [isTerminalOpen]);
-
-	// Set working directory to project temp directory when terminal opens
-	useEffect(() => {
-		if (!isTerminalOpen) return;
-
-		const setupWorkingDirectory = async () => {
-			try {
-				const projectFiles = gatherProjectFiles();
-
-				// Only create temp directory if we have project files
-				if (projectFiles.length === 0) {
-					setWorkingDirectory(undefined);
-					return;
-				}
-
-				const response = await fetch("/api/project/temp-directory", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						files: projectFiles,
-						projectName: currentProject.name || "project",
-					}),
-				});
-
-				if (!response.ok) {
-					console.error("Failed to create project temp directory");
-					setWorkingDirectory(undefined);
-					return;
-				}
-
-				const data = await response.json();
-				if (data.success && data.directory) {
-					setWorkingDirectory(data.directory);
-
-					// Log the working directory
-					appendOutput({
-						text: `Working directory: ${data.directory}\n`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-				}
-			} catch (error) {
-				console.error("Error setting up working directory:", error);
-				setWorkingDirectory(undefined);
-			}
-		};
-
-		setupWorkingDirectory();
-	}, [isTerminalOpen, currentProject.name, nodes, appendOutput]);
 
 	const handleScroll = () => {
 		if (!containerRef.current) return;
@@ -135,142 +86,63 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 			// Clear input
 			setCommandInput("");
 
-			// Check if it's a cd command to update working directory
-			const cdMatch = command.trim().match(/^cd(\s+(.+))?$/);
-			if (cdMatch) {
-				const targetPath = cdMatch[2]?.trim();
+			// The id arrives with onStarted; until then there's nothing to stop
+			setStatus("running");
+			const refocus = () =>
+				setTimeout(() => {
+					// Not when the user has moved on to another part of the window meanwhile
+					if (document.activeElement === document.body) inputRef.current?.focus();
+				}, 50);
+			const fail = (message: string) => {
+				appendOutput({ text: `Error: ${message}`, stream: "stderr", timestamp: Date.now() });
+				setStatus("error");
+				refocus();
+			};
 
-				// If no path specified, just stay in current directory
-				if (!targetPath) {
-					appendOutput({
-						text: `Current directory: ${workingDirectory || '/'}\n`,
-						stream: "system",
-						timestamp: Date.now(),
-					});
-					setStatus("idle");
+			// Bring the project's folder on disk up to date before every command
+			const project = useProjectStore.getState().currentProject;
+			const files = gatherProjectFiles();
+			let projectDirectory: string | undefined;
+			if (files.length > 0) {
+				try {
+					projectDirectory = await syncProjectDirectory(project.id, files);
+				} catch (error) {
+					fail(error instanceof Error ? error.message : "Could not write the project files");
 					return;
 				}
-
-				let newDir: string;
-
-				// Handle different cd patterns
-				if (targetPath === '-') {
-					// Previous directory
-					if (previousDirectory) {
-						newDir = previousDirectory;
-					} else {
-						appendOutput({
-							text: `cd: OLDPWD not set\n`,
-							stream: "stderr",
-							timestamp: Date.now(),
-						});
-						setStatus("idle");
-						return;
-					}
-				} else if (targetPath.startsWith('/')) {
-					// Absolute path
-					newDir = targetPath;
-				} else if (targetPath === '..') {
-					// Parent directory
-					if (workingDirectory) {
-						const parts = workingDirectory.split('/').filter(p => p);
-						parts.pop();
-						newDir = parts.length > 0 ? '/' + parts.join('/') : '/';
-					} else {
-						newDir = '/';
-					}
-				} else if (targetPath.startsWith('../')) {
-					// Relative path with ..
-					if (workingDirectory) {
-						let currentPath = workingDirectory;
-						const pathParts = targetPath.split('/');
-
-						for (const part of pathParts) {
-							if (part === '..') {
-								const parts = currentPath.split('/').filter(p => p);
-								parts.pop();
-								currentPath = parts.length > 0 ? '/' + parts.join('/') : '/';
-							} else if (part && part !== '.') {
-								currentPath = `${currentPath}/${part}`;
-							}
-						}
-
-						newDir = currentPath;
-					} else {
-						newDir = '/';
-					}
-				} else {
-					// Relative path
-					if (workingDirectory) {
-						newDir = `${workingDirectory}/${targetPath}`.replace(/\/+/g, '/');
-					} else {
-						newDir = `/${targetPath}`;
-					}
-				}
-
-				// Normalize path (remove trailing slash unless it's root)
-				newDir = newDir === '/' ? '/' : newDir.replace(/\/$/, '');
-
-				// Save previous directory
-				if (workingDirectory) {
-					setPreviousDirectory(workingDirectory);
-				}
-
-				// Update working directory state
-				setWorkingDirectory(newDir);
-
-				appendOutput({
-					text: `${newDir}\n`,
-					stream: "stdout",
-					timestamp: Date.now(),
-				});
-
-				setStatus("idle");
-				setTimeout(() => inputRef.current?.focus(), 50);
-				return;
 			}
 
-			// Set status to running
-			setStatus("running");
-			startExecution(`terminal-${Date.now()}`);
+			const cwd = workingDirectory ?? projectDirectory;
 
-			try {
-				await executeTerminalCommand(
-					command,
-					workingDirectory,
-					{
-						onStarted: () => {
-							// Command started successfully
-						},
-						onOutput: (line) => {
-							appendOutput(line);
-						},
-						onExit: (exitCode) => {
-							completeExecution(exitCode);
-							setTimeout(() => inputRef.current?.focus(), 50);
-						},
-						onError: (message) => {
-							appendOutput({
-								text: `Error: ${message}`,
-								stream: "stderr",
-								timestamp: Date.now(),
-							});
-							setStatus("error");
-							setTimeout(() => inputRef.current?.focus(), 50);
-						},
-					}
-				);
-			} catch (error) {
-				appendOutput({
-					text: `Failed to execute command: ${error}`,
-					stream: "stderr",
-					timestamp: Date.now(),
-				});
-				setStatus("error");
+			// Each command runs in a new shell, which doesn't know the previous folder
+			let toRun = command;
+			let runIn = cwd;
+			if (command.trim() === "cd -") {
+				if (!location?.previous) {
+					fail("cd: no previous directory");
+					return;
+				}
+				toRun = "pwd";
+				runIn = location.previous;
 			}
+
+			await executeTerminalCommand(toRun, runIn, {
+				onStarted: (processId) => startExecution(processId),
+				onOutput: appendOutput,
+				onExit: (exitCode, { processId, cwd: newCwd }) => {
+					completeExecution(exitCode, processId);
+					if (newCwd && newCwd !== cwd) {
+						setTerminalLocation({ projectId: project.id, cwd: newCwd, previous: cwd });
+					}
+					refocus();
+				},
+				onError: fail,
+			});
 		},
 		[
 			workingDirectory,
+			location,
+			setTerminalLocation,
 			appendOutput,
 			setStatus,
 			startExecution,
@@ -372,15 +244,13 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 				<div className="flex items-center gap-2">
 					<Terminal className="w-4 h-4 text-python-yellow" />
 					<span className="text-sm font-semibold text-foreground">Terminal</span>
-					{workingDirectory && (
-						<>
-							<span className="text-foreground-muted">•</span>
-							<div className="flex items-center gap-1 text-xs text-foreground-muted">
-								<FolderOpen className="w-3 h-3" />
-								<span>{currentProject.name || "Project"}</span>
-							</div>
-						</>
-					)}
+					<span className="text-foreground-muted">•</span>
+					<div
+						className="flex items-center gap-1 text-xs text-foreground-muted"
+						title={workingDirectory ?? "Project folder"}>
+						<FolderOpen className="w-3 h-3" />
+						<span>{workingDirectory ?? (currentProject.name || "Project")}</span>
+					</div>
 					{status === "running" && (
 						<Loader2 className="w-3 h-3 animate-spin text-python-blue" />
 					)}
@@ -422,6 +292,15 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 			</div>
 			)}
 
+			{hideHeader && outputLines.length > 0 && (
+				<button
+					onClick={clearOutput}
+					title="Clear output"
+					className="absolute top-1 right-4 z-10 p-1.5 rounded bg-background-secondary/80 hover:bg-surface-hover transition-colors text-foreground-muted hover:text-foreground">
+					<Trash2 className="w-3.5 h-3.5" />
+				</button>
+			)}
+
 			{/* Output Area */}
 			<div
 				ref={containerRef}
@@ -449,9 +328,13 @@ export function TerminalPanel({ hideHeader = false }: TerminalPanelProps = {}) {
 			</div>
 
 			{/* Command Input */}
-			<div className="border-t border-border px-3 py-2 bg-surface shrink-0 z-10" style={{ paddingBottom: '60px' }}>
+			<div className="border-t border-border px-3 py-2 bg-surface shrink-0 z-10">
 				<div className="flex items-center gap-2 font-mono text-xs">
-					<span className="text-python-blue font-semibold select-none">$</span>
+					<span
+						className="text-python-blue font-semibold select-none"
+						title={workingDirectory ?? "Project folder"}>
+						{workingDirectory?.split(/[\\/]/).pop() || currentProject.name || "project"} $
+					</span>
 					<input
 						ref={inputRef}
 						type="text"

@@ -1,5 +1,5 @@
 // Toga (BeeWare) container widget definitions
-import { WidgetDefinition, WidgetProps } from "../widget";
+import { WidgetDefinition } from "../widget";
 
 export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 	frame: {
@@ -74,7 +74,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 			packDirection: "COLUMN",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 		} as any,
@@ -133,10 +132,8 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			tabs: "Tab 1,Tab 2,Tab 3",
 			// Pack styling
-			packDirection: "COLUMN",
 			packPadding: 0,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#f3f4f6",
 		} as any,
@@ -146,15 +143,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 				label: "Tabs (comma-separated)",
 				type: "text",
 				defaultValue: "Tab 1,Tab 2,Tab 3",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "COLUMN",
 			},
 			{
 				key: "packFlex",
@@ -180,10 +168,8 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			direction: "horizontal",
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 0,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#f3f4f6",
 		} as any,
@@ -197,16 +183,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Vertical", value: "vertical" },
 				],
 				defaultValue: "horizontal",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packFlex",
@@ -233,10 +209,8 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 			headings: ["Name", "Value"],
 			multiple_select: false,
 			// Pack styling
-			packDirection: "COLUMN",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -255,15 +229,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 				label: "Multiple Selection",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "COLUMN",
 			},
 			{
 				key: "packPadding",
@@ -322,10 +287,8 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 			headings: ["Item"],
 			multiple_select: false,
 			// Pack styling
-			packDirection: "COLUMN",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -344,15 +307,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 				label: "Multiple Selection",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "COLUMN",
 			},
 			{
 				key: "packPadding",
@@ -409,14 +363,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 400, height: 28 },
 		defaultProps: {
 			menus: "File,Edit,Help",
-			// Pack styling
-			packDirection: "ROW",
-			packPadding: 0,
-			packFlex: 0,
-			packAlignment: "start",
-			// Visual
-			bgColor: "#f3f4f6",
-			fgColor: "#000000",
 		} as any,
 		properties: [
 			{
@@ -424,44 +370,6 @@ export const togaContainerWidgets: Record<string, WidgetDefinition> = {
 				label: "Menu Items (comma-separated)",
 				type: "text",
 				defaultValue: "File,Edit,Help",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
-				key: "packPadding",
-				label: "Padding",
-				type: "number",
-				min: 0,
-				max: 50,
-				defaultValue: 0,
-			},
-			{
-				key: "packFlex",
-				label: "Flex (0=fixed, 1=grow)",
-				type: "number",
-				min: 0,
-				max: 10,
-				defaultValue: 0,
-			},
-			{
-				key: "bgColor",
-				label: "Background (style=Pack(background_color=))",
-				type: "color",
-				defaultValue: "#f3f4f6",
-			},
-			{
-				key: "fgColor",
-				label: "Text Color (style=Pack(color=))",
-				type: "color",
-				defaultValue: "#000000",
 			},
 		],
 	},

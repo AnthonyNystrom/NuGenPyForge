@@ -11,17 +11,18 @@ if (process.env.ELECTRON_DEV === "true") {
 
 import { app, BrowserWindow, clipboard, ipcMain, dialog, shell, Menu, nativeImage, utilityProcess } from "electron";
 import type { MenuItemConstructorOptions } from "electron";
+import { spawnSync } from "child_process";
 import crypto from "crypto";
-import fs from "fs";
 import net from "net";
 import path from "path";
+import { APP_ORIGIN, registerAppScheme, serveAppFrom } from "./app-origin";
 import waitForServer from "./wait-for-server";
 
 const DEV_PORT = 3000;
 const isDev = process.env.ELECTRON_DEV === "true";
 
-// Secret token — Electron injects this as a header on every request.
-// The Next.js middleware rejects any request without it, preventing browser access.
+// Added to every request the app makes. The server rejects requests without it,
+// so web pages in the user's browser can't reach its Python and terminal APIs.
 const ELECTRON_SECRET = crypto.randomUUID();
 
 // Resolved at startup: dev uses fixed port 3000, production finds a free port.
@@ -44,8 +45,11 @@ function getAvailablePort(): Promise<number> {
   });
 }
 
-// Minimum time (ms) the splash screen stays visible so users can see it.
-const SPLASH_MIN_MS = 4000;
+// Minimum time (ms) the splash screen stays visible, so it doesn't just flash.
+const SPLASH_MIN_MS = 1000;
+
+const serverUrl = () => `http://${isDev ? "localhost" : "127.0.0.1"}:${serverPort}`;
+const appUrl = () => (isDev ? serverUrl() : APP_ORIGIN);
 
 // ─── Single Instance Lock ────────────────────────────────────────────────────
 // CRITICAL: Prevents multiple instances of the app from running simultaneously.
@@ -62,6 +66,7 @@ if (!gotTheLock) {
 // Must be set before app is ready so the dock, menu bar, and About panel all
 // show "NuGenPyForge" rather than the default "Electron".
 app.setName("NuGenPyForge");
+registerAppScheme();
 // On macOS, also set the name property which controls the application menu title
 if (process.platform === "darwin") {
   app.name = "NuGenPyForge";
@@ -70,6 +75,7 @@ if (process.platform === "darwin") {
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
 let nextServer: Electron.UtilityProcess | null = null;
+let quitting = false;
 let serverStarted = false; // Guard: never spawn more than one server
 
 // When a second instance tries to launch, focus the existing window instead.
@@ -129,39 +135,6 @@ async function startNextServer(): Promise<void> {
 
   console.log("[Electron] Starting Next.js server at:", serverPath);
 
-  // node_modules is renamed to "deps" in the standalone package to prevent
-  // electron-builder from stripping it.  A symlink (deps -> node_modules) is
-  // created at build time by prepare-standalone.js.  As a fallback, create it
-  // at runtime if it's missing (e.g. symlink wasn't preserved during packaging).
-  //
-  // On Windows, directory symlinks require admin privileges or Developer Mode.
-  // If symlink creation fails, fall back to a directory junction (no special
-  // privileges required) or, as a last resort, rename deps → node_modules.
-  const depsPath = path.join(serverCwd, "deps");
-  const nodeModulesLink = path.join(serverCwd, "node_modules");
-  try {
-    if (fs.existsSync(depsPath) && !fs.existsSync(nodeModulesLink)) {
-      if (process.platform === "win32") {
-        // Junction works without admin privileges on Windows
-        fs.symlinkSync(path.resolve(depsPath), nodeModulesLink, "junction");
-      } else {
-        fs.symlinkSync("deps", nodeModulesLink, "dir");
-      }
-      console.log("[Electron] Created runtime node_modules -> deps link");
-    }
-  } catch (e) {
-    console.warn("[Electron] Symlink/junction failed, trying rename:", e);
-    // Last resort: rename deps to node_modules directly
-    try {
-      if (fs.existsSync(depsPath) && !fs.existsSync(nodeModulesLink)) {
-        fs.renameSync(depsPath, nodeModulesLink);
-        console.log("[Electron] Renamed deps -> node_modules");
-      }
-    } catch (e2) {
-      console.error("[Electron] Could not create node_modules:", e2);
-    }
-  }
-
   // Use utilityProcess.fork() instead of child_process.spawn() so the server
   // runs as an invisible background process.  spawn(process.execPath, ...) would
   // launch the Electron binary which macOS registers as a separate dock icon
@@ -172,8 +145,7 @@ async function startNextServer(): Promise<void> {
       ...process.env,
       PORT: String(serverPort),
       NODE_ENV: "production",
-      NEXT_PUBLIC_URL: `http://localhost:${serverPort}`,
-      // Secret token — Next.js middleware rejects requests without it.
+      HOSTNAME: "127.0.0.1", // don't listen on the network
       ELECTRON_SECRET,
     },
     stdio: "pipe",
@@ -192,6 +164,12 @@ async function startNextServer(): Promise<void> {
     console.log("[Next.js] Server exited with code:", code);
     nextServer = null;
     // Intentionally do NOT reset serverStarted — prevent re-spawn on crash.
+    if (!quitting) {
+      dialog.showErrorBox(
+        "NuGenPyForge — Server Stopped",
+        "The app's internal server stopped unexpectedly. Your projects are saved; please restart NuGenPyForge.",
+      );
+    }
   });
 }
 
@@ -204,7 +182,7 @@ async function createWindow(): Promise<void> {
 
   console.log("[Electron] Waiting for Next.js server on port", serverPort);
   try {
-    await waitForServer(`http://localhost:${serverPort}`, 60_000);
+    await waitForServer(serverUrl(), 60_000);
   } catch (err) {
     console.error("[Electron] Server failed to start:", err);
     splashWindow?.close();
@@ -242,19 +220,18 @@ async function createWindow(): Promise<void> {
     show: false, // Avoid white flash on startup
   });
 
-  // Inject the secret token into every request the BrowserWindow makes.
-  // This prevents browsers from accessing the server — only this Electron
-  // window has the header, and Next.js middleware rejects anything without it.
-  mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
-    { urls: [`http://localhost:${serverPort}/*`] },
-    (details, callback) => {
-      details.requestHeaders["X-Electron-Secret"] = ELECTRON_SECRET;
-      callback({ requestHeaders: details.requestHeaders });
-    }
-  );
+  // Links to websites open in the user's browser; the window itself never leaves the app.
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openInBrowser(url);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (url.startsWith(`${appUrl()}/`) || url === appUrl()) return;
+    event.preventDefault();
+    openInBrowser(url);
+  });
 
-  // Load the Next.js app
-  mainWindow.loadURL(`http://localhost:${serverPort}`);
+  mainWindow.loadURL(appUrl());
 
   // Show window once it has content; close splash at the same time
   mainWindow.once("ready-to-show", () => {
@@ -268,6 +245,11 @@ async function createWindow(): Promise<void> {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
+}
+
+/** Open a web or mail link outside the app. Other schemes could start local programs. */
+function openInBrowser(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
 }
 
 // ─── IPC Handlers ────────────────────────────────────────────────────────────
@@ -295,7 +277,7 @@ ipcMain.handle(
 );
 
 ipcMain.handle("shell:openExternal", async (_, url: string) => {
-  await shell.openExternal(url);
+  if (typeof url === "string") openInBrowser(url);
 });
 
 ipcMain.handle("shell:showItemInFolder", async (_, fullPath: string) => {
@@ -330,8 +312,13 @@ ipcMain.handle("app:getVersion", () => app.getVersion());
 // ─── Application Menu ─────────────────────────────────────────────────────────
 
 function buildMenu(): void {
-  const sendToRenderer = (action: string) => () => {
-    mainWindow?.webContents.send(`menu:${action}`);
+  const sendToRenderer = (action: string) => async () => {
+    const contents = mainWindow?.webContents;
+    if (!contents) return;
+    // Chromium only opens a file picker after a user action in the page, and it
+    // doesn't count clicks in the native menu. `true` marks this as one.
+    await contents.executeJavaScript("0", true);
+    contents.send(`menu:${action}`);
   };
 
   const isMac = process.platform === "darwin";
@@ -474,6 +461,7 @@ app.whenReady().then(async () => {
     iconPath: ICON_PATH,
   });
 
+  serveAppFrom(serverUrl, ELECTRON_SECRET);
   buildMenu();
   await createWindow();
 
@@ -501,7 +489,12 @@ app.on("window-all-closed", () => {
 
 // Kill the Next.js server when the app is truly quitting.
 app.on("before-quit", () => {
+  quitting = true;
   if (nextServer) {
+    // Windows ends the server without letting it stop the programs it started.
+    if (process.platform === "win32" && nextServer.pid) {
+      spawnSync("taskkill", ["/pid", String(nextServer.pid), "/T", "/F"], { windowsHide: true });
+    }
     nextServer.kill();
     nextServer = null;
   }

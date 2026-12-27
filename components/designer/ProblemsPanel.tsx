@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { AlertCircle, AlertTriangle, Info } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useLintingStore } from "@/lib/stores/lintingStore";
+import { revealLine } from "@/lib/stores/revealStore";
 import type { EditorDiagnostic } from "@/lib/stores/lintingStore";
 
 interface Problem {
@@ -35,15 +36,15 @@ function diagnosticToProblem(
 }
 
 export function ProblemsPanel() {
-	const { activeFileId, nodes } = useFileSystemStore();
-	const { getAllDiagnostics } = useLintingStore();
+	const nodes = useFileSystemStore((s) => s.nodes);
+	const fileDiagnostics = useLintingStore((s) => s.fileDiagnostics);
+	const unavailable = useLintingStore((s) => s.unavailable);
 
 	// Get all problems from linting store
 	const problems = useMemo<Problem[]>(() => {
-		const allDiagnostics = getAllDiagnostics();
 		const allProblems: Problem[] = [];
 
-		for (const fileDiag of allDiagnostics) {
+		for (const fileDiag of fileDiagnostics.values()) {
 			const node = nodes[fileDiag.fileId];
 			if (!node) continue;
 
@@ -66,11 +67,7 @@ export function ProblemsPanel() {
 		);
 
 		return allProblems;
-	}, [getAllDiagnostics, nodes]);
-
-	const errorCount = problems.filter(p => p.severity === "error").length;
-	const warningCount = problems.filter(p => p.severity === "warning").length;
-	const infoCount = problems.filter(p => p.severity === "info").length;
+	}, [fileDiagnostics, nodes]);
 
 	const getSeverityIcon = (severity: Problem["severity"]) => {
 		switch (severity) {
@@ -83,11 +80,6 @@ export function ProblemsPanel() {
 		}
 	};
 
-	const handleProblemClick = (_line: number) => {
-		// TODO: Implement jump to line functionality
-		// This would need to integrate with CodeMirror to set cursor position
-	};
-
 	return (
 		<div className="flex flex-col h-full bg-background">
 			{/* Problems List */}
@@ -95,14 +87,14 @@ export function ProblemsPanel() {
 				{problems.length === 0 ? (
 					<div className="flex flex-col items-center justify-center h-full text-center p-4 text-foreground-muted">
 						<AlertCircle className="w-8 h-8 mb-2 opacity-50" />
-						<p className="text-xs">No problems detected</p>
+						<p className="text-xs">{unavailable ? `Code can't be checked: ${unavailable}` : "No problems detected"}</p>
 					</div>
 				) : (
 					<div className="divide-y divide-border">
 						{problems.map((problem, index) => (
 							<button
 								key={index}
-								onClick={() => handleProblemClick(problem.line)}
+								onClick={() => revealLine(problem.fileId, problem.line)}
 								className="w-full px-3 py-2 text-left hover:bg-surface-hover transition-colors">
 								<div className="flex items-start gap-2">
 									{getSeverityIcon(problem.severity)}

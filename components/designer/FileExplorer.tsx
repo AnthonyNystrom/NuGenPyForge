@@ -3,69 +3,51 @@
 import React, { useState } from "react";
 import { FilePlus, FolderPlus, Layers } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
-import {
-	initializeProjectFileSystem,
-	hasProjectFileSystem,
-	addFormToProject,
-} from "@/lib/projectInitializer";
+import { addFormToProject, nameProblem } from "@/lib/projectInitializer";
+import { toast } from "@/components/ui/Toast";
 import { FileTreeNode } from "./FileTreeNode";
 
 export function FileExplorer() {
-	const { rootId, createFile, createFolder } = useFileSystemStore();
+	const { rootId, createFile, createFolder, openFile } = useFileSystemStore();
 	const [isCreatingFile, setIsCreatingFile] = useState(false);
 	const [isCreatingFolder, setIsCreatingFolder] = useState(false);
 	const [isCreatingForm, setIsCreatingForm] = useState(false);
 	const [newName, setNewName] = useState("");
 
 	const handleNewFile = () => {
-		if (!rootId) {
-			// If no root exists, create initial project structure
-			initializeProjectFileSystem();
-		} else {
-			setIsCreatingFile(true);
-			setIsCreatingFolder(false);
-			setIsCreatingForm(false);
-			setNewName("");
-		}
+		setIsCreatingFile(true);
+		setIsCreatingFolder(false);
+		setIsCreatingForm(false);
+		setNewName("");
 	};
 
 	const handleNewFolder = () => {
-		if (!rootId) {
-			// Create initial project structure
-			initializeProjectFileSystem();
-		} else {
-			setIsCreatingFolder(true);
-			setIsCreatingFile(false);
-			setIsCreatingForm(false);
-			setNewName("");
-		}
+		setIsCreatingFolder(true);
+		setIsCreatingFile(false);
+		setIsCreatingForm(false);
+		setNewName("");
 	};
 
 	const handleNewForm = () => {
-		if (!rootId) {
-			initializeProjectFileSystem();
-		} else {
-			setIsCreatingForm(true);
-			setIsCreatingFile(false);
-			setIsCreatingFolder(false);
-			setNewName("");
-		}
+		setIsCreatingForm(true);
+		setIsCreatingFile(false);
+		setIsCreatingFolder(false);
+		setNewName("");
 	};
 
 	const handleConfirmCreate = () => {
-		if (!newName.trim() || !rootId) return;
+		const name = newName.trim();
+		if (!name || !rootId) return;
 
-		if (isCreatingFile) {
-			createFile(rootId, newName.trim());
-		} else if (isCreatingFolder) {
-			createFolder(rootId, newName.trim());
-		} else if (isCreatingForm) {
-			// Strip .ngpf extension if user typed it
-			const formName = newName.trim().replace(/\.ngpf$/, "");
-			if (formName) {
-				addFormToProject(formName);
-			}
+		const problem = isCreatingForm
+			? addFormToProject(name.replace(/\.ngpf$/i, ""))
+			: nameProblem(rootId, name);
+		if (problem) {
+			toast.error(problem);
+			return; // keep the input open so the name can be corrected
 		}
+		if (isCreatingFile) openFile(createFile(rootId, name));
+		else if (isCreatingFolder) createFolder(rootId, name);
 
 		setIsCreatingFile(false);
 		setIsCreatingFolder(false);
@@ -121,11 +103,6 @@ export function FileExplorer() {
 						<p className="text-sm text-foreground-muted mb-3">
 							No project open
 						</p>
-						<button
-							onClick={handleNewFile}
-							className="text-xs px-3 py-1.5 bg-python-blue text-white rounded hover:bg-python-blue/90 transition-colors">
-							Create Project
-						</button>
 					</div>
 				)}
 
@@ -142,7 +119,7 @@ export function FileExplorer() {
 							onBlur={handleCancelCreate}
 							placeholder={
 								isCreatingForm
-									? "FormName (PascalCase)"
+									? "FormName"
 									: isCreatingFile
 										? "filename.py"
 										: "folder-name"

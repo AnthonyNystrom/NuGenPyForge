@@ -14,18 +14,23 @@
  * Scope/limitation: this verifies STARTUP/construction, not interaction-time
  * logic inside event handlers (those only fire on user clicks).
  *
- * Usage:
- *   npx tsx scripts/verify-runtime.ts [--python /path/to/python] [--timeout 3000]
- *   PYFORGE_PYTHON=/opt/anaconda3/bin/python npx tsx scripts/verify-runtime.ts
- *
- * In Docker/Linux without a display, the harness auto-wraps each run with
- * `xvfb-run -a` so GUI apps render against a virtual X server.
+ * Usage: npm run verify:gui -- runtime [--timeout 3000]
+ * That runs it in Docker on a virtual screen. Elsewhere it only starts with
+ * --show-windows, because it opens a window for every example.
  */
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { resolvePython, shouldUseXvfb, pythonHasFrameworks, runFile } from "./lib/runtimeRunner";
+import {
+	forEachParallel,
+	PARALLEL_RUNS,
+	pythonHasFrameworks,
+	requireInvisibleWindows,
+	resolvePython,
+	runFile,
+	shouldUseXvfb,
+} from "./lib/runtimeRunner";
 import { projectTemplates } from "../lib/templates";
 import { generateTkinterCode } from "../lib/generators/tkinter";
 import { generateCustomTkinterCode } from "../lib/generators/customtkinter";
@@ -131,6 +136,7 @@ function buildGroups(): ExampleGroup[] {
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 async function main() {
+	requireInvisibleWindows();
 	const py = resolvePython(arg("python") ?? process.env.PYFORGE_PYTHON);
 	const useXvfb = shouldUseXvfb();
 
@@ -149,20 +155,19 @@ async function main() {
 
 	const results: { label: string; framework: Framework; ok: boolean; detail: string }[] = [];
 
-	for (const g of groups) {
+	await forEachParallel(groups, PARALLEL_RUNS, async (g) => {
 		// Fresh isolated dir per example, with ALL its forms written in.
 		const dir = mkdtempSync(join(tmpdir(), "ngpf-rt-"));
 		for (const f of g.files) writeFileSync(join(dir, f.fileName), f.code, "utf-8");
 
 		for (const f of g.files.filter((x) => x.run)) {
 			const label = g.files.length > 1 ? `${g.label} / ${f.fileName}` : g.label;
-			process.stdout.write(`  • ${label} … `);
 			const r = await runFile(py, dir, f.fileName, { useXvfb, timeoutMs: TIMEOUT_MS });
 			results.push({ label, framework: g.framework, ...r });
-			console.log(r.ok ? `PASS (${r.detail})` : `FAIL — ${r.detail}`);
+			console.log(`  • ${label} … ${r.ok ? "PASS" : "FAIL"} (${r.detail})`);
 		}
 		rmSync(dir, { recursive: true, force: true });
-	}
+	});
 
 	const failed = results.filter((r) => !r.ok);
 	console.log(`\n━━ Summary ━━`);

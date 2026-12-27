@@ -2,14 +2,14 @@
 
 import { useWidgetStore } from "@/lib/stores/widgetStore";
 import { Widget } from "@/lib/types/widget";
+import { recordHistory } from "@/lib/widgetActions";
+import { isContainerType } from "@/lib/widgetModel";
 import { cn } from "@/lib/utils";
 import {
 	ChevronRight,
 	ChevronDown,
-	Layers,
 	Trash2,
 	Copy,
-	MoreHorizontal,
 	MousePointer2,
 	Eye,
 	EyeOff,
@@ -44,7 +44,11 @@ export function TreeItem({
 	const hasChildren = childWidgets.length > 0;
 	const isExpanded = expanded.has(widget.id);
 	const isSelected = selectedIds.has(widget.id);
-	const isParent = widget.type === "frame" || widget.type === "labelframe";
+	const isParent = isContainerType(widget.type);
+	const undoable = (action: (id: string) => void) => () => {
+		recordHistory();
+		action(widget.id);
+	};
 	const isVisible = widget.props.visible !== false;
 
 	// Draggable
@@ -74,7 +78,7 @@ export function TreeItem({
 			widgetId: widget.id,
 			widgetType: widget.type,
 		},
-		disabled: !isParent, // Only frames can accept children
+		disabled: !isParent, // Only containers can accept children
 	});
 
 	// Combine refs
@@ -102,7 +106,7 @@ export function TreeItem({
 				className={cn(
 					"flex items-center h-8 px-2 cursor-pointer transition-colors border-l-2 border-transparent relative group pr-2",
 					isSelected
-						? "bg-surface-active text-primary border-l-primary hover:bg-surface-active"
+						? "bg-surface-active text-foreground border-l-primary hover:bg-surface-active"
 						: "hover:bg-surface-hover/50",
 					isActiveDropTarget &&
 						"bg-python-blue/20 ring-1 ring-inset ring-python-blue/30",
@@ -112,7 +116,7 @@ export function TreeItem({
 				style={{ paddingLeft: `${depth * 16 + 8}px` }}
 				onClick={(e) => {
 					e.stopPropagation();
-					onSelect(widget.id, e.ctrlKey || e.metaKey);
+					onSelect(widget.id, e.shiftKey || e.ctrlKey || e.metaKey);
 				}}>
 				{/* Expand/Collapse Button */}
 				<div
@@ -133,7 +137,7 @@ export function TreeItem({
 				<Icon
 					className={cn(
 						"w-3.5 h-3.5 mr-2 text-muted-foreground/80",
-						isSelected && "text-primary",
+						isSelected && "text-foreground",
 					)}
 				/>
 
@@ -154,7 +158,7 @@ export function TreeItem({
 					)}
 					onClick={(e) => e.stopPropagation()}>
 					<button
-						onClick={() => toggleVisibility(widget.id)}
+						onClick={undoable(toggleVisibility)}
 						className="p-1 rounded hover:bg-black/10 text-muted-foreground hover:text-foreground"
 						title={isVisible ? "Hide" : "Show"}>
 						{isVisible ? (
@@ -164,13 +168,13 @@ export function TreeItem({
 						)}
 					</button>
 					<button
-						onClick={() => duplicateWidget(widget.id)}
+						onClick={undoable(duplicateWidget)}
 						className="p-1 rounded hover:bg-black/10 text-muted-foreground hover:text-foreground"
 						title="Duplicate">
 						<Copy className="w-3.5 h-3.5" />
 					</button>
 					<button
-						onClick={() => deleteWidget(widget.id)}
+						onClick={undoable(deleteWidget)}
 						className="p-1 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-500"
 						title="Delete">
 						<Trash2 className="w-3.5 h-3.5" />

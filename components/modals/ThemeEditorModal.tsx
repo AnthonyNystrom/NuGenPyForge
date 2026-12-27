@@ -1,14 +1,16 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, Plus, Copy, Trash2, Palette } from "lucide-react";
-import { useThemeStore, ColorTheme, PREDEFINED_THEMES } from "@/lib/stores/themeStore";
+import { useThemeStore, ColorTheme } from "@/lib/stores/themeStore";
 
 interface ThemeEditorModalProps {
 	onClose: () => void;
 }
 
 export function ThemeEditorModal({ onClose }: ThemeEditorModalProps) {
+	useCloseOnEscape(true, onClose);
 	const {
 		themes,
 		customThemes,
@@ -24,7 +26,6 @@ export function ThemeEditorModal({ onClose }: ThemeEditorModalProps) {
 	const [selectedThemeId, setSelectedThemeId] = useState<string | null>(
 		activeThemeId,
 	);
-	const [editingTheme, setEditingTheme] = useState<ColorTheme | null>(null);
 
 	const allThemes = [...themes, ...customThemes];
 	const selectedTheme = allThemes.find((t) => t.id === selectedThemeId) || null;

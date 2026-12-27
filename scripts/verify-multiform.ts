@@ -12,7 +12,7 @@ import { generatePyQtCode } from "../lib/generators/pyqt";
 import { generateKivyCode } from "../lib/generators/kivy";
 import { generateTogaCode } from "../lib/generators/toga";
 import { generateWxPythonCode } from "../lib/generators/wxpython";
-import type { Framework, ProjectTemplate, FormWithWidgets } from "../lib/types";
+import type { Framework, ProjectTemplate } from "../lib/types";
 
 const generators: Record<Framework, any> = {
 	tkinter: generateTkinterCode,
@@ -78,7 +78,7 @@ function checkExample(example: ProjectTemplate): CheckResult[] {
 	const mainCode = mainFile_.code;
 
 	// Check 1: Main form imports each secondary form
-	for (const [secName, secFile] of secondaryFiles) {
+	for (const [secName] of secondaryFiles) {
 		const moduleName = secName.replace(/\.py$/, "");
 		const expectedImport = `from ${moduleName} import`;
 		const found = mainCode.includes(expectedImport);

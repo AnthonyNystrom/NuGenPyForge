@@ -3,7 +3,7 @@
  * Makes it easier to wire up widgets with minimal code
  */
 
-import { Widget } from "@/lib/types/widget";
+import type { Framework } from "@/lib/types";
 
 export interface EventHandler {
 	id: string;
@@ -11,17 +11,8 @@ export interface EventHandler {
 	description: string;
 	category: "form" | "data" | "navigation" | "validation" | "utility";
 	applicableWidgets: string[]; // Widget types this handler works with
-	pythonCode: string; // Template Python code (Tkinter default)
-	frameworkCode?: {
-		tkinter?: string;
-		customtkinter?: string;
-		pyqt?: string;
-		toga?: string;
-		wxpython?: string;
-		kivy?: string;
-	};
-	variables?: string[]; // Required variables to be defined
-	imports?: string[]; // Required imports
+	pythonCode: string; // Tkinter code, also used by frameworks without an entry below
+	frameworkCode?: Partial<Record<Framework, string>>;
 }
 
 export const EVENT_HANDLERS: EventHandler[] = [
@@ -32,7 +23,6 @@ export const EVENT_HANDLERS: EventHandler[] = [
 		description: "Validates email format in an entry field",
 		category: "validation",
 		applicableWidgets: ["entry"],
-		imports: ["import re"],
 		pythonCode: `def validate_email(self, email):
     """Validate email format"""
     pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$'
@@ -98,9 +88,9 @@ async def on_{widget}_validate(self, widget):
     """Validate email entry"""
     email = self.{widget}.value
     if self.validate_email(email):
-        await self.main_window.info_dialog("Valid", "Email is valid!")
+        await self.main_window.dialog(toga.InfoDialog("Valid", "Email is valid!"))
     else:
-        await self.main_window.error_dialog("Invalid", "Please enter a valid email address")`,
+        await self.main_window.dialog(toga.ErrorDialog("Invalid", "Please enter a valid email address"))`,
 			wxpython: `def validate_email(self, email):
     """Validate email format"""
     import re
@@ -152,7 +142,7 @@ def on_{widget}_validate(self, instance, *args):
 			tkinter: `def on_{widget}_validate(self):
     """Check if field is not empty"""
     from tkinter import messagebox
-    value = self.{widget}.get()
+    value = self.{widget}.get("1.0", "end") if isinstance(self.{widget}, tk.Text) else self.{widget}.get()
     if not value or not value.strip():
         messagebox.showwarning("Required", "This field is required")
         return False
@@ -160,7 +150,7 @@ def on_{widget}_validate(self, instance, *args):
 			customtkinter: `def on_{widget}_validate(self):
     """Check if field is not empty"""
     from tkinter import messagebox
-    value = self.{widget}.get()
+    value = self.{widget}.get("1.0", "end") if isinstance(self.{widget}, ctk.CTkTextbox) else self.{widget}.get()
     if not value or not value.strip():
         messagebox.showwarning("Required", "This field is required")
         return False
@@ -168,7 +158,7 @@ def on_{widget}_validate(self, instance, *args):
 			pyqt: `def on_{widget}_validate(self):
     """Check if field is not empty"""
     from PyQt5.QtWidgets import QMessageBox
-    value = self.{widget}.text()
+    value = self.{widget}.toPlainText() if isinstance(self.{widget}, QTextEdit) else self.{widget}.text()
     if not value or not value.strip():
         QMessageBox.warning(self, "Required", "This field is required")
         return False
@@ -177,7 +167,7 @@ def on_{widget}_validate(self, instance, *args):
     """Check if field is not empty"""
     value = self.{widget}.value
     if not value or not value.strip():
-        await self.main_window.info_dialog("Required", "This field is required")
+        await self.main_window.dialog(toga.InfoDialog("Required", "This field is required"))
         return False
     return True`,
 			wxpython: `def on_{widget}_validate(self, event):
@@ -222,8 +212,9 @@ def on_{widget}_validate(self, instance, *args):
         messagebox.showerror("Invalid", "Please enter a valid number")
         return False`,
 		frameworkCode: {
-			tkinter: `def on_{widget}_validate(self, min_val=None, max_val=None):
+			tkinter: `def on_{widget}_validate(self):
     """Validate numeric input"""
+    min_val, max_val = 0, 100  # The allowed range, None for no limit
     from tkinter import messagebox
     try:
         value = float(self.{widget}.get())
@@ -237,8 +228,9 @@ def on_{widget}_validate(self, instance, *args):
     except ValueError:
         messagebox.showerror("Invalid", "Please enter a valid number")
         return False`,
-			customtkinter: `def on_{widget}_validate(self, min_val=None, max_val=None):
+			customtkinter: `def on_{widget}_validate(self):
     """Validate numeric input"""
+    min_val, max_val = 0, 100  # The allowed range, None for no limit
     from tkinter import messagebox
     try:
         value = float(self.{widget}.get())
@@ -252,8 +244,9 @@ def on_{widget}_validate(self, instance, *args):
     except ValueError:
         messagebox.showerror("Invalid", "Please enter a valid number")
         return False`,
-			pyqt: `def on_{widget}_validate(self, min_val=None, max_val=None):
+			pyqt: `def on_{widget}_validate(self):
     """Validate numeric input"""
+    min_val, max_val = 0, 100  # The allowed range, None for no limit
     from PyQt5.QtWidgets import QMessageBox
     try:
         value = float(self.{widget}.text())
@@ -272,14 +265,14 @@ def on_{widget}_validate(self, instance, *args):
     try:
         value = float(self.{widget}.value)
         if min_val is not None and value < min_val:
-            await self.main_window.error_dialog("Invalid", f"Value must be at least {min_val}")
+            await self.main_window.dialog(toga.ErrorDialog("Invalid", f"Value must be at least {min_val}"))
             return False
         if max_val is not None and value > max_val:
-            await self.main_window.error_dialog("Invalid", f"Value must be at most {max_val}")
+            await self.main_window.dialog(toga.ErrorDialog("Invalid", f"Value must be at most {max_val}"))
             return False
         return True
     except ValueError:
-        await self.main_window.error_dialog("Invalid", "Please enter a valid number")
+        await self.main_window.dialog(toga.ErrorDialog("Invalid", "Please enter a valid number"))
         return False`,
 			wxpython: `def on_{widget}_validate(self, event, min_val=None, max_val=None):
     """Validate numeric input"""
@@ -424,16 +417,16 @@ def on_{widget}_validate(self, instance, *args):
     # Validate required fields
     for field, value in data.items():
         if not value or not str(value).strip():
-            await self.main_window.info_dialog("Required", f"{field} is required")
+            await self.main_window.dialog(toga.InfoDialog("Required", f"{field} is required"))
             return
 
     # Process submission
     try:
         # TODO: Add your submission logic here
         print("Form data:", data)
-        await self.main_window.info_dialog("Success", "Form submitted successfully!")
+        await self.main_window.dialog(toga.InfoDialog("Success", "Form submitted successfully!"))
     except Exception as e:
-        await self.main_window.error_dialog("Error", f"Submission failed: {str(e)}")`,
+        await self.main_window.dialog(toga.ErrorDialog("Error", f"Submission failed: {str(e)}"))`,
 			wxpython: `def on_{widget}_click(self, event):
     """Submit form data"""
     import wx
@@ -654,14 +647,15 @@ def on_{widget}_load(self):
     self.load_{widget}_data(sample_data)`,
 			pyqt: `def load_{widget}_data(self, data):
     """Load data into table"""
-    # Clear existing items
-    self.{widget}.setRowCount(0)
+    if isinstance(self.{widget}, QTreeWidget):
+        self.{widget}.clear()
+        for row in data:
+            QTreeWidgetItem(self.{widget}, [str(value) for value in row])
+        return
 
-    # Insert new data
+    self.{widget}.setRowCount(len(data))
     for row_index, row in enumerate(data):
-        self.{widget}.insertRow(row_index)
         for col_index, value in enumerate(row):
-            from PyQt5.QtWidgets import QTableWidgetItem
             self.{widget}.setItem(row_index, col_index, QTableWidgetItem(str(value)))
 
 def on_{widget}_load(self):
@@ -679,20 +673,26 @@ def on_{widget}_load(self):
 
 def on_{widget}_load(self, widget):
     """Load sample data"""
+    if getattr(self, "{widget}_is_loading", False):
+        return  # new rows change the selection, which can call this again
     sample_data = [
         ('Item 1', 'Value 1', 'Status 1'),
         ('Item 2', 'Value 2', 'Status 2'),
         ('Item 3', 'Value 3', 'Status 3'),
     ]
-    self.load_{widget}_data(sample_data)`,
+    self.{widget}_is_loading = True
+    self.load_{widget}_data(sample_data)
+    self.{widget}_is_loading = False`,
 			wxpython: `def load_{widget}_data(self, data):
-    """Load data into grid"""
-    import wx
-    # Clear existing items
+    """Replace the rows of the table or tree"""
+    if isinstance(self.{widget}, wx.TreeCtrl):
+        root = self.{widget}.GetRootItem()
+        self.{widget}.DeleteChildren(root)
+        for row in data:
+            self.{widget}.AppendItem(root, " | ".join(str(value) for value in row))
+        return
     if self.{widget}.GetNumberRows() > 0:
         self.{widget}.DeleteRows(0, self.{widget}.GetNumberRows())
-
-    # Insert new data
     for row_index, row in enumerate(data):
         self.{widget}.AppendRows(1)
         for col_index, value in enumerate(row):
@@ -707,16 +707,29 @@ def on_{widget}_load(self, event):
     ]
     self.load_{widget}_data(sample_data)`,
 			kivy: `def load_{widget}_data(self, data):
-    """Load data into RecycleView"""
-    # Clear existing items
-    self.{widget}.data = []
+    """Replace the rows of the table or tree"""
+    from kivy.uix.label import Label
+    from kivy.uix.treeview import TreeView, TreeViewLabel
+    if isinstance(self.{widget}, TreeView):
+        for node in list(self.{widget}.iterate_all_nodes()):
+            if node is not self.{widget}.root:
+                self.{widget}.remove_node(node)
+        for row in data:
+            self.{widget}.add_node(TreeViewLabel(text=" | ".join(str(value) for value in row)))
+        return
 
-    # Insert new data
+    headings = self.{widget}.children[::-1][:self.{widget}.cols]  # Kivy lists the newest first
+    self.{widget}.clear_widgets()
+    for heading in headings:
+        self.{widget}.add_widget(heading)
     for row in data:
-        self.{widget}.data.append({'text': ' | '.join(str(v) for v in row)})
+        for value in row[:self.{widget}.cols]:
+            self.{widget}.add_widget(Label(text=str(value), color=headings[0].color))
 
-def on_{widget}_load(self, instance, *args):
+def on_{widget}_load(self, instance, touch=None):
     """Load sample data"""
+    if hasattr(touch, "pos") and not instance.collide_point(*touch.pos):
+        return  # Kivy reports taps anywhere in the window
     sample_data = [
         ('Item 1', 'Value 1', 'Status 1'),
         ('Item 2', 'Value 2', 'Status 2'),
@@ -732,7 +745,6 @@ def on_{widget}_load(self, instance, *args):
 		description: "Filters table data based on search input",
 		category: "data",
 		applicableWidgets: ["entry"],
-		imports: [],
 		pythonCode: `def on_{widget}_search(self, event=None):
     """Filter data based on search term"""
     search_term = self.{widget}.get().lower()
@@ -750,94 +762,97 @@ def on_{widget}_load(self, instance, *args):
             treeview.insert('', 'end', values=row)`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_search(self, event=None):
-    """Filter data based on search term"""
+    """Show only the table rows that contain the search term"""
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
+
+    # Remember all rows the first time, so that they come back
+    if not hasattr(self, "all_rows"):
+        self.all_rows = [table.item(item)["values"] for item in table.get_children()]
+
     search_term = self.{widget}.get().lower()
-
-    # Get the treeview widget (update with your treeview name)
-    treeview = self.data_table  # Change to your treeview name
-
-    # Clear current view
-    for item in treeview.get_children():
-        treeview.delete(item)
-
-    # Filter and display matching items
-    for row in self._original_data:  # Store original data in self._original_data
+    table.delete(*table.get_children())
+    for row in self.all_rows:
         if any(search_term in str(cell).lower() for cell in row):
-            treeview.insert('', 'end', values=row)`,
+            table.insert("", "end", values=row)`,
 			customtkinter: `def on_{widget}_search(self, event=None):
-    """Filter data based on search term"""
+    """Show only the table rows that contain the search term"""
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
+
+    # Remember all rows the first time, so that they come back
+    if not hasattr(self, "all_rows"):
+        self.all_rows = [table.item(item)["values"] for item in table.get_children()]
+
     search_term = self.{widget}.get().lower()
-
-    # Get the treeview widget (update with your treeview name)
-    treeview = self.data_table  # Change to your treeview name
-
-    # Clear current view
-    for item in treeview.get_children():
-        treeview.delete(item)
-
-    # Filter and display matching items
-    for row in self._original_data:  # Store original data in self._original_data
+    table.delete(*table.get_children())
+    for row in self.all_rows:
         if any(search_term in str(cell).lower() for cell in row):
-            treeview.insert('', 'end', values=row)`,
-			pyqt: `def on_{widget}_search(self, text):
-    """Filter data based on search term"""
+            table.insert("", "end", values=row)`,
+			pyqt: `def on_{widget}_search(self, text=None):
+    """Show only the table rows that contain the search term"""
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
+
     search_term = self.{widget}.text().lower()
-
-    # Get the table widget (update with your table name)
-    table = self.data_table  # Change to your table name
-
-    # Filter rows
     for row in range(table.rowCount()):
-        match = False
-        for col in range(table.columnCount()):
-            item = table.item(row, col)
-            if item and search_term in item.text().lower():
-                match = True
-                break
-        table.setRowHidden(row, not match)`,
-			toga: `def on_{widget}_change(self, widget):
-    """Filter data based on search term"""
+        cells = [table.item(row, col) for col in range(table.columnCount())]
+        match = any(cell and search_term in cell.text().lower() for cell in cells)
+        table.setRowHidden(row, bool(search_term) and not match)`,
+			toga: `def on_{widget}_search(self, widget):
+    """Show only the table rows that contain the search term"""
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
+
+    # Remember all rows the first time, so that they come back
+    if not hasattr(self, "all_rows"):
+        # Toga 0.6 has columns instead of accessors
+        names = getattr(table, "accessors", None) or [column.accessor for column in table.columns]
+        self.all_rows = [[getattr(row, name) for name in names] for row in table.data]
+
     search_term = self.{widget}.value.lower()
-
-    # Get the table widget (update with your table name)
-    table = self.data_table  # Change to your table name
-
-    # Filter and display matching items
-    filtered_data = [
-        row for row in self._original_data
-        if any(search_term in str(cell).lower() for cell in row)
-    ]
-    table.data = filtered_data`,
+    table.data = [row for row in self.all_rows if any(search_term in str(cell).lower() for cell in row)]`,
 			wxpython: `def on_{widget}_search(self, event):
-    """Filter data based on search term"""
-    import wx
+    """Show only the table rows that contain the search term"""
+    grid = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if grid is None:
+        print('There is no table named "data_table"')
+        return
+
     search_term = self.{widget}.GetValue().lower()
-
-    # Get the grid widget (update with your grid name)
-    grid = self.data_table  # Change to your grid name
-
-    # Filter rows
     for row in range(grid.GetNumberRows()):
-        match = False
-        for col in range(grid.GetNumberCols()):
-            cell_value = grid.GetCellValue(row, col).lower()
-            if search_term in cell_value:
-                match = True
-                break
-        # Note: wxGrid doesn't have built-in row hiding, you'll need custom implementation`,
-			kivy: `def on_{widget}_search(self, instance, value):
-    """Filter data based on search term"""
+        cells = [grid.GetCellValue(row, col).lower() for col in range(grid.GetNumberCols())]
+        if any(search_term in cell for cell in cells):
+            grid.ShowRow(row)
+        else:
+            grid.HideRow(row)`,
+			kivy: `def on_{widget}_search(self, instance, *args):
+    """Show only the table rows that contain the search term"""
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
+
+    # Remember all cells the first time, so that they come back
+    if not hasattr(self, "all_cells"):
+        self.all_cells = table.children[::-1]  # Kivy lists the newest first
+
     search_term = self.{widget}.text.lower()
-
-    # Get the RecycleView widget (update with your widget name)
-    rv = self.data_table  # Change to your RecycleView name
-
-    # Filter and display matching items
-    filtered_data = [
-        row for row in self._original_data
-        if any(search_term in str(cell).lower() for cell in row)
-    ]
-    rv.data = [{'text': ' | '.join(str(v) for v in row)} for row in filtered_data]`,
+    table.clear_widgets()
+    for start in range(0, len(self.all_cells), table.cols):
+        row = self.all_cells[start:start + table.cols]
+        is_heading = start == 0
+        if is_heading or any(search_term in cell.text.lower() for cell in row):
+            for cell in row:
+                table.add_widget(cell)`,
 		},
 	},
 
@@ -847,7 +862,6 @@ def on_{widget}_load(self, instance, *args):
 		description: "Exports table data to CSV file",
 		category: "data",
 		applicableWidgets: ["button"],
-		imports: ["import csv"],
 		pythonCode: `def on_{widget}_click(self):
     """Export data to CSV"""
     from tkinter import filedialog
@@ -884,8 +898,10 @@ def on_{widget}_load(self, instance, *args):
     from tkinter import filedialog, messagebox
     import csv
 
-    # Get treeview widget (update with your treeview name)
-    treeview = self.data_table  # Change to your treeview name
+    treeview = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if treeview is None:
+        print('There is no table named "data_table"')
+        return
 
     # Ask for file location
     filename = filedialog.asksaveasfilename(
@@ -915,8 +931,10 @@ def on_{widget}_load(self, instance, *args):
     from tkinter import filedialog, messagebox
     import csv
 
-    # Get treeview widget (update with your treeview name)
-    treeview = self.data_table  # Change to your treeview name
+    treeview = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if treeview is None:
+        print('There is no table named "data_table"')
+        return
 
     # Ask for file location
     filename = filedialog.asksaveasfilename(
@@ -946,8 +964,10 @@ def on_{widget}_load(self, instance, *args):
     from PyQt5.QtWidgets import QFileDialog, QMessageBox
     import csv
 
-    # Get table widget (update with your table name)
-    table = self.data_table  # Change to your table name
+    table = getattr(self, "data_table", None)  # Change "data_table" to your table's name
+    if table is None:
+        print('There is no table named "data_table"')
+        return
 
     # Ask for file location
     filename, _ = QFileDialog.getSaveFileName(
@@ -982,11 +1002,11 @@ def on_{widget}_load(self, instance, *args):
     table = self.data_table  # Change to your table name
 
     try:
-        file_path = await self.main_window.save_file_dialog(
+        file_path = await self.main_window.dialog(toga.SaveFileDialog(
             title="Export to CSV",
             suggested_filename="export.csv",
             file_types=["csv"]
-        )
+        ))
 
         if file_path:
             try:
@@ -994,17 +1014,17 @@ def on_{widget}_load(self, instance, *args):
                     writer = csv.writer(f)
 
                     # Write headers
-                    headers = [accessor for accessor in table.data.accessors]
-                    writer.writerow(headers)
+                    writer.writerow(table.headings)
 
-                    # Write data
+                    # Write data (Toga 0.6 has columns instead of accessors)
+                    names = getattr(table, "accessors", None) or [column.accessor for column in table.columns]
                     for row in table.data:
-                        values = [getattr(row, accessor) for accessor in table.data.accessors]
+                        values = [getattr(row, name) for name in names]
                         writer.writerow(values)
 
-                await self.main_window.info_dialog("Success", f"Data exported to {file_path}")
+                await self.main_window.dialog(toga.InfoDialog("Success", f"Data exported to {file_path}"))
             except Exception as e:
-                await self.main_window.error_dialog("Error", f"Export failed: {str(e)}")
+                await self.main_window.dialog(toga.ErrorDialog("Error", f"Export failed: {str(e)}"))
     except ValueError:
         pass  # User cancelled`,
 			wxpython: `def on_{widget}_click(self, event):
@@ -1048,8 +1068,8 @@ def on_{widget}_load(self, instance, *args):
     from kivy.uix.popup import Popup
     from kivy.uix.label import Label
 
-    # Get data widget (update with your widget name)
-    rv = self.data_table  # Change to your RecycleView name
+    # Get table widget (update with your table name)
+    table = self.data_table  # Change to your table name
 
     # Use a default filename (Kivy doesn't have built-in file save dialog)
     filename = "export.csv"
@@ -1058,9 +1078,10 @@ def on_{widget}_load(self, instance, *args):
         with open(filename, 'w', newline='') as f:
             writer = csv.writer(f)
 
-            # Write data
-            for item in rv.data:
-                writer.writerow(item.get('text', '').split(' | '))
+            # Write the headings and the rows; Kivy lists the newest cells first
+            cells = [cell.text for cell in table.children[::-1]]
+            for start in range(0, len(cells), table.cols):
+                writer.writerow(cells[start:start + table.cols])
 
         popup = Popup(title="Success", content=Label(text=f"Data exported to {filename}"), size_hint=(0.6, 0.3))
         popup.open()
@@ -1077,7 +1098,6 @@ def on_{widget}_load(self, instance, *args):
 		description: "Opens file dialog and displays selected path",
 		category: "utility",
 		applicableWidgets: ["button", "filepicker"],
-		imports: [],
 		pythonCode: `def on_{widget}_click(self):
     """Browse for file"""
     from tkinter import filedialog
@@ -1152,10 +1172,10 @@ def on_{widget}_load(self, instance, *args):
 			toga: `async def on_{widget}_press(self, widget):
     """Browse for file"""
     try:
-        file_path = await self.main_window.open_file_dialog(
+        file_path = await self.main_window.dialog(toga.OpenFileDialog(
             title="Select a file",
             file_types=["txt", "py"]
-        )
+        ))
         if file_path:
             # Update entry widget with selected file (update with your entry name)
             # self.file_entry.value = str(file_path)
@@ -1308,11 +1328,11 @@ def on_{widget}_load(self, instance, *args):
 			toga: `async def on_{widget}_press(self, widget):
     """Save content to file"""
     try:
-        file_path = await self.main_window.save_file_dialog(
+        file_path = await self.main_window.dialog(toga.SaveFileDialog(
             title="Save File",
             suggested_filename="document.txt",
             file_types=["txt"]
-        )
+        ))
 
         if file_path:
             try:
@@ -1322,9 +1342,9 @@ def on_{widget}_load(self, instance, *args):
                 with open(file_path, 'w') as f:
                     f.write(content)
 
-                await self.main_window.info_dialog("Success", f"File saved to {file_path}")
+                await self.main_window.dialog(toga.InfoDialog("Success", f"File saved to {file_path}"))
             except Exception as e:
-                await self.main_window.error_dialog("Error", f"Save failed: {str(e)}")
+                await self.main_window.dialog(toga.ErrorDialog("Error", f"Save failed: {str(e)}"))
     except ValueError:
         pass  # User cancelled`,
 			wxpython: `def on_{widget}_click(self, event):
@@ -1382,7 +1402,6 @@ def on_{widget}_load(self, instance, *args):
 		description: "Opens a URL in the default browser",
 		category: "navigation",
 		applicableWidgets: ["button", "hyperlink"],
-		imports: ["import webbrowser"],
 		pythonCode: `def on_{widget}_click(self):
     """Open URL in browser"""
     url = "https://example.com"  # Update with your URL
@@ -1428,7 +1447,7 @@ def on_{widget}_load(self, instance, *args):
     try:
         webbrowser.open(url)
     except Exception as e:
-        self.main_window.error_dialog("Error", f"Failed to open URL: {str(e)}")`,
+        self.main_window.dialog(toga.ErrorDialog("Error", f"Failed to open URL: {str(e)}"))`,
 			kivy: `def on_{widget}_click(self, instance, *args):
     """Open URL in browser"""
     import webbrowser
@@ -1460,17 +1479,25 @@ def on_{widget}_load(self, instance, *args):
 		frameworkCode: {
 			tkinter: `def on_{widget}_click(self):
     """Switch to specific tab"""
-    notebook = self.notebook_widget  # Change to your notebook name
+    notebook = getattr(self, "notebook_widget", None)  # Change "notebook_widget" to your notebook's name
+    if notebook is None:
+        print('There is no notebook named "notebook_widget"')
+        return
     tab_index = 0  # Update with desired tab index
     notebook.select(tab_index)`,
 			customtkinter: `def on_{widget}_click(self):
     """Switch to specific tab"""
-    notebook = self.notebook_widget  # Change to your notebook name
-    tab_index = 0  # Update with desired tab index
-    notebook.set(notebook._tab_list[tab_index])`,
+    notebook = getattr(self, "notebook_widget", None)  # Change "notebook_widget" to your notebook's name
+    if notebook is None:
+        print('There is no notebook named "notebook_widget"')
+        return
+    notebook.set("Tab 1")  # Update with the title of the tab`,
 			pyqt: `def on_{widget}_click(self):
     """Switch to specific tab"""
-    notebook = self.notebook_widget  # Change to your notebook name
+    notebook = getattr(self, "notebook_widget", None)  # Change "notebook_widget" to your notebook's name
+    if notebook is None:
+        print('There is no notebook named "notebook_widget"')
+        return
     tab_index = 0  # Update with desired tab index
     notebook.setCurrentIndex(tab_index)`,
 			wxpython: `def on_{widget}_click(self, event):
@@ -1644,10 +1671,10 @@ def on_{widget}_load(self, instance, *args):
         print("Action cancelled")`,
 			toga: `async def on_{widget}_press(self, widget):
     """Confirm before proceeding with action"""
-    result = await self.main_window.question_dialog(
+    result = await self.main_window.dialog(toga.QuestionDialog(
         "Confirm",
         "Are you sure you want to proceed?"
-    )
+    ))
 
     if result:
         # TODO: Perform the action
@@ -1729,8 +1756,10 @@ def on_{widget}_load(self, instance, *args):
     import time
     from tkinter import messagebox
 
-    # Get progressbar widget (update with your progressbar name)
-    progress = self.progress_bar  # Change to your progressbar name
+    progress = getattr(self, "progress_bar", None)  # Change "progress_bar" to your progress bar's name
+    if progress is None:
+        print('There is no progress bar named "progress_bar"')
+        return
 
     progress['value'] = 0
     self.root.update()
@@ -1747,8 +1776,10 @@ def on_{widget}_load(self, instance, *args):
     import time
     from tkinter import messagebox
 
-    # Get progressbar widget (update with your progressbar name)
-    progress = self.progress_bar  # Change to your progressbar name
+    progress = getattr(self, "progress_bar", None)  # Change "progress_bar" to your progress bar's name
+    if progress is None:
+        print('There is no progress bar named "progress_bar"')
+        return
 
     progress.set(0)
     self.update()
@@ -1765,8 +1796,10 @@ def on_{widget}_load(self, instance, *args):
     import time
     from PyQt5.QtWidgets import QMessageBox, QApplication
 
-    # Get progressbar widget (update with your progressbar name)
-    progress = self.progress_bar  # Change to your progressbar name
+    progress = getattr(self, "progress_bar", None)  # Change "progress_bar" to your progress bar's name
+    if progress is None:
+        print('There is no progress bar named "progress_bar"')
+        return
 
     progress.setValue(0)
     QApplication.processEvents()
@@ -1792,7 +1825,7 @@ def on_{widget}_load(self, instance, *args):
         await asyncio.sleep(0.02)  # Simulate work
         progress.value = i
 
-    await self.main_window.info_dialog("Complete", "Operation completed!")`,
+    await self.main_window.dialog(toga.InfoDialog("Complete", "Operation completed!"))`,
 			wxpython: `def on_{widget}_click(self, event):
     """Simulate progress"""
     import time
@@ -1857,10 +1890,11 @@ def on_{widget}_load(self, instance, *args):
 			tkinter: `def on_{widget}_click(self):
     """Copy text to clipboard"""
     from tkinter import messagebox
-    # Get text from widget (update with your widget name)
-    text = self.text_widget.get("1.0", "end-1c")  # For Text widget
-    # OR
-    # text = self.entry_widget.get()  # For Entry widget
+    source = getattr(self, "text_widget", None)  # Change "text_widget" to your text area's name
+    if source is None:
+        print('There is no text area named "text_widget"')
+        return
+    text = source.get("1.0", "end-1c")  # For an entry: source.get()
 
     self.root.clipboard_clear()
     self.root.clipboard_append(text)
@@ -1870,10 +1904,11 @@ def on_{widget}_load(self, instance, *args):
 			customtkinter: `def on_{widget}_click(self):
     """Copy text to clipboard"""
     from tkinter import messagebox
-    # Get text from widget (update with your widget name)
-    text = self.text_widget.get("1.0", "end-1c")  # For Text widget
-    # OR
-    # text = self.entry_widget.get()  # For Entry widget
+    source = getattr(self, "text_widget", None)  # Change "text_widget" to your text area's name
+    if source is None:
+        print('There is no text area named "text_widget"')
+        return
+    text = source.get("1.0", "end-1c")  # For an entry: source.get()
 
     self.clipboard_clear()
     self.clipboard_append(text)
@@ -1883,10 +1918,11 @@ def on_{widget}_load(self, instance, *args):
 			pyqt: `def on_{widget}_click(self):
     """Copy text to clipboard"""
     from PyQt5.QtWidgets import QApplication, QMessageBox
-    # Get text from widget (update with your widget name)
-    text = self.text_widget.toPlainText()  # For QTextEdit
-    # OR
-    # text = self.entry_widget.text()  # For QLineEdit
+    source = getattr(self, "text_widget", None)  # Change "text_widget" to your text area's name
+    if source is None:
+        print('There is no text area named "text_widget"')
+        return
+    text = source.toPlainText()  # For an entry: source.text()
 
     clipboard = QApplication.clipboard()
     clipboard.setText(text)
@@ -1894,15 +1930,17 @@ def on_{widget}_load(self, instance, *args):
     QMessageBox.information(self, "Copied", "Text copied to clipboard!")`,
 			toga: `async def on_{widget}_press(self, widget):
     """Copy text to clipboard"""
-    import toga
-    # Get text from widget (update with your widget name)
-    text = self.text_widget.value  # For MultilineTextInput
-    # OR
-    # text = self.entry_widget.value  # For TextInput
-
-    self.app.clipboard.set_data(toga.App.CLIPBOARD_TEXT, text)
-
-    await self.main_window.info_dialog("Copied", "Text copied to clipboard!")`,
+    source = getattr(self, "text_widget", None)  # Change "text_widget" to your text input's name
+    if source is None:
+        print('There is no text input named "text_widget"')
+        return
+    try:
+        import pyperclip  # Toga itself can't use the clipboard
+    except ImportError:
+        await self.main_window.dialog(toga.ErrorDialog("Not copied", "Install the package pyperclip first."))
+        return
+    pyperclip.copy(source.value)
+    await self.main_window.dialog(toga.InfoDialog("Copied", "Text copied to clipboard!"))`,
 			wxpython: `def on_{widget}_click(self, event):
     """Copy text to clipboard"""
     import wx
@@ -1940,6 +1978,13 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_click(self, event=None):
     """Handle label click"""
     print("{widget} label clicked")`,
+		frameworkCode: {
+			kivy: `def on_{widget}_click(self, instance, touch=None):
+    """Handle label click"""
+    if hasattr(touch, "pos") and not instance.collide_point(*touch.pos):
+        return  # Kivy reports taps anywhere in the window
+    print("{widget} label clicked")`,
+		},
 	},
 
 	{
@@ -1948,35 +1993,30 @@ def on_{widget}_load(self, instance, *args):
 		description: "Dynamically updates the text displayed in a label",
 		category: "utility",
 		applicableWidgets: ["label"],
-		pythonCode: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.config(text=new_text)
-    print(f"{widget} label updated to: {new_text}")`,
+		pythonCode: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.config(text="New text")`,
 		frameworkCode: {
-			tkinter: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.config(text=new_text)
-    print(f"{widget} label updated to: {new_text}")`,
-			customtkinter: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.configure(text=new_text)
-    print(f"{widget} label updated to: {new_text}")`,
-			pyqt: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.setText(new_text)
-    print(f"{widget} label updated to: {new_text}")`,
-			toga: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.text = new_text
-    print(f"{widget} label updated to: {new_text}")`,
-			wxpython: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.SetLabel(new_text)
-    print(f"{widget} label updated to: {new_text}")`,
-			kivy: `def update_{widget}_text(self, new_text):
-    """Update label text dynamically"""
-    self.{widget}.text = new_text
-    print(f"{widget} label updated to: {new_text}")`,
+			tkinter: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.config(text="New text")`,
+			customtkinter: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.configure(text="New text")`,
+			pyqt: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.setText("New text")`,
+			toga: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.text = "New text"`,
+			wxpython: `def on_{widget}_update(self, event=None):
+    """Show another text in the label"""
+    self.{widget}.SetLabel("New text")`,
+			kivy: `def on_{widget}_update(self, instance, touch=None):
+    """Show another text in the label"""
+    if hasattr(touch, "pos") and not instance.collide_point(*touch.pos):
+        return  # Kivy reports taps anywhere in the window
+    self.{widget}.text = "New text"`,
 		},
 	},
 
@@ -1990,57 +2030,30 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_change(self, *args):
     """Handle entry text change"""
     value = self.{widget}.get()
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.config(textvariable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} changed: {value}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_change(self, *args):
     """Handle entry text change"""
     value = self.{widget}.get()
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.config(textvariable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} changed: {value}")`,
 			customtkinter: `def on_{widget}_change(self, *args):
     """Handle entry text change"""
     value = self.{widget}.get()
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.configure(textvariable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} changed: {value}")`,
 			pyqt: `def on_{widget}_change(self, text):
     """Handle entry text change"""
-    print(f"{widget} changed: {text}")
-
-# In __init__, bind with:
-# self.{widget}.textChanged.connect(self.on_{widget}_change)`,
+    print(f"{widget} changed: {text}")`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle entry text change"""
     value = self.{widget}.value
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    print(f"{widget} changed: {value}")`,
 			wxpython: `def on_{widget}_change(self, event):
     """Handle entry text change"""
     value = self.{widget}.GetValue()
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_TEXT, self.on_{widget}_change)`,
+    print(f"{widget} changed: {value}")`,
 			kivy: `def on_{widget}_change(self, instance, value):
     """Handle entry text change"""
-    print(f"{widget} changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.bind(text=self.on_{widget}_change)`,
+    print(f"{widget} changed: {value}")`,
 		},
 	},
 
@@ -2086,9 +2099,7 @@ def on_{widget}_load(self, instance, *args):
         print("{widget}: field is empty")
     else:
         self.{widget}.setStyleSheet("background-color: white")
-        print(f"{widget} value confirmed: {value}")
-
-# In __init__, install event filter for focus events`,
+        print(f"{widget} value confirmed: {value}")`,
 			toga: `def on_{widget}_focus_lost(self, widget):
     """Validate entry when it loses focus"""
     value = self.{widget}.value
@@ -2097,10 +2108,7 @@ def on_{widget}_load(self, instance, *args):
         print("{widget}: field is empty")
     else:
         self.{widget}.style.background_color = None
-        print(f"{widget} value confirmed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.on_lose_focus = self.on_{widget}_focus_lost`,
+        print(f"{widget} value confirmed: {value}")`,
 			wxpython: `def on_{widget}_focus_lost(self, event):
     """Validate entry when it loses focus"""
     import wx
@@ -2111,10 +2119,7 @@ def on_{widget}_load(self, instance, *args):
     else:
         self.{widget}.SetBackgroundColour(wx.WHITE)
         print(f"{widget} value confirmed: {value}")
-    self.{widget}.Refresh()
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_KILL_FOCUS, self.on_{widget}_focus_lost)`,
+    self.{widget}.Refresh()`,
 			kivy: `def on_{widget}_focus_lost(self, instance, value):
     """Validate entry when it loses focus"""
     if not value:  # value is False when focus is lost
@@ -2124,10 +2129,7 @@ def on_{widget}_load(self, instance, *args):
             print("{widget}: field is empty")
         else:
             self.{widget}.background_color = (1, 1, 1, 1)  # white
-            print(f"{widget} value confirmed: {text}")
-
-# In __init__, bind with:
-# self.{widget}.bind(focus=self.on_{widget}_focus_lost)`,
+            print(f"{widget} value confirmed: {text}")`,
 		},
 	},
 
@@ -2142,60 +2144,39 @@ def on_{widget}_load(self, instance, *args):
     """Handle text area content change"""
     content = self.{widget}.get("1.0", "end-1c")
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<Modified>>", self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_change(self, event=None):
     """Handle text area content change"""
     content = self.{widget}.get("1.0", "end-1c")
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<Modified>>", self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 			customtkinter: `def on_{widget}_change(self, event=None):
     """Handle text area content change"""
     content = self.{widget}.get("1.0", "end-1c")
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<Modified>>", self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 			pyqt: `def on_{widget}_change(self):
     """Handle text area content change"""
     content = self.{widget}.toPlainText()
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.textChanged.connect(self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle text area content change"""
     content = self.{widget}.value
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 			wxpython: `def on_{widget}_change(self, event):
     """Handle text area content change"""
     import wx
     content = self.{widget}.GetValue()
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_TEXT, self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 			kivy: `def on_{widget}_change(self, instance, value):
     """Handle text area content change"""
     content = self.{widget}.text
     char_count = len(content)
-    print(f"{widget} content changed ({char_count} chars)")
-
-# In __init__, bind with:
-# self.{widget}.bind(text=self.on_{widget}_change)`,
+    print(f"{widget} content changed ({char_count} chars)")`,
 		},
 	},
 
@@ -2208,34 +2189,22 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_key_press(self, event=None):
     """Handle key press in text area"""
     if event:
-        print(f"{widget} key pressed: {event.keysym}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<KeyPress>", self.on_{widget}_key_press)`,
+        print(f"{widget} key pressed: {event.keysym}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_key_press(self, event=None):
     """Handle key press in text area"""
     if event:
-        print(f"{widget} key pressed: {event.keysym}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<KeyPress>", self.on_{widget}_key_press)`,
+        print(f"{widget} key pressed: {event.keysym}")`,
 			customtkinter: `def on_{widget}_key_press(self, event=None):
     """Handle key press in text area"""
     if event:
-        print(f"{widget} key pressed: {event.keysym}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<KeyPress>", self.on_{widget}_key_press)`,
+        print(f"{widget} key pressed: {event.keysym}")`,
 			pyqt: `def on_{widget}_key_press(self, event):
     """Handle key press in text area"""
     from PyQt5.QtCore import Qt
     key = event.key()
     key_text = event.text()
-    print(f"{widget} key pressed: {key_text} (code: {key})")
-
-# In __init__, override keyPressEvent:
-# self.{widget}.keyPressEvent = self.on_{widget}_key_press`,
+    print(f"{widget} key pressed: {key_text} (code: {key})")`,
 			toga: `def on_{widget}_key_press(self, widget, key):
     """Handle key press in text area"""
     print(f"{widget} key pressed: {key}")
@@ -2243,22 +2212,14 @@ def on_{widget}_load(self, instance, *args):
 # Note: Toga has limited key event support
 # Consider using on_change instead for text widgets`,
 			wxpython: `def on_{widget}_key_press(self, event):
-    """Handle key press in text area"""
-    import wx
+    """Handle key press in text area (use it with key_down, key_up or char)"""
     key_code = event.GetKeyCode()
     print(f"{widget} key pressed: {chr(key_code) if 32 <= key_code < 127 else key_code}")
-    event.Skip()  # Allow default processing
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_KEY_DOWN, self.on_{widget}_key_press)`,
+    event.Skip()  # Let the text area type the character`,
 			kivy: `def on_{widget}_key_press(self, window, key, scancode, codepoint, modifier):
     """Handle key press in text area"""
     from kivy.core.window import Window
-    print(f"{widget} key pressed: {codepoint or key}")
-
-# In __init__, bind with:
-# from kivy.core.window import Window
-# Window.bind(on_key_down=self.on_{widget}_key_press)`,
+    print(f"{widget} key pressed: {codepoint or key}")`,
 		},
 	},
 
@@ -2273,63 +2234,40 @@ def on_{widget}_load(self, instance, *args):
     """Handle checkbox toggle"""
     is_checked = self.{widget}_var.get()
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, create BooleanVar and attach:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_toggle(self):
     """Handle checkbox toggle"""
     is_checked = self.{widget}_var.get()
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, create BooleanVar and attach:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state}")`,
 			customtkinter: `def on_{widget}_toggle(self):
     """Handle checkbox toggle"""
     is_checked = self.{widget}.get()
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, attach command:
-# self.{widget}.configure(command=self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state}")`,
 			pyqt: `def on_{widget}_toggle(self, state):
     """Handle checkbox toggle"""
     from PyQt5.QtCore import Qt
     is_checked = (state == Qt.Checked)
     state_str = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state_str}")
-
-# In __init__, connect signal:
-# self.{widget}.stateChanged.connect(self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state_str}")`,
 			toga: `def on_{widget}_toggle(self, widget):
     """Handle checkbox toggle"""
     is_checked = self.{widget}.value
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_toggle`,
+    print(f"{widget} is now {state}")`,
 			wxpython: `def on_{widget}_toggle(self, event):
     """Handle checkbox toggle"""
     import wx
     is_checked = self.{widget}.GetValue()
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_CHECKBOX, self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state}")`,
 			kivy: `def on_{widget}_toggle(self, instance, value):
     """Handle checkbox toggle"""
     is_checked = self.{widget}.active
     state = "checked" if is_checked else "unchecked"
-    print(f"{widget} is now {state}")
-
-# In __init__, bind with:
-# self.{widget}.bind(active=self.on_{widget}_toggle)`,
+    print(f"{widget} is now {state}")`,
 		},
 	},
 
@@ -2345,71 +2283,50 @@ def on_{widget}_load(self, instance, *args):
     # Update with your target widget name
     target_state = "normal" if is_checked else "disabled"
     self.target_widget.config(state=target_state)
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    print(f"Target widget {'enabled' if is_checked else 'disabled'}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_toggle(self):
     """Enable/disable another widget based on checkbox"""
+    target = getattr(self, "target_widget", None)  # Change "target_widget" to your widget's name
+    if target is None:
+        print('There is no widget named "target_widget"')
+        return
     is_checked = self.{widget}_var.get()
-    # Update with your target widget name
-    target_state = "normal" if is_checked else "disabled"
-    self.target_widget.config(state=target_state)
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    target.config(state="normal" if is_checked else "disabled")`,
 			customtkinter: `def on_{widget}_toggle(self):
     """Enable/disable another widget based on checkbox"""
+    target = getattr(self, "target_widget", None)  # Change "target_widget" to your widget's name
+    if target is None:
+        print('There is no widget named "target_widget"')
+        return
     is_checked = self.{widget}.get()
-    # Update with your target widget name
-    target_state = "normal" if is_checked else "disabled"
-    self.target_widget.configure(state=target_state)
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}.configure(command=self.on_{widget}_toggle)`,
-			pyqt: `def on_{widget}_toggle(self, state):
+    target.configure(state="normal" if is_checked else "disabled")`,
+			pyqt: `def on_{widget}_toggle(self):
     """Enable/disable another widget based on checkbox"""
-    from PyQt5.QtCore import Qt
-    is_checked = (state == Qt.Checked)
-    # Update with your target widget name
-    self.target_widget.setEnabled(is_checked)
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}.stateChanged.connect(self.on_{widget}_toggle)`,
+    target = getattr(self, "target_widget", None)  # Change "target_widget" to your widget's name
+    if target is None:
+        print('There is no widget named "target_widget"')
+        return
+    target.setEnabled(self.{widget}.isChecked())`,
 			toga: `def on_{widget}_toggle(self, widget):
     """Enable/disable another widget based on checkbox"""
     is_checked = self.{widget}.value
     # Update with your target widget name
     self.target_widget.enabled = is_checked
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}.on_change = self.on_{widget}_toggle`,
+    print(f"Target widget {'enabled' if is_checked else 'disabled'}")`,
 			wxpython: `def on_{widget}_toggle(self, event):
     """Enable/disable another widget based on checkbox"""
     import wx
     is_checked = self.{widget}.GetValue()
     # Update with your target widget name
     self.target_widget.Enable(is_checked)
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}.Bind(wx.EVT_CHECKBOX, self.on_{widget}_toggle)`,
+    print(f"Target widget {'enabled' if is_checked else 'disabled'}")`,
 			kivy: `def on_{widget}_toggle(self, instance, value):
     """Enable/disable another widget based on checkbox"""
     is_checked = self.{widget}.active
     # Update with your target widget name
     self.target_widget.disabled = not is_checked
-    print(f"Target widget {'enabled' if is_checked else 'disabled'}")
-
-# In __init__:
-# self.{widget}.bind(active=self.on_{widget}_toggle)`,
+    print(f"Target widget {'enabled' if is_checked else 'disabled'}")`,
 		},
 	},
 
@@ -2425,74 +2342,45 @@ def on_{widget}_load(self, instance, *args):
     selected_value = self.radio_var.get()
     print(f"Radio selection changed to: {selected_value}")
     # Update UI or logic based on selection
-    # Example: self.some_label.config(text=f"Selected: {selected_value}")
-
-# In __init__, create shared IntVar/StringVar:
-# self.radio_var = tk.StringVar(value="option1")
-# self.{widget}.config(variable=self.radio_var, value="option1",
-#                       command=self.on_{widget}_select)`,
+    # Example: self.some_label.config(text=f"Selected: {selected_value}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_select(self):
     """Handle radio button selection"""
-    selected_value = self.radio_var.get()
-    print(f"Radio selection changed to: {selected_value}")
-    # Update UI or logic based on selection
-    # Example: self.some_label.config(text=f"Selected: {selected_value}")
-
-# In __init__, create shared IntVar/StringVar:
-# self.radio_var = tk.StringVar(value="option1")
-# self.{widget}.config(variable=self.radio_var, value="option1",
-#                       command=self.on_{widget}_select)`,
+    # The buttons of a group share one variable
+    selected_value = self.root.getvar(self.{widget}["variable"])
+    print(f"Radio selection changed to: {selected_value}")`,
 			customtkinter: `def on_{widget}_select(self):
     """Handle radio button selection"""
-    selected_value = self.radio_var.get()
-    print(f"Radio selection changed to: {selected_value}")
-    # Update UI or logic based on selection
-    # Example: self.some_label.configure(text=f"Selected: {selected_value}")
-
-# In __init__, create shared IntVar/StringVar:
-# self.radio_var = tk.StringVar(value="option1")
-# self.{widget}.configure(variable=self.radio_var, value="option1",
-#                          command=self.on_{widget}_select)`,
+    # The buttons of a group share one variable
+    selected_value = self.{widget}.cget("variable").get()
+    print(f"Radio selection changed to: {selected_value}")`,
 			pyqt: `def on_{widget}_select(self, checked):
     """Handle radio button selection"""
     if checked:
         selected_value = self.{widget}.text()
         print(f"Radio selection changed to: {selected_value}")
         # Update UI or logic based on selection
-        # Example: self.some_label.setText(f"Selected: {selected_value}")
-
-# In __init__, connect signal:
-# self.{widget}.toggled.connect(self.on_{widget}_select)`,
+        # Example: self.some_label.setText(f"Selected: {selected_value}")`,
 			toga: `def on_{widget}_select(self, widget):
     """Handle radio button selection"""
     selected_value = self.{widget}.value
     print(f"Radio selection changed to: {selected_value}")
     # Update UI or logic based on selection
-    # Example: self.some_label.text = f"Selected: {selected_value}"
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_select`,
+    # Example: self.some_label.text = f"Selected: {selected_value}"`,
 			wxpython: `def on_{widget}_select(self, event):
     """Handle radio button selection"""
     import wx
     selected_value = self.{widget}.GetLabel()
     print(f"Radio selection changed to: {selected_value}")
     # Update UI or logic based on selection
-    # Example: self.some_label.SetLabel(f"Selected: {selected_value}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_RADIOBUTTON, self.on_{widget}_select)`,
+    # Example: self.some_label.SetLabel(f"Selected: {selected_value}")`,
 			kivy: `def on_{widget}_select(self, instance, value):
     """Handle radio button selection"""
     if value:  # Only respond when selected (active=True)
         selected_value = instance.text if hasattr(instance, 'text') else str(value)
         print(f"Radio selection changed to: {selected_value}")
         # Update UI or logic based on selection
-        # Example: self.some_label.text = f"Selected: {selected_value}"
-
-# In __init__, bind with:
-# self.{widget}.bind(active=self.on_{widget}_select)`,
+        # Example: self.some_label.text = f"Selected: {selected_value}"`,
 		},
 	},
 
@@ -2508,65 +2396,44 @@ def on_{widget}_load(self, instance, *args):
     selected = self.{widget}.get()
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.config(text=f"You chose: {selected}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<ComboboxSelected>>", self.on_{widget}_select)`,
+    # Example: self.result_label.config(text=f"You chose: {selected}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_select(self, event=None):
     """Handle combobox selection change"""
     selected = self.{widget}.get()
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.config(text=f"You chose: {selected}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<ComboboxSelected>>", self.on_{widget}_select)`,
+    # Example: self.result_label.config(text=f"You chose: {selected}")`,
 			customtkinter: `def on_{widget}_select(self, choice):
     """Handle combobox selection change"""
     print(f"{widget} selection: {choice}")
     # React to the new selection
-    # Example: self.result_label.configure(text=f"You chose: {choice}")
-
-# In __init__, bind with:
-# self.{widget}.configure(command=self.on_{widget}_select)`,
+    # Example: self.result_label.configure(text=f"You chose: {choice}")`,
 			pyqt: `def on_{widget}_select(self, index):
     """Handle combobox selection change"""
     selected = self.{widget}.currentText()
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.setText(f"You chose: {selected}")
-
-# In __init__, connect signal:
-# self.{widget}.currentIndexChanged.connect(self.on_{widget}_select)`,
+    # Example: self.result_label.setText(f"You chose: {selected}")`,
 			toga: `def on_{widget}_select(self, widget):
     """Handle combobox selection change"""
     selected = self.{widget}.value
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.text = f"You chose: {selected}"
-
-# In __init__, bind with:
-# self.{widget}.on_select = self.on_{widget}_select`,
+    # Example: self.result_label.text = f"You chose: {selected}"`,
 			wxpython: `def on_{widget}_select(self, event):
     """Handle combobox selection change"""
     import wx
     selected = self.{widget}.GetValue()
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.SetLabel(f"You chose: {selected}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_COMBOBOX, self.on_{widget}_select)`,
+    # Example: self.result_label.SetLabel(f"You chose: {selected}")`,
 			kivy: `def on_{widget}_select(self, instance, value):
     """Handle combobox selection change"""
     selected = self.{widget}.text
     print(f"{widget} selection: {selected}")
     # React to the new selection
-    # Example: self.result_label.text = f"You chose: {selected}"
-
-# In __init__, bind with:
-# self.{widget}.bind(text=self.on_{widget}_select)`,
+    # Example: self.result_label.text = f"You chose: {selected}"`,
 		},
 	},
 
@@ -2579,58 +2446,31 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_change(self, *args):
     """Handle combobox text change"""
     value = self.{widget}.get()
-    print(f"{widget} value changed: {value}")
-
-# In __init__, trace with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.config(textvariable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} value changed: {value}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_change(self, *args):
     """Handle combobox text change"""
     value = self.{widget}.get()
-    print(f"{widget} value changed: {value}")
-
-# In __init__, trace with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.config(textvariable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} value changed: {value}")`,
 			customtkinter: `def on_{widget}_change(self, *args):
     """Handle combobox text change"""
     value = self.{widget}.get()
-    print(f"{widget} value changed: {value}")
-
-# In __init__, trace with:
-# self.{widget}_var = tk.StringVar()
-# self.{widget}.configure(variable=self.{widget}_var)
-# self.{widget}_var.trace('w', self.on_{widget}_change)`,
+    print(f"{widget} value changed: {value}")`,
 			pyqt: `def on_{widget}_change(self, text):
     """Handle combobox text change"""
-    print(f"{widget} value changed: {text}")
-
-# In __init__, connect signal:
-# self.{widget}.currentTextChanged.connect(self.on_{widget}_change)`,
+    print(f"{widget} value changed: {text}")`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle combobox text change"""
     value = self.{widget}.value
-    print(f"{widget} value changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    print(f"{widget} value changed: {value}")`,
 			wxpython: `def on_{widget}_change(self, event):
     """Handle combobox text change"""
     import wx
     value = self.{widget}.GetValue()
-    print(f"{widget} value changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_TEXT, self.on_{widget}_change)`,
+    print(f"{widget} value changed: {value}")`,
 			kivy: `def on_{widget}_change(self, instance, value):
     """Handle combobox text change"""
-    print(f"{widget} value changed: {value}")
-
-# In __init__, bind with:
-# self.{widget}.bind(text=self.on_{widget}_change)`,
+    print(f"{widget} value changed: {value}")`,
 		},
 	},
 
@@ -2646,64 +2486,42 @@ def on_{widget}_load(self, instance, *args):
     selection = self.{widget}.curselection()
     if selection:
         selected_item = self.{widget}.get(selection[0])
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<ListboxSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {selected_item}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_select(self, event=None):
     """Handle listbox selection"""
     selection = self.{widget}.curselection()
     if selection:
         selected_item = self.{widget}.get(selection[0])
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<ListboxSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {selected_item}")`,
 			customtkinter: `def on_{widget}_select(self, event=None):
     """Handle listbox selection"""
     selection = self.{widget}.curselection()
     if selection:
         selected_item = self.{widget}.get(selection[0])
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<ListboxSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {selected_item}")`,
 			pyqt: `def on_{widget}_select(self, item):
     """Handle listbox selection"""
     if item:
         selected_item = item.text()
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, connect signal:
-# self.{widget}.currentItemChanged.connect(self.on_{widget}_select)`,
+        print(f"{widget} selected: {selected_item}")`,
 			toga: `def on_{widget}_select(self, widget):
     """Handle listbox selection"""
-    selected_item = self.{widget}.value
-    if selected_item:
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, bind with:
-# self.{widget}.on_select = self.on_{widget}_select`,
+    row = self.{widget}.selection
+    if row:
+        print(f"{widget} selected: {row.item}")`,
 			wxpython: `def on_{widget}_select(self, event):
     """Handle listbox selection"""
     import wx
     selection = self.{widget}.GetSelection()
     if selection != wx.NOT_FOUND:
         selected_item = self.{widget}.GetString(selection)
-        print(f"{widget} selected: {selected_item}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_LISTBOX, self.on_{widget}_select)`,
+        print(f"{widget} selected: {selected_item}")`,
 			kivy: `def on_{widget}_select(self, instance, value):
     """Handle listbox selection"""
-    # Kivy ListView/RecycleView selection handling
     if value:
         selected_item = value
-        print(f"{widget} selected: {selected_item}")
-
-# For RecycleView, handle selection via SelectableBehavior
-# or bind to a custom selection callback`,
+        print(f"{widget} selected: {selected_item}")`,
 		},
 	},
 
@@ -2719,10 +2537,30 @@ def on_{widget}_load(self, instance, *args):
     if selection:
         selected_item = self.{widget}.get(selection[0])
         print(f"{widget} double-clicked: {selected_item}")
-        # TODO: Open detail view or perform action
-
-# In __init__, bind with:
-# self.{widget}.bind("<Double-Button-1>", self.on_{widget}_double_click)`,
+        # TODO: Open detail view or perform action`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_double_click(self, item=None):
+    """Handle listbox double-click"""
+    item = self.{widget}.currentItem()
+    if item:
+        print(f"{widget} double-clicked: {item.text()}")`,
+			toga: `def on_{widget}_double_click(self, widget, row=None):
+    """Handle listbox double-click (use it with activate)"""
+    row = row or self.{widget}.selection
+    if row:
+        print(f"{widget} double-clicked: {row.item}")`,
+			wxpython: `def on_{widget}_double_click(self, event):
+    """Handle listbox double-click (use it with listbox_dclick)"""
+    selection = self.{widget}.GetSelection()
+    if selection != wx.NOT_FOUND:
+        print(f"{widget} double-clicked: {self.{widget}.GetString(selection)}")`,
+			kivy: `def on_{widget}_double_click(self, instance, touch=None):
+    """Handle a double tap on the list (use it with touch_down)"""
+    if hasattr(touch, "is_double_tap"):
+        if not touch.is_double_tap or not instance.collide_point(*touch.pos):
+            return
+    print(f"{widget} double-tapped: {self.{widget}.text}")`,
+		},
 	},
 
 	// ─── Treeview ─────────────────────────────────────────────────────────────
@@ -2739,10 +2577,7 @@ def on_{widget}_load(self, instance, *args):
         item = selection[0]
         values = self.{widget}.item(item, 'values')
         text = self.{widget}.item(item, 'text')
-        print(f"{widget} selected: {text} | values: {values}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {text} | values: {values}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_select(self, event=None):
     """Handle treeview row selection"""
@@ -2751,10 +2586,7 @@ def on_{widget}_load(self, instance, *args):
         item = selection[0]
         values = self.{widget}.item(item, 'values')
         text = self.{widget}.item(item, 'text')
-        print(f"{widget} selected: {text} | values: {values}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {text} | values: {values}")`,
 			customtkinter: `def on_{widget}_select(self, event=None):
     """Handle treeview row selection"""
     selection = self.{widget}.selection()
@@ -2762,47 +2594,31 @@ def on_{widget}_load(self, instance, *args):
         item = selection[0]
         values = self.{widget}.item(item, 'values')
         text = self.{widget}.item(item, 'text')
-        print(f"{widget} selected: {text} | values: {values}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} selected: {text} | values: {values}")`,
 			pyqt: `def on_{widget}_select(self, item, column):
     """Handle treeview row selection"""
     from PyQt5.QtWidgets import QTreeWidget
     if item:
         text = item.text(0)
         values = [item.text(i) for i in range(item.columnCount())]
-        print(f"{widget} selected: {text} | values: {values}")
-
-# In __init__, connect signal:
-# self.{widget}.itemClicked.connect(self.on_{widget}_select)`,
+        print(f"{widget} selected: {text} | values: {values}")`,
 			toga: `def on_{widget}_select(self, widget, row):
     """Handle treeview row selection"""
     if row:
-        print(f"{widget} selected row: {row}")
-
-# In __init__, bind with:
-# self.{widget}.on_select = self.on_{widget}_select`,
+        print(f"{widget} selected row: {row}")`,
 			wxpython: `def on_{widget}_select(self, event):
     """Handle treeview row selection"""
     import wx
     item = event.GetItem()
     if item.IsOk():
         text = self.{widget}.GetItemText(item)
-        print(f"{widget} selected: {text}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_TREE_SEL_CHANGED, self.on_{widget}_select)`,
+        print(f"{widget} selected: {text}")`,
 			kivy: `def on_{widget}_select(self, instance, value):
     """Handle treeview row selection"""
     # Kivy TreeView selection handling
     if value and value.is_selected:
         text = value.text if hasattr(value, 'text') else str(value)
-        print(f"{widget} selected: {text}")
-
-# In __init__, bind with:
-# from kivy.uix.treeview import TreeView
-# self.{widget}.bind(selected_node=self.on_{widget}_select)`,
+        print(f"{widget} selected: {text}")`,
 		},
 	},
 
@@ -2817,38 +2633,26 @@ def on_{widget}_load(self, instance, *args):
     item = self.{widget}.focus()
     children = self.{widget}.get_children(item)
     print(f"{widget} node expanded: {item} ({len(children)} children)")
-    # Lazy-load children if needed
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewOpen>>", self.on_{widget}_expand)`,
+    # Lazy-load children if needed`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_expand(self, event=None):
     """Handle treeview node expansion"""
     item = self.{widget}.focus()
     children = self.{widget}.get_children(item)
     print(f"{widget} node expanded: {item} ({len(children)} children)")
-    # Lazy-load children if needed
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewOpen>>", self.on_{widget}_expand)`,
+    # Lazy-load children if needed`,
 			customtkinter: `def on_{widget}_expand(self, event=None):
     """Handle treeview node expansion"""
     item = self.{widget}.focus()
     children = self.{widget}.get_children(item)
     print(f"{widget} node expanded: {item} ({len(children)} children)")
-    # Lazy-load children if needed
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewOpen>>", self.on_{widget}_expand)`,
+    # Lazy-load children if needed`,
 			pyqt: `def on_{widget}_expand(self, item):
     """Handle treeview node expansion"""
     if item:
         child_count = item.childCount()
         print(f"{widget} node expanded: {item.text(0)} ({child_count} children)")
-        # Lazy-load children if needed
-
-# In __init__, connect signal:
-# self.{widget}.itemExpanded.connect(self.on_{widget}_expand)`,
+        # Lazy-load children if needed`,
 			toga: `def on_{widget}_expand(self, widget, node):
     """Handle treeview node expansion"""
     if node:
@@ -2864,10 +2668,7 @@ def on_{widget}_load(self, instance, *args):
         child_count = self.{widget}.GetChildrenCount(item)
         text = self.{widget}.GetItemText(item)
         print(f"{widget} node expanded: {text} ({child_count} children)")
-        # Lazy-load children if needed
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_TREE_ITEM_EXPANDED, self.on_{widget}_expand)`,
+        # Lazy-load children if needed`,
 			kivy: `def on_{widget}_expand(self, instance, node):
     """Handle treeview node expansion"""
     from kivy.uix.treeview import TreeViewNode
@@ -2895,10 +2696,7 @@ def on_{widget}_load(self, instance, *args):
     formatted = f"{numeric_value:.1f}"
     # Update a label to show the current value
     # self.value_label.config(text=formatted)
-    print(f"{widget} value: {formatted}")
-
-# In __init__, attach with:
-# self.{widget}.config(command=self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_change(self, value):
     """Handle slider value change"""
@@ -2906,38 +2704,26 @@ def on_{widget}_load(self, instance, *args):
     formatted = f"{numeric_value:.1f}"
     # Update a label to show the current value
     # self.value_label.config(text=formatted)
-    print(f"{widget} value: {formatted}")
-
-# In __init__, attach with:
-# self.{widget}.config(command=self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 			customtkinter: `def on_{widget}_change(self, value):
     """Handle slider value change"""
     formatted = f"{value:.1f}"
     # Update a label to show the current value
     # self.value_label.configure(text=formatted)
-    print(f"{widget} value: {formatted}")
-
-# In __init__, attach with:
-# self.{widget}.configure(command=self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 			pyqt: `def on_{widget}_change(self, value):
     """Handle slider value change"""
     formatted = f"{value:.1f}"
     # Update a label to show the current value
     # self.value_label.setText(formatted)
-    print(f"{widget} value: {formatted}")
-
-# In __init__, connect signal:
-# self.{widget}.valueChanged.connect(self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle slider value change"""
     value = self.{widget}.value
     formatted = f"{value:.1f}"
     # Update a label to show the current value
     # self.value_label.text = formatted
-    print(f"{widget} value: {formatted}")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    print(f"{widget} value: {formatted}")`,
 			wxpython: `def on_{widget}_change(self, event):
     """Handle slider value change"""
     import wx
@@ -2945,19 +2731,13 @@ def on_{widget}_load(self, instance, *args):
     formatted = f"{value:.1f}"
     # Update a label to show the current value
     # self.value_label.SetLabel(formatted)
-    print(f"{widget} value: {formatted}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_SLIDER, self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 			kivy: `def on_{widget}_change(self, instance, value):
     """Handle slider value change"""
     formatted = f"{value:.1f}"
     # Update a label to show the current value
     # self.value_label.text = formatted
-    print(f"{widget} value: {formatted}")
-
-# In __init__, bind with:
-# self.{widget}.bind(value=self.on_{widget}_change)`,
+    print(f"{widget} value: {formatted}")`,
 		},
 	},
 
@@ -2970,56 +2750,50 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_change(self, value):
     """Update label with current slider value"""
     formatted = f"{float(value):.0f}"
-    self.{widget}_label.config(text=formatted)  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.config(command=self.on_{widget}_change)`,
+    self.{widget}_label.config(text=formatted)  # Rename to your label widget`,
 		frameworkCode: {
-			tkinter: `def on_{widget}_change(self, value):
+			tkinter: `def on_{widget}_change(self, value=0):
     """Update label with current slider value"""
-    formatted = f"{float(value):.0f}"
-    self.{widget}_label.config(text=formatted)  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.config(command=self.on_{widget}_change)`,
-			customtkinter: `def on_{widget}_change(self, value):
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.config(text=f"{float(value):.0f}")`,
+			customtkinter: `def on_{widget}_change(self, value=0):
     """Update label with current slider value"""
-    formatted = f"{value:.0f}"
-    self.{widget}_label.configure(text=formatted)  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.configure(command=self.on_{widget}_change)`,
-			pyqt: `def on_{widget}_change(self, value):
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.configure(text=f"{value:.0f}")`,
+			pyqt: `def on_{widget}_change(self, value=0):
     """Update label with current slider value"""
-    formatted = f"{value:.0f}"
-    self.{widget}_label.setText(formatted)  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.valueChanged.connect(self.on_{widget}_change)`,
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.setText(str(value))`,
 			toga: `def on_{widget}_change(self, widget):
     """Update label with current slider value"""
-    value = self.{widget}.value
-    formatted = f"{value:.0f}"
-    self.{widget}_label.text = formatted  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.text = f"{self.{widget}.value:.0f}"`,
 			wxpython: `def on_{widget}_change(self, event):
     """Update label with current slider value"""
-    import wx
-    value = self.{widget}.GetValue()
-    formatted = f"{value:.0f}"
-    self.{widget}_label.SetLabel(formatted)  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.Bind(wx.EVT_SLIDER, self.on_{widget}_change)`,
-			kivy: `def on_{widget}_change(self, instance, value):
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.SetLabel(str(self.{widget}.GetValue()))`,
+			kivy: `def on_{widget}_change(self, instance, *args):
     """Update label with current slider value"""
-    formatted = f"{value:.0f}"
-    self.{widget}_label.text = formatted  # Rename to your label widget
-
-# In __init__:
-# self.{widget}.bind(value=self.on_{widget}_change)`,
+    label = getattr(self, "value_label", None)  # Change "value_label" to your label's name
+    if label is None:
+        print('There is no label named "value_label"')
+        return
+    label.text = f"{self.{widget}.value:.0f}"`,
 		},
 	},
 
@@ -3037,10 +2811,7 @@ def on_{widget}_load(self, instance, *args):
         numeric_value = float(value)
         print(f"{widget} changed to: {numeric_value}")
     except ValueError:
-        print(f"{widget} invalid value: {value}")
-
-# In __init__, attach with:
-# self.{widget}.config(command=self.on_{widget}_change)`,
+        print(f"{widget} invalid value: {value}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_change(self):
     """Handle spinbox value change"""
@@ -3049,10 +2820,7 @@ def on_{widget}_load(self, instance, *args):
         numeric_value = float(value)
         print(f"{widget} changed to: {numeric_value}")
     except ValueError:
-        print(f"{widget} invalid value: {value}")
-
-# In __init__, attach with:
-# self.{widget}.config(command=self.on_{widget}_change)`,
+        print(f"{widget} invalid value: {value}")`,
 			customtkinter: `def on_{widget}_change(self):
     """Handle spinbox value change"""
     value = self.{widget}.get()
@@ -3060,37 +2828,22 @@ def on_{widget}_load(self, instance, *args):
         numeric_value = float(value)
         print(f"{widget} changed to: {numeric_value}")
     except ValueError:
-        print(f"{widget} invalid value: {value}")
-
-# In __init__, attach with:
-# self.{widget}.configure(command=self.on_{widget}_change)`,
+        print(f"{widget} invalid value: {value}")`,
 			pyqt: `def on_{widget}_change(self, value):
     """Handle spinbox value change"""
-    print(f"{widget} changed to: {value}")
-
-# In __init__, connect signal:
-# self.{widget}.valueChanged.connect(self.on_{widget}_change)`,
+    print(f"{widget} changed to: {value}")`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle spinbox value change"""
     value = self.{widget}.value
-    print(f"{widget} changed to: {value}")
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    print(f"{widget} changed to: {value}")`,
 			wxpython: `def on_{widget}_change(self, event):
     """Handle spinbox value change"""
     import wx
     value = self.{widget}.GetValue()
-    print(f"{widget} changed to: {value}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_SPINCTRL, self.on_{widget}_change)`,
+    print(f"{widget} changed to: {value}")`,
 			kivy: `def on_{widget}_change(self, instance, value):
     """Handle spinbox value change"""
-    print(f"{widget} changed to: {value}")
-
-# In __init__, bind with:
-# self.{widget}.bind(text=self.on_{widget}_change)  # Kivy TextInput-based spinbox`,
+    print(f"{widget} changed to: {value}")`,
 		},
 	},
 
@@ -3158,13 +2911,12 @@ def on_{widget}_load(self, instance, *args):
         print("{widget} progress reset")`,
 			kivy: `def on_{widget}_step(self, instance=None, *args):
     """Advance progress bar by one step"""
-    current = self.{widget}.value
-    if current < 100:
-        self.{widget}.value = current + 5
-        print(f"{widget} progress: {self.{widget}.value}%")
-    else:
-        self.{widget}.value = 0
-        print("{widget} progress reset")`,
+    if getattr(self, "{widget}_stepping", False):
+        return  # the step below changes the value, which calls this again
+    self.{widget}_stepping = True
+    self.{widget}.value = self.{widget}.value + 5 if self.{widget}.value < self.{widget}.max else 0
+    self.{widget}_stepping = False
+    print(f"{widget} progress: {self.{widget}.value}")`,
 		},
 	},
 
@@ -3211,7 +2963,7 @@ def on_{widget}_load(self, instance, *args):
     """Handle progress completion"""
     import asyncio
     self.{widget}.value = 100
-    await self.main_window.info_dialog("Done", "Operation completed successfully!")
+    await self.main_window.dialog(toga.InfoDialog("Done", "Operation completed successfully!"))
     # Optionally reset after delay
     await asyncio.sleep(2)
     self.{widget}.value = 0`,
@@ -3248,57 +3000,36 @@ def on_{widget}_load(self, instance, *args):
     selected_tab = self.{widget}.select()
     tab_text = self.{widget}.tab(selected_tab, "text")
     tab_index = self.{widget}.index(selected_tab)
-    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<NotebookTabChanged>>", self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_tab_change(self, event=None):
     """Handle notebook tab change"""
     selected_tab = self.{widget}.select()
     tab_text = self.{widget}.tab(selected_tab, "text")
     tab_index = self.{widget}.index(selected_tab)
-    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<NotebookTabChanged>>", self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")`,
 			customtkinter: `def on_{widget}_tab_change(self):
     """Handle notebook tab change"""
     tab_text = self.{widget}.get()
-    print(f"{widget} switched to tab: '{tab_text}'")
-
-# In __init__, bind with:
-# self.{widget}.configure(command=self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab: '{tab_text}'")`,
 			pyqt: `def on_{widget}_tab_change(self, index):
     """Handle notebook tab change"""
     tab_text = self.{widget}.tabText(index)
-    print(f"{widget} switched to tab {index}: '{tab_text}'")
-
-# In __init__, connect signal:
-# self.{widget}.currentChanged.connect(self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab {index}: '{tab_text}'")`,
 			toga: `def on_{widget}_select(self, widget, option):
     """Handle notebook tab change"""
-    print(f"{widget} switched to tab: {option}")
-
-# In __init__, bind with:
-# self.{widget}.on_select = self.on_{widget}_select`,
+    print(f"{widget} switched to tab: {option}")`,
 			wxpython: `def on_{widget}_tab_change(self, event):
     """Handle notebook tab change"""
     import wx
     tab_index = event.GetSelection()
     tab_text = self.{widget}.GetPageText(tab_index)
-    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_NOTEBOOK_PAGE_CHANGED, self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab {tab_index}: '{tab_text}'")`,
 			kivy: `def on_{widget}_tab_change(self, instance, value):
     """Handle notebook tab change"""
     from kivy.uix.tabbedpanel import TabbedPanel
     tab_text = value.text if value else ""
-    print(f"{widget} switched to tab: '{tab_text}'")
-
-# In __init__, bind with:
-# self.{widget}.bind(current_tab=self.on_{widget}_tab_change)`,
+    print(f"{widget} switched to tab: '{tab_text}'")`,
 		},
 	},
 
@@ -3314,29 +3045,20 @@ def on_{widget}_load(self, instance, *args):
     x, y = event.x, event.y
     print(f"{widget} clicked at ({x}, {y})")
     # Draw a small dot at click position
-    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_click(self, event):
     """Handle canvas click"""
     x, y = event.x, event.y
     print(f"{widget} clicked at ({x}, {y})")
     # Draw a small dot at click position
-    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")`,
 			customtkinter: `def on_{widget}_click(self, event):
     """Handle canvas click"""
     x, y = event.x, event.y
     print(f"{widget} clicked at ({x}, {y})")
     # Draw a small dot at click position
-    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+    self.{widget}.create_oval(x-3, y-3, x+3, y+3, fill="blue")`,
 			pyqt: `def on_{widget}_click(self, event):
     """Handle canvas click"""
     from PyQt5.QtWidgets import QGraphicsEllipseItem
@@ -3346,19 +3068,12 @@ def on_{widget}_load(self, instance, *args):
     # Draw a small dot at click position
     ellipse = QGraphicsEllipseItem(x-3, y-3, 6, 6)
     ellipse.setBrush(QBrush(QColor("blue")))
-    self.{widget}.scene().addItem(ellipse)
-
-# In __init__, enable mouse tracking:
-# self.{widget}.setMouseTracking(True)
-# self.{widget}.mousePressEvent = self.on_{widget}_click`,
+    self.{widget}.scene().addItem(ellipse)`,
 			toga: `def on_{widget}_press(self, widget, x, y):
     """Handle canvas click"""
     print(f"{widget} clicked at ({x}, {y})")
     # Toga Canvas doesn't support interactive drawing in the same way
-    # You would need to redraw the entire canvas
-
-# In __init__, bind with:
-# self.{widget}.on_press = self.on_{widget}_press`,
+    # You would need to redraw the entire canvas`,
 			wxpython: `def on_{widget}_click(self, event):
     """Handle canvas click"""
     import wx
@@ -3367,10 +3082,7 @@ def on_{widget}_load(self, instance, *args):
     # Draw a small dot at click position
     dc = wx.ClientDC(self.{widget})
     dc.SetBrush(wx.Brush(wx.BLUE))
-    dc.DrawCircle(x, y, 3)
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_LEFT_DOWN, self.on_{widget}_click)`,
+    dc.DrawCircle(x, y, 3)`,
 			kivy: `def on_{widget}_click(self, instance, touch):
     """Handle canvas click"""
     if self.{widget}.collide_point(*touch.pos):
@@ -3380,10 +3092,7 @@ def on_{widget}_load(self, instance, *args):
         from kivy.graphics import Color, Ellipse
         with self.{widget}.canvas:
             Color(0, 0, 1, 1)  # Blue
-            Ellipse(pos=(x-3, y-3), size=(6, 6))
-
-# In __init__, bind with:
-# self.{widget}.bind(on_touch_down=self.on_{widget}_click)`,
+            Ellipse(pos=(x-3, y-3), size=(6, 6))`,
 		},
 	},
 
@@ -3401,10 +3110,7 @@ def on_{widget}_load(self, instance, *args):
     # Draw background
     self.{widget}.create_rectangle(0, 0, width, height, fill="white")
     # Add your drawing code here
-    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))
-
-# In __init__, bind with:
-# self.{widget}.bind("<Configure>", self.on_{widget}_draw)`,
+    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_draw(self, event=None):
     """Redraw canvas content"""
@@ -3414,10 +3120,7 @@ def on_{widget}_load(self, instance, *args):
     # Draw background
     self.{widget}.create_rectangle(0, 0, width, height, fill="white")
     # Add your drawing code here
-    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))
-
-# In __init__, bind with:
-# self.{widget}.bind("<Configure>", self.on_{widget}_draw)`,
+    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))`,
 			customtkinter: `def on_{widget}_draw(self, event=None):
     """Redraw canvas content"""
     self.{widget}.delete("all")
@@ -3426,10 +3129,7 @@ def on_{widget}_load(self, instance, *args):
     # Draw background
     self.{widget}.create_rectangle(0, 0, width, height, fill="white")
     # Add your drawing code here
-    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))
-
-# In __init__, bind with:
-# self.{widget}.bind("<Configure>", self.on_{widget}_draw)`,
+    self.{widget}.create_text(width//2, height//2, text="Canvas", font=("Arial", 14))`,
 			pyqt: `def on_{widget}_draw(self, event=None):
     """Redraw canvas content"""
     from PyQt5.QtWidgets import QGraphicsRectItem, QGraphicsTextItem
@@ -3450,18 +3150,21 @@ def on_{widget}_load(self, instance, *args):
     # Add your drawing code here
     text = QGraphicsTextItem("Canvas")
     text.setPos(width//2, height//2)
-    scene.addItem(text)
-
-# In __init__, override resizeEvent or connect to a custom signal`,
-			toga: `def on_{widget}_draw(self, widget, context):
-    """Redraw canvas content"""
-    # Toga canvas uses drawing primitives
-    # Clear and redraw
-    context.clear()
-    # Add your drawing code here using context methods
-
-# In __init__:
-# self.{widget}.on_draw = self.on_{widget}_draw`,
+    scene.addItem(text)`,
+			toga: `def on_{widget}_draw(self, widget, *args, **kwargs):
+    """Redraw canvas content (use it with resize)"""
+    canvas = self.{widget}
+    if hasattr(canvas, "root_state"):  # Toga 0.6 and later
+        drawing = canvas
+        canvas.root_state.drawing_actions.clear()
+    else:
+        drawing = canvas.context
+        drawing.clear()
+    # Add your drawing code here
+    drawing.begin_path()
+    drawing.rect(20, 20, 100, 60)
+    drawing.fill(color="#1e90ff")
+    canvas.redraw()`,
 			wxpython: `def on_{widget}_draw(self, event):
     """Redraw canvas content"""
     import wx
@@ -3475,10 +3178,7 @@ def on_{widget}_load(self, instance, *args):
     dc.DrawRectangle(0, 0, width, height)
 
     # Add your drawing code here
-    dc.DrawText("Canvas", width//2, height//2)
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.EVT_PAINT, self.on_{widget}_draw)`,
+    dc.DrawText("Canvas", width//2, height//2)`,
 			kivy: `def on_{widget}_draw(self, instance=None, *args):
     """Redraw canvas content"""
     from kivy.graphics import Color, Rectangle, Line
@@ -3498,10 +3198,7 @@ def on_{widget}_load(self, instance, *args):
         Color(0, 0, 0, 1)  # Black text
         label = CoreLabel(text="Canvas", font_size=14)
         label.refresh()
-        Rectangle(texture=label.texture, pos=(self.{widget}.x + width//2, self.{widget}.y + height//2), size=label.texture.size)
-
-# In __init__, bind with:
-# self.{widget}.bind(size=self.on_{widget}_draw, pos=self.on_{widget}_draw)`,
+        Rectangle(texture=label.texture, pos=(self.{widget}.x + width//2, self.{widget}.y + height//2), size=label.texture.size)`,
 		},
 	},
 
@@ -3515,10 +3212,14 @@ def on_{widget}_load(self, instance, *args):
 		pythonCode: `def on_{widget}_click(self, event=None):
     """Handle image click"""
     print("{widget} image clicked")
-    # TODO: Add action for image click (e.g., open full-size view)
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+    # TODO: Add action for image click (e.g., open full-size view)`,
+		frameworkCode: {
+			kivy: `def on_{widget}_click(self, instance, touch=None):
+    """Handle image click"""
+    if hasattr(touch, "pos") and not instance.collide_point(*touch.pos):
+        return  # Kivy reports taps anywhere in the window
+    print("{widget} image clicked")`,
+		},
 	},
 
 	// ─── Datepicker ───────────────────────────────────────────────────────────
@@ -3537,10 +3238,45 @@ def on_{widget}_load(self, instance, *args):
         formatted = selected_date.strftime("%Y-%m-%d")
         print(f"Formatted: {formatted}")
     except Exception as e:
-        print(f"Date error: {e}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<DateEntrySelected>>", self.on_{widget}_date_change)`,
+        print(f"Date error: {e}")`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_date_change(self):
+    """Handle date selection change"""
+    if isinstance(self.{widget}, QCalendarWidget):
+        date = self.{widget}.selectedDate()
+    else:
+        date = self.{widget}.date()
+    print(f"{widget} date selected: {date.toString('yyyy-MM-dd')}")`,
+			customtkinter: `def on_{widget}_date_change(self, event=None):
+    """Handle date change"""
+    from datetime import datetime
+    text = self.{widget}.get()
+    try:
+        date = datetime.strptime(text, "%Y-%m-%d").date()  # Same format as the widget's
+    except ValueError:
+        return  # Not a complete date yet
+    print(f"{widget} date selected: {date}")`,
+			tkinter: `def on_{widget}_date_change(self, event=None):
+    """Handle date change"""
+    from datetime import datetime
+    text = self.{widget}.get()
+    try:
+        date = datetime.strptime(text, "%Y-%m-%d").date()  # Same format as the widget's
+    except ValueError:
+        return  # Not a complete date yet
+    print(f"{widget} date selected: {date}")`,
+			toga: `def on_{widget}_date_change(self, widget):
+    """Handle date selection change"""
+    print(f"{widget} date selected: {self.{widget}.value:%Y-%m-%d}")`,
+			wxpython: `def on_{widget}_date_change(self, event):
+    """Handle date selection change"""
+    is_calendar = isinstance(self.{widget}, wx.adv.CalendarCtrl)
+    selected_date = self.{widget}.GetDate() if is_calendar else self.{widget}.GetValue()
+    print(f"{widget} date selected: {selected_date.FormatISODate()}")`,
+			kivy: `def on_{widget}_date_change(self, instance, *args):
+    """Handle date selection change: the typed date, or the day pressed in a calendar"""
+    print(f"{widget} date selected: {instance.text}")`,
+		},
 	},
 
 	// ─── Timepicker ───────────────────────────────────────────────────────────
@@ -3556,6 +3292,27 @@ def on_{widget}_load(self, instance, *args):
     hour = self.{widget}_hour.get()
     minute = self.{widget}_minute.get()
     print(f"{widget} time changed to: {hour:02d}:{minute:02d}")`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_time_change(self, time=None):
+    """Handle time change"""
+    print(f"{widget} time changed to: {self.{widget}.time().toString('HH:mm:ss')}")`,
+			customtkinter: `def on_{widget}_time_change(self, event=None):
+    """Handle time change"""
+    print(f"{widget} time changed to: {self.{widget}.get()}")`,
+			tkinter: `def on_{widget}_time_change(self, event=None):
+    """Handle time change"""
+    print(f"{widget} time changed to: {self.{widget}.get()}")`,
+			toga: `def on_{widget}_time_change(self, widget):
+    """Handle time change"""
+    print(f"{widget} time changed to: {self.{widget}.value}")`,
+			wxpython: `def on_{widget}_time_change(self, event):
+    """Handle time change"""
+    hour, minute, second = self.{widget}.GetTime()
+    print(f"{widget} time changed to: {hour:02d}:{minute:02d}")`,
+			kivy: `def on_{widget}_time_change(self, instance, *args):
+    """Handle time change"""
+    print(f"{widget} time changed to: {self.{widget}.text}")`,
+		},
 	},
 
 	// ─── Colorpicker ─────────────────────────────────────────────────────────
@@ -3655,7 +3412,6 @@ def on_{widget}_load(self, instance, *args):
 		description: "Opens the hyperlink URL in the default browser",
 		category: "navigation",
 		applicableWidgets: ["hyperlink"],
-		imports: ["import webbrowser"],
 		pythonCode: `def on_{widget}_click(self, event=None):
     """Open hyperlink in browser"""
     url = "https://example.com"  # Update with your URL
@@ -3663,10 +3419,7 @@ def on_{widget}_load(self, instance, *args):
         webbrowser.open(url)
         print(f"Opened URL: {url}")
     except Exception as e:
-        print(f"Failed to open URL: {e}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+        print(f"Failed to open URL: {e}")`,
 	},
 
 	// ─── Filepicker ───────────────────────────────────────────────────────────
@@ -3742,10 +3495,10 @@ def on_{widget}_load(self, instance, *args):
 			toga: `async def on_{widget}_press(self, widget):
     """Open file dialog and handle selection"""
     try:
-        filepath = await self.main_window.open_file_dialog(
+        filepath = await self.main_window.dialog(toga.OpenFileDialog(
             title="Select File",
             file_types=["txt", "py"]
-        )
+        ))
         if filepath:
             print(f"{widget} file selected: {filepath}")
             # Display path in entry widget if available
@@ -3817,24 +3570,55 @@ def stop_{widget}(self):
     """Stop the timer"""
     if hasattr(self, "_timer_id"):
         self.root.after_cancel(self._timer_id)`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_tick(self):
+    """Called at every interval while the timer runs"""
+    count = int(self.{widget}.text()) + 1 if self.{widget}.text().isdigit() else 1
+    self.{widget}.setText(str(count))`,
+			customtkinter: `def on_{widget}_tick(self):
+    """Called at every interval while the timer runs"""
+    count = int(self.{widget}.cget("text")) + 1 if self.{widget}.cget("text").isdigit() else 1
+    self.{widget}.configure(text=str(count))`,
+			tkinter: `def on_{widget}_tick(self):
+    """Called at every interval while the timer runs"""
+    count = int(self.{widget}.cget("text")) + 1 if self.{widget}.cget("text").isdigit() else 1
+    self.{widget}.config(text=count)`,
+			toga: `def on_{widget}_tick(self, widget):
+    """Called at every interval while the timer runs"""
+    self.{widget}_ticks = getattr(self, "{widget}_ticks", 0) + 1
+    print(f"{widget} tick {self.{widget}_ticks}")`,
+			wxpython: `def on_{widget}_tick(self, event):
+    """Called at every interval while the timer runs"""
+    self.{widget}_ticks = getattr(self, "{widget}_ticks", 0) + 1
+    print(f"{widget} tick {self.{widget}_ticks}")`,
+			kivy: `def on_{widget}_tick(self, dt):
+    """Called at every interval while the timer runs"""
+    self.{widget}_ticks = getattr(self, "{widget}_ticks", 0) + 1
+    print(f"{widget} tick {self.{widget}_ticks}")`,
+		},
 	},
 
 	// ─── Webview ──────────────────────────────────────────────────────────────
 	{
 		id: "webview-navigate",
 		name: "Webview Navigate",
-		description: "Navigates the webview to a URL",
+		description: "Reports the address the webview shows",
 		category: "navigation",
 		applicableWidgets: ["webview"],
-		pythonCode: `def on_{widget}_navigate(self, url=None):
-    """Navigate webview to URL"""
-    target_url = url or "https://example.com"
-    try:
-        # Adjust API to match your webview library
-        self.{widget}.load_url(target_url)
-        print(f"{widget} navigating to: {target_url}")
-    except Exception as e:
-        print(f"{widget} navigation failed: {e}")`,
+		pythonCode: `def on_{widget}_navigate(self, *args):
+    """Handle navigation"""
+    print("{widget} navigated")`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_navigate(self, *args):
+    """Report the address of the page"""
+    print(f"{widget} address: {self.{widget}.url().toString()}")`,
+			toga: `def on_{widget}_navigate(self, widget):
+    """Report the address of the page"""
+    print(f"{widget} address: {self.{widget}.url}")`,
+			wxpython: `def on_{widget}_navigate(self, event):
+    """Report the address of the page"""
+    print(f"{widget} address: {self.{widget}.GetCurrentURL()}")`,
+		},
 	},
 
 	{
@@ -3843,12 +3627,20 @@ def stop_{widget}(self):
 		description: "Handles the webview page load completion",
 		category: "utility",
 		applicableWidgets: ["webview"],
-		pythonCode: `def on_{widget}_load(self):
+		pythonCode: `def on_{widget}_load(self, *args):
     """Handle webview page load complete"""
-    print("{widget} page loaded")
-    # Access page title or run JS if your webview supports it
-    # title = self.{widget}.get_title()
-    # print(f"Page title: {title}")`,
+    print("{widget} page loaded")`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_load(self, *args):
+    """Handle webview page load complete (use it with loadFinished)"""
+    print(f"{widget} page loaded: {self.{widget}.title()}")`,
+			toga: `def on_{widget}_load(self, widget):
+    """Handle webview page load complete"""
+    print(f"{widget} page loaded: {self.{widget}.url}")`,
+			wxpython: `def on_{widget}_load(self, event):
+    """Handle webview page load complete (use it with webview_loaded)"""
+    print(f"{widget} page loaded: {self.{widget}.GetCurrentTitle()}")`,
+		},
 	},
 
 	// ─── Table ────────────────────────────────────────────────────────────────
@@ -3864,10 +3656,7 @@ def stop_{widget}(self):
     if selection:
         item = selection[0]
         row_data = self.{widget}.item(item, 'values')
-        print(f"{widget} row selected: {row_data}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} row selected: {row_data}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_select(self, event=None):
     """Handle table row selection"""
@@ -3875,37 +3664,25 @@ def stop_{widget}(self):
     if selection:
         item = selection[0]
         row_data = self.{widget}.item(item, 'values')
-        print(f"{widget} row selected: {row_data}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} row selected: {row_data}")`,
 			customtkinter: `def on_{widget}_select(self, event=None):
     """Handle table row selection"""
     selection = self.{widget}.selection()
     if selection:
         item = selection[0]
         row_data = self.{widget}.item(item, 'values')
-        print(f"{widget} row selected: {row_data}")
-
-# In __init__, bind with:
-# self.{widget}.bind("<<TreeviewSelect>>", self.on_{widget}_select)`,
+        print(f"{widget} row selected: {row_data}")`,
 			pyqt: `def on_{widget}_select(self, item):
     """Handle table row selection"""
     if item:
         row = item.row()
         row_data = [self.{widget}.item(row, col).text() if self.{widget}.item(row, col) else ''
                     for col in range(self.{widget}.columnCount())]
-        print(f"{widget} row selected: {row_data}")
-
-# In __init__, connect signal:
-# self.{widget}.itemClicked.connect(self.on_{widget}_select)`,
+        print(f"{widget} row selected: {row_data}")`,
 			toga: `def on_{widget}_select(self, widget, row):
     """Handle table row selection"""
     if row:
-        print(f"{widget} row selected: {row}")
-
-# In __init__, bind with:
-# self.{widget}.on_select = self.on_{widget}_select`,
+        print(f"{widget} row selected: {row}")`,
 			wxpython: `def on_{widget}_select(self, event):
     """Handle table row selection"""
     import wx
@@ -3913,18 +3690,15 @@ def stop_{widget}(self):
     if row >= 0:
         row_data = [self.{widget}.GetCellValue(row, col)
                     for col in range(self.{widget}.GetNumberCols())]
-        print(f"{widget} row selected: {row_data}")
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.grid.EVT_GRID_SELECT_CELL, self.on_{widget}_select)`,
-			kivy: `def on_{widget}_select(self, instance, value):
-    """Handle table row selection"""
-    # Kivy RecycleView selection handling
-    if value:
-        print(f"{widget} row selected: {value}")
-
-# For RecycleView, implement SelectableBehavior on items
-# or use a custom on_press callback for each row widget`,
+        print(f"{widget} row selected: {row_data}")`,
+			kivy: `def on_{widget}_select(self, instance, touch):
+    """Report the row that was tapped"""
+    cells = self.{widget}.children[::-1]  # Kivy lists the newest first
+    count = self.{widget}.cols
+    for start in range(count, len(cells), count):  # the first row holds the headings
+        row = cells[start:start + count]
+        if any(cell.collide_point(*touch.pos) for cell in row):
+            print(f"{widget} row selected: {[cell.text for cell in row]}")`,
 		},
 	},
 
@@ -3942,11 +3716,66 @@ def stop_{widget}(self):
     for index, (_, row) in enumerate(data):
         self.{widget}.move(row, '', index)
     # Toggle sort direction on next click
-    self.{widget}.heading(col, command=lambda: self.on_{widget}_sort(col, not reverse))
+    self.{widget}.heading(col, command=lambda: self.on_{widget}_sort(col, not reverse))`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_sort(self, column=0):
+    """Sort by the clicked column, the other way round when it is clicked again"""
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    order = Qt.DescendingOrder if self.{widget}_descending else Qt.AscendingOrder
+    self.{widget}.sortItems(column, order)`,
+			customtkinter: `def on_{widget}_sort(self, column=None):
+    """Sort by the clicked column, the other way round when it is clicked again"""
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    rows = [(self.{widget}.set(row, column), row) for row in self.{widget}.get_children()]
+    rows.sort(reverse=self.{widget}_descending)
+    for index, (_, row) in enumerate(rows):
+        self.{widget}.move(row, "", index)`,
+			tkinter: `def on_{widget}_sort(self, column=None):
+    """Sort by the clicked column, the other way round when it is clicked again"""
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    rows = [(self.{widget}.set(row, column), row) for row in self.{widget}.get_children()]
+    rows.sort(reverse=self.{widget}_descending)
+    for index, (_, row) in enumerate(rows):
+        self.{widget}.move(row, "", index)`,
+			toga: `def on_{widget}_sort(self, widget, row=None):
+    """Sort by the first column, the other way round the next time.
 
-# In __init__, bind column headers:
-# for col in self.{widget}['columns']:
-#     self.{widget}.heading(col, command=lambda c=col: self.on_{widget}_sort(c))`,
+    Toga doesn't report clicks on headings, so use it with activate (a double-click on a row).
+    """
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    # Toga 0.6 has columns instead of accessors
+    names = getattr(self.{widget}, "accessors", None) or [column.accessor for column in self.{widget}.columns]
+    rows = [[getattr(item, name) for name in names] for item in self.{widget}.data]
+    self.{widget}.data = sorted(rows, key=lambda cells: str(cells[0]), reverse=self.{widget}_descending)`,
+			wxpython: `def on_{widget}_sort(self, event):
+    """Sort by the clicked column, the other way round when it is clicked again
+    (use it with grid_label_left_click)"""
+    grid = self.{widget}
+    column = event.GetCol() if hasattr(event, "GetCol") else 0
+    if column < 0:
+        return  # a row's heading
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    columns = range(grid.GetNumberCols())
+    rows = [[grid.GetCellValue(row, col) for col in columns] for row in range(grid.GetNumberRows())]
+    filled = sorted((row for row in rows if any(row)), key=lambda row: row[column], reverse=self.{widget}_descending)
+    rows = filled + [row for row in rows if not any(row)]  # empty rows stay at the end
+    for row_index, row in enumerate(rows):
+        for col, value in enumerate(row):
+            grid.SetCellValue(row_index, col, value)`,
+			kivy: `def on_{widget}_sort(self, instance, touch):
+    """Sort by the tapped heading, the other way round when it is tapped again"""
+    cells = self.{widget}.children[::-1]  # Kivy lists the newest first
+    count = self.{widget}.cols
+    headings, cells = cells[:count], cells[count:]
+    column = next((i for i, cell in enumerate(headings) if cell.collide_point(*touch.pos)), None)
+    if column is None:
+        return
+    self.{widget}_descending = not getattr(self, "{widget}_descending", True)
+    rows = [[cell.text for cell in cells[i:i + count]] for i in range(0, len(cells), count)]
+    rows.sort(key=lambda row: row[column], reverse=self.{widget}_descending)
+    for cell, text in zip(cells, sum(rows, [])):
+        cell.text = text`,
+		},
 	},
 
 	// ─── Chart ────────────────────────────────────────────────────────────────
@@ -3960,10 +3789,7 @@ def stop_{widget}(self):
     """Handle chart click"""
     if event:
         print(f"{widget} clicked at ({event.x}, {event.y})")
-    # TODO: Identify which data point was clicked and show tooltip
-
-# In __init__, bind with:
-# self.{widget}.bind("<Button-1>", self.on_{widget}_click)`,
+    # TODO: Identify which data point was clicked and show tooltip`,
 	},
 
 	// ─── LED ──────────────────────────────────────────────────────────────────
@@ -3983,33 +3809,19 @@ def stop_{widget}(self):
     self.{widget}.config(bg=color)
     print(f"{widget} LED is now {'ON' if self.{widget}_state else 'OFF'}")`,
 		frameworkCode: {
-			tkinter: `def on_{widget}_toggle(self):
+			tkinter: `def on_{widget}_toggle(self, event=None):
     """Toggle LED state"""
-    self.{widget}_state = not getattr(self, '{widget}_state', False)
-    on_color = "green"
-    off_color = "gray"
-    color = on_color if self.{widget}_state else off_color
-    # Update the LED indicator (canvas oval or label)
-    self.{widget}.config(bg=color)
-    print(f"{widget} LED is now {'ON' if self.{widget}_state else 'OFF'}")`,
-			customtkinter: `def on_{widget}_toggle(self):
+    self.{widget}_on = not self.{widget}_on
+    self.{widget}.itemconfig(self.{widget}_oval, fill=self.{widget}_color if self.{widget}_on else "#6b7280")
+    print(f"{widget} LED is now {'ON' if self.{widget}_on else 'OFF'}")`,
+			customtkinter: `def on_{widget}_toggle(self, event=None):
     """Toggle LED state"""
-    self.{widget}_state = not getattr(self, '{widget}_state', False)
-    on_color = "green"
-    off_color = "gray"
-    color = on_color if self.{widget}_state else off_color
-    # Update the LED indicator (canvas oval or label)
-    self.{widget}.configure(fg_color=color)
-    print(f"{widget} LED is now {'ON' if self.{widget}_state else 'OFF'}")`,
-			pyqt: `def on_{widget}_toggle(self):
-    """Toggle LED state"""
-    self.{widget}_state = not getattr(self, '{widget}_state', False)
-    on_color = "green"
-    off_color = "gray"
-    color = on_color if self.{widget}_state else off_color
-    # Update the LED indicator (set background color)
-    self.{widget}.setStyleSheet(f"background-color: {color}")
-    print(f"{widget} LED is now {'ON' if self.{widget}_state else 'OFF'}")`,
+    self.{widget}_on = not self.{widget}_on
+    self.{widget}.itemconfig(self.{widget}_oval, fill=self.{widget}_color if self.{widget}_on else "#6b7280")
+    print(f"{widget} LED is now {'ON' if self.{widget}_on else 'OFF'}")`,
+			pyqt: `def on_{widget}_toggle(self, checked=False):
+    """Called after a click has switched the LED"""
+    print(f"{widget} LED is now {'ON' if self.{widget}.isChecked() else 'OFF'}")`,
 			toga: `def on_{widget}_toggle(self, widget):
     """Toggle LED state"""
     self.{widget}_state = not getattr(self, '{widget}_state', False)
@@ -4054,58 +3866,40 @@ def stop_{widget}(self):
     selected_date = self.{widget}.get_date()
     print(f"{widget} date selected: {selected_date}")
     # Update display label
-    # self.date_label.config(text=str(selected_date))
-
-# In __init__, bind with:
-# self.{widget}.bind("<<CalendarSelected>>", self.on_{widget}_date_select)`,
+    # self.date_label.config(text=str(selected_date))`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_date_select(self, event=None):
     """Handle calendar date selection"""
     selected_date = self.{widget}.get_date()
     print(f"{widget} date selected: {selected_date}")
     # Update display label
-    # self.date_label.config(text=str(selected_date))
-
-# In __init__, bind with:
-# self.{widget}.bind("<<CalendarSelected>>", self.on_{widget}_date_select)`,
+    # self.date_label.config(text=str(selected_date))`,
 			customtkinter: `def on_{widget}_date_select(self, event=None):
     """Handle calendar date selection"""
     selected_date = self.{widget}.get_date()
     print(f"{widget} date selected: {selected_date}")
     # Update display label
-    # self.date_label.configure(text=str(selected_date))
-
-# In __init__, bind with:
-# self.{widget}.bind("<<CalendarSelected>>", self.on_{widget}_date_select)`,
+    # self.date_label.configure(text=str(selected_date))`,
 			pyqt: `def on_{widget}_date_select(self, date):
     """Handle calendar date selection"""
     from PyQt5.QtCore import QDate
     selected_date = self.{widget}.selectedDate()
     print(f"{widget} date selected: {selected_date.toString()}")
     # Update display label
-    # self.date_label.setText(selected_date.toString())
-
-# In __init__, connect signal:
-# self.{widget}.selectionChanged.connect(self.on_{widget}_date_select)`,
+    # self.date_label.setText(selected_date.toString())`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle calendar date selection"""
     selected_date = self.{widget}.value
     print(f"{widget} date selected: {selected_date}")
     # Update display label
-    # self.date_label.text = str(selected_date)
-
-# In __init__, bind with:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    # self.date_label.text = str(selected_date)`,
 			wxpython: `def on_{widget}_date_select(self, event):
     """Handle calendar date selection"""
     import wx.adv
     selected_date = self.{widget}.GetDate()
     print(f"{widget} date selected: {selected_date.Format('%Y-%m-%d')}")
     # Update display label
-    # self.date_label.SetLabel(selected_date.Format('%Y-%m-%d'))
-
-# In __init__, bind with:
-# self.{widget}.Bind(wx.adv.EVT_CALENDAR_SEL_CHANGED, self.on_{widget}_date_select)`,
+    # self.date_label.SetLabel(selected_date.Format('%Y-%m-%d'))`,
 			kivy: `def on_{widget}_date_select(self, instance, value):
     """Handle calendar date selection"""
     # Kivy doesn't have a built-in calendar widget
@@ -4129,61 +3923,40 @@ def stop_{widget}(self):
 		description: "Updates the message displayed in the status bar",
 		category: "utility",
 		applicableWidgets: ["statusbar"],
-		pythonCode: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
-    self.{widget}.config(text=message)
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        self.root.after(timeout_ms, lambda: self.{widget}.config(text="Ready"))`,
+		pythonCode: `def on_{widget}_update(self, event=None):
+    """Show a message in the status bar for five seconds"""
+    self.{widget}.config(text="Saved")
+    self.root.after(5000, lambda: self.{widget}.config(text="Ready"))`,
 		frameworkCode: {
-			tkinter: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
-    self.{widget}.config(text=message)
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        self.root.after(timeout_ms, lambda: self.{widget}.config(text="Ready"))`,
-			customtkinter: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
-    self.{widget}.configure(text=message)
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        self.after(timeout_ms, lambda: self.{widget}.configure(text="Ready"))`,
+			tkinter: `def on_{widget}_update(self, event=None):
+    """Show a message in the status bar for five seconds"""
+    self.{widget}.config(text="Saved")
+    self.root.after(5000, lambda: self.{widget}.config(text="Ready"))`,
+			customtkinter: `def on_{widget}_update(self, event=None):
+    """Show a message in the status bar for five seconds"""
+    self.{widget}.configure(text="Saved")
+    self.after(5000, lambda: self.{widget}.configure(text="Ready"))`,
 			pyqt: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
-    from PyQt5.QtCore import QTimer
-    self.{widget}.setText(message)
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        QTimer.singleShot(timeout_ms, lambda: self.{widget}.setText("Ready"))`,
-			toga: `async def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
+    """Update status bar message; 0 keeps it until the next one"""
+    self.{widget}.showMessage(message, timeout_ms)`,
+			toga: `async def on_{widget}_update(self, widget=None):
+    """Show a message in the status bar for five seconds"""
     import asyncio
-    self.{widget}.text = message
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        await asyncio.sleep(timeout_ms / 1000)
-        self.{widget}.text = "Ready"`,
-			wxpython: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
-    import wx
-    self.{widget}.SetLabel(message)
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        wx.CallLater(timeout_ms, lambda: self.{widget}.SetLabel("Ready"))`,
-			kivy: `def update_{widget}(self, message, timeout_ms=5000):
-    """Update status bar message"""
+    self.{widget}.text = "Saved"
+    await asyncio.sleep(5)
+    self.{widget}.text = "Ready"`,
+			wxpython: `def on_{widget}_update(self, event=None):
+    """Show a message in the status bar for five seconds"""
+    self.{widget}.SetStatusText("Saved")
+    # The window may be closed by then
+    wx.CallLater(5000, lambda: self.{widget} and self.{widget}.SetStatusText("Ready"))`,
+			kivy: `def on_{widget}_update(self, instance, touch=None):
+    """Show a message in the status bar for five seconds"""
     from kivy.clock import Clock
-    self.{widget}.text = message
-    print(f"{widget} updated: {message}")
-    # Optionally clear after timeout
-    if timeout_ms > 0:
-        Clock.schedule_once(lambda dt: setattr(self.{widget}, 'text', 'Ready'), timeout_ms / 1000)`,
+    if hasattr(touch, "pos") and not instance.collide_point(*touch.pos):
+        return  # Kivy reports taps anywhere in the window
+    self.{widget}.text = "Saved"
+    Clock.schedule_once(lambda dt: setattr(self.{widget}, "text", "Ready"), 5)`,
 		},
 	},
 
@@ -4197,10 +3970,7 @@ def stop_{widget}(self):
 		pythonCode: `def on_{widget}_item_click(self):
     """Handle menu item selection"""
     print("{widget} menu item activated")
-    # TODO: Implement menu action
-
-# In __init__, add menu command:
-# menu.add_command(label="My Item", command=self.on_{widget}_item_click)`,
+    # TODO: Implement menu action`,
 	},
 
 	// ─── Toolbar ──────────────────────────────────────────────────────────────
@@ -4213,11 +3983,7 @@ def stop_{widget}(self):
 		pythonCode: `def on_{widget}_button_click(self):
     """Handle toolbar button click"""
     print("{widget} toolbar button clicked")
-    # TODO: Implement toolbar action
-
-# In __init__, create toolbar button:
-# btn = tk.Button(self.{widget}, text="Action", command=self.on_{widget}_button_click)
-# btn.pack(side=tk.LEFT, padx=2, pady=2)`,
+    # TODO: Implement toolbar action`,
 	},
 
 	// ─── Toggle / Switch ─────────────────────────────────────────────────────
@@ -4233,61 +3999,37 @@ def stop_{widget}(self):
     # For tk Checkbutton: state = self.{widget}_var.get()
     state = self.{widget}_var.get()
     print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    # TODO: React to state change`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_toggle(self):
     """Handle toggle switch state change"""
     state = self.{widget}_var.get()
     print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}_var = tk.BooleanVar()
-# self.{widget}.config(variable=self.{widget}_var, command=self.on_{widget}_toggle)`,
+    # TODO: React to state change`,
 			customtkinter: `def on_{widget}_toggle(self):
     """Handle toggle switch state change"""
     state = self.{widget}.get()
     print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}.configure(command=self.on_{widget}_toggle)`,
+    # TODO: React to state change`,
 			pyqt: `def on_{widget}_toggle(self, checked):
     """Handle toggle switch state change"""
     print(f"{widget} switched {'ON' if checked else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}.toggled.connect(self.on_{widget}_toggle)`,
+    # TODO: React to state change`,
 			toga: `def on_{widget}_change(self, widget):
     """Handle toggle switch state change"""
     state = self.{widget}.value
     print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}.on_change = self.on_{widget}_change`,
+    # TODO: React to state change`,
 			wxpython: `def on_{widget}_toggle(self, event):
     """Handle toggle switch state change"""
     import wx
     state = self.{widget}.GetValue()
     print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}.Bind(wx.EVT_TOGGLEBUTTON, self.on_{widget}_toggle)`,
-			kivy: `def on_{widget}_toggle(self, instance, value):
+    # TODO: React to state change`,
+			kivy: `def on_{widget}_toggle(self, instance, *args):
     """Handle toggle switch state change"""
-    state = self.{widget}.active
-    print(f"{widget} switched {'ON' if state else 'OFF'}")
-    # TODO: React to state change
-
-# In __init__:
-# self.{widget}.bind(active=self.on_{widget}_toggle)`,
+    is_on = self.{widget}.active if hasattr(self.{widget}, "active") else self.{widget}.state == "down"
+    print(f"{widget} switched {'ON' if is_on else 'OFF'}")`,
 		},
 	},
 
@@ -4302,37 +4044,32 @@ def stop_{widget}(self):
     """Handle scrollbar movement"""
     # Link scrollbar to a target widget
     self.target_widget.yview(*args)  # Replace with your scrollable widget
-    print(f"{widget} scrolled: {args}")
-
-# In __init__, link scrollbar:
-# self.{widget}.config(command=self.target_widget.yview)
-# self.target_widget.config(yscrollcommand=self.{widget}.set)`,
+    print(f"{widget} scrolled: {args}")`,
 		frameworkCode: {
 			tkinter: `def on_{widget}_scroll(self, *args):
-    """Handle scrollbar movement"""
-    # Link scrollbar to a target widget
-    self.target_widget.yview(*args)  # Replace with your scrollable widget
-    print(f"{widget} scrolled: {args}")
-
-# In __init__, link scrollbar:
-# self.{widget}.config(command=self.target_widget.yview)
-# self.target_widget.config(yscrollcommand=self.{widget}.set)`,
+    """Scroll another widget with the scrollbar"""
+    target = getattr(self, "target_widget", None)  # Change "target_widget" to your scrollable widget's name
+    if target is None:
+        print('There is no scrollable widget named "target_widget"')
+        return
+    if hasattr(self.{widget}, "set"):  # A scrollbar follows the target, too
+        target.config(yscrollcommand=self.{widget}.set)
+    if args and args[0] in ("moveto", "scroll"):
+        target.yview(*args)`,
 			customtkinter: `def on_{widget}_scroll(self, *args):
-    """Handle scrollbar movement"""
-    # Link scrollbar to a target widget
-    self.target_widget.yview(*args)  # Replace with your scrollable widget
-    print(f"{widget} scrolled: {args}")
-
-# In __init__, link scrollbar:
-# self.{widget}.configure(command=self.target_widget.yview)
-# self.target_widget.configure(yscrollcommand=self.{widget}.set)`,
+    """Scroll another widget with the scrollbar"""
+    target = getattr(self, "target_widget", None)  # Change "target_widget" to your scrollable widget's name
+    if target is None:
+        print('There is no scrollable widget named "target_widget"')
+        return
+    if hasattr(self.{widget}, "set"):  # A scrollbar follows the target, too
+        target.configure(yscrollcommand=self.{widget}.set)
+    if args and args[0] in ("moveto", "scroll"):
+        target.yview(*args)`,
 			pyqt: `def on_{widget}_scroll(self, value):
     """Handle scrollbar movement"""
     # PyQt scrollbars are usually auto-linked
-    print(f"{widget} scrolled to: {value}")
-
-# In __init__, link scrollbar:
-# self.{widget}.valueChanged.connect(self.on_{widget}_scroll)`,
+    print(f"{widget} scrolled to: {value}")`,
 			toga: `def on_{widget}_scroll(self, widget):
     """Handle scrollbar movement"""
     # Toga containers handle scrolling automatically
@@ -4340,20 +4077,12 @@ def stop_{widget}(self):
 
 # Note: Toga ScrollContainer manages scrolling internally`,
 			wxpython: `def on_{widget}_scroll(self, event):
-    """Handle scrollbar movement"""
-    import wx
-    value = self.{widget}.GetThumbPosition()
-    print(f"{widget} scrolled to: {value}")
-
-# In __init__, link scrollbar:
-# self.{widget}.Bind(wx.EVT_SCROLL, self.on_{widget}_scroll)`,
-			kivy: `def on_{widget}_scroll(self, instance, value):
-    """Handle scrollbar movement"""
-    print(f"{widget} scrolled to: {value}")
-
-# Kivy ScrollView handles scrolling automatically
-# In __init__, bind with:
-# self.{widget}.bind(scroll_y=self.on_{widget}_scroll)`,
+    """Handle scrolling"""
+    print(f"{widget} scrolled to: {event.GetPosition()}")
+    event.Skip()  # Let the widget scroll`,
+			kivy: `def on_{widget}_scroll(self, instance, *args):
+    """Handle scrolling (0 is the bottom, 1 the top)"""
+    print(f"{widget} scrolled to: {self.{widget}.scroll_y:.2f}")`,
 		},
 	},
 
@@ -4375,10 +4104,24 @@ def _on_{widget}_sash_settled(self):
         pos = self.{widget}.sash_coord(0)
         print(f"{widget} sash moved to: {pos}")
     except Exception:
-        pass
-
-# In __init__, bind with:
-# self.{widget}.bind("<B1-Motion>", self.on_{widget}_sash_move)`,
+        pass`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_sash_move(self, pos=0, index=1):
+    """Handle splitter movement"""
+    print(f"{widget} pane sizes: {self.{widget}.sizes()}")`,
+			customtkinter: `def on_{widget}_sash_move(self, event=None):
+    """Handle a mouse movement over the panes, which are fixed in CustomTkinter"""
+    print(f"{widget} pane widths: {self.{widget}_pane1.winfo_width()}, {self.{widget}_pane2.winfo_width()}")`,
+			tkinter: `def on_{widget}_sash_move(self, event=None):
+    """Handle paned window sash movement"""
+    print(f"{widget} sash moved to: {self.{widget}.sash_coord(0)}")`,
+			wxpython: `def on_{widget}_sash_move(self, event):
+    """Handle paned window sash movement"""
+    print(f"{widget} sash moved to: {self.{widget}.GetSashPosition()}")`,
+			kivy: `def on_{widget}_sash_move(self, instance, *args):
+    """Report the size of the first pane"""
+    print(f"{widget} first pane: {self.{widget}_splitter.size}")`,
+		},
 	},
 
 	// ─── Frame / LabelFrame ───────────────────────────────────────────────────
@@ -4392,10 +4135,21 @@ def _on_{widget}_sash_settled(self):
     """Handle frame resize/configure"""
     if event:
         print(f"{widget} configured: {event.width}x{event.height}")
-        # Re-layout children if necessary
-
-# In __init__, bind with:
-# self.{widget}.bind("<Configure>", self.on_{widget}_configure)`,
+        # Re-layout children if necessary`,
+		frameworkCode: {
+			pyqt: `def on_{widget}_configure(self, event=None):
+    """Handle frame resize"""
+    print(f"{widget} size: {self.{widget}.width()}x{self.{widget}.height()}")`,
+			wxpython: `def on_{widget}_configure(self, event):
+    """Handle frame resize (use it with size)"""
+    width, height = self.{widget}.GetSize()
+    print(f"{widget} resized: {width}x{height}")
+    event.Skip()  # Let the frame lay out its children`,
+			kivy: `def on_{widget}_configure(self, instance, *args):
+    """Handle frame resize (use it with size)"""
+    width, height = self.{widget}.size
+    print(f"{widget} resized: {width:.0f}x{height:.0f}")`,
+		},
 	},
 
 	// ─── Activity Indicator ───────────────────────────────────────────────────
@@ -4571,13 +4325,13 @@ def _animate_{widget}(self):
 			toga: `async def on_{widget}_show(self, widget, title="Info", message="Hello!", kind="info"):
     """Show message dialog"""
     if kind == "info":
-        await self.main_window.info_dialog(title, message)
+        await self.main_window.dialog(toga.InfoDialog(title, message))
     elif kind == "warning":
-        await self.main_window.info_dialog(title, message)
+        await self.main_window.dialog(toga.InfoDialog(title, message))
     elif kind == "error":
-        await self.main_window.error_dialog(title, message)
+        await self.main_window.dialog(toga.ErrorDialog(title, message))
     elif kind == "question":
-        result = await self.main_window.question_dialog(title, message)
+        result = await self.main_window.dialog(toga.QuestionDialog(title, message))
         return result`,
 			wxpython: `def on_{widget}_show(self, event, title="Info", message="Hello!", kind="info"):
     """Show message dialog"""
@@ -4649,227 +4403,11 @@ export function getHandlersForWidget(widgetType: string): EventHandler[] {
 	);
 }
 
-/**
- * Get event handlers by category
- */
-export function getHandlersByCategory(
-	category: EventHandler["category"],
-): EventHandler[] {
-	return EVENT_HANDLERS.filter((handler) => handler.category === category);
-}
-
-/**
- * Generate event handler code for a widget
- */
+/** The handler's code for a widget; `pythonCode` works wherever a framework has no code of its own. */
 export function generateEventHandlerCode(
 	handler: EventHandler,
 	widgetName: string,
-	framework: string = 'tkinter',
+	framework: Framework = "tkinter",
 ): string {
-	// Use framework-specific code if available (highest priority)
-	if ((handler as any).frameworkCode && (handler as any).frameworkCode[framework]) {
-		let code = (handler as any).frameworkCode[framework] as string;
-		code = code.replace(/{widget}/g, widgetName);
-		// Replace generic "on_widget_click" patterns with actual widget name
-		code = code.replace(/on_\{widget\}_/g, `on_${widgetName}_`);
-		return code;
-	}
-	// For PyQt, generate handler-specific code instead of converting TKinter
-	if (framework === 'pyqt' && handler.id === 'browse-file') {
-		const pyqtCode = `def on_${widgetName}_click(self):
-    """Browse for file"""
-    from PyQt5.QtWidgets import QFileDialog
-
-    filename, _ = QFileDialog.getOpenFileName(
-        self,
-        "Select a file",
-        "",
-        "All files (*.*);;Text files (*.txt);;Python files (*.py)"
-    )
-
-    if filename:
-        # Update entry widget with selected file (update with your entry name)
-        # self.file_entry.clear()
-        # self.file_entry.setText(filename)
-        print(f"Selected file: {filename}")`;
-
-		return pyqtCode;
-	}
-
-	if (framework === 'pyqt' && handler.id === 'save-file') {
-		return `def on_${widgetName}_click(self):
-    """Save content to file"""
-    from PyQt5.QtWidgets import QFileDialog
-
-    filename, _ = QFileDialog.getSaveFileName(
-        self,
-        "Save File",
-        "",
-        "Text files (*.txt);;All files (*.*)"
-    )
-
-    if filename:
-        try:
-            with open(filename, 'w') as f:
-                # Get content from your widget (update widget name)
-                # content = self.text_edit.toPlainText()
-                # f.write(content)
-                f.write("Your content here")
-            print(f"File saved: {filename}")
-        except Exception as e:
-            print(f"Error saving file: {e}")`;
-	}
-
-	// For TKinter and CustomTkinter, use the template
-	let code = handler.pythonCode.replace(/{widget}/g, widgetName);
-
-	// For other PyQt handlers, apply generic conversions
-	if (framework === 'pyqt') {
-		// Replace TKinter-style .get() with PyQt equivalents
-		code = code.replace(/\.get\(\)/g, '.text()');  // For QLineEdit
-		code = code.replace(/\.get\((\d+), (\d+)\)/g, '.toPlainText()');  // For QTextEdit
-
-		// Replace messagebox imports and calls
-		code = code.replace(/from tkinter import messagebox/g, 'from PyQt5.QtWidgets import QMessageBox');
-		code = code.replace(/import tkinter\.messagebox as messagebox/g, 'from PyQt5.QtWidgets import QMessageBox');
-
-		// Replace messagebox method calls
-		code = code.replace(/messagebox\.showinfo\((.*?),\s*(.*?)\)/g, 'QMessageBox.information(self, $1, $2)');
-		code = code.replace(/messagebox\.showerror\((.*?),\s*(.*?)\)/g, 'QMessageBox.critical(self, $1, $2)');
-		code = code.replace(/messagebox\.showwarning\((.*?),\s*(.*?)\)/g, 'QMessageBox.warning(self, $1, $2)');
-		code = code.replace(/messagebox\.askyesno\((.*?),\s*(.*?)\)/g, 'QMessageBox.question(self, $1, $2) == QMessageBox.Yes');
-
-		// Replace .insert() with PyQt equivalents
-		code = code.replace(/\.insert\("end",\s*(.*?)\)/g, '.append($1)');
-		code = code.replace(/\.insert\(0,\s*(.*?)\)/g, '.setText($1)');
-
-		// Replace .delete() with clear()
-		code = code.replace(/\.delete\(0, "end"\)/g, '.clear()');
-		code = code.replace(/\.delete\("1.0", "end"\)/g, '.clear()');
-
-	}
-
-	// For wxPython, apply conversions from Tkinter-style code
-	if (framework === 'wxpython') {
-		// Fix function signature: (self) → (self, event)
-		code = code.replace(/^((?:async\s+)?def\s+\w+)\(self\)\s*:/, '$1(self, event):');
-
-		// Replace .get() with wxPython equivalents
-		code = code.replace(/\.get\(\)/g, '.GetValue()');
-		code = code.replace(/\.get\((\d+), (\d+)\)/g, '.GetValue()');
-
-		// Replace .config( and .configure( with wxPython style
-		code = code.replace(/\.config\(text=/g, '.SetLabel(');
-		code = code.replace(/\.configure\(text=/g, '.SetLabel(');
-
-		// Replace messagebox imports
-		code = code.replace(/from tkinter import messagebox\n?/g, '');
-		code = code.replace(/import tkinter\.messagebox as messagebox\n?/g, '');
-
-		// Replace messagebox calls with wx.MessageBox
-		code = code.replace(/messagebox\.showinfo\((.*?),\s*(.*?)\)/g, 'wx.MessageBox($2, $1, wx.OK | wx.ICON_INFORMATION)');
-		code = code.replace(/messagebox\.showerror\((.*?),\s*(.*?)\)/g, 'wx.MessageBox($2, $1, wx.OK | wx.ICON_ERROR)');
-		code = code.replace(/messagebox\.showwarning\((.*?),\s*(.*?)\)/g, 'wx.MessageBox($2, $1, wx.OK | wx.ICON_WARNING)');
-		code = code.replace(/messagebox\.askyesno\((.*?),\s*(.*?)\)/g, 'wx.MessageBox($2, $1, wx.YES_NO | wx.ICON_QUESTION) == wx.YES');
-
-		// Replace .insert() with wxPython equivalents
-		code = code.replace(/\.insert\("end",\s*(.*?)\)/g, '.AppendText($1)');
-		code = code.replace(/\.insert\(0,\s*(.*?)\)/g, '.SetValue($1)');
-
-		// Replace .delete() with wxPython equivalents
-		code = code.replace(/\.delete\(0, "end"\)/g, '.SetValue("")');
-		code = code.replace(/\.delete\("1.0", "end"\)/g, '.SetValue("")');
-
-		// Replace .select(index) with wxPython notebook equivalent
-		code = code.replace(/notebook\.select\((\w+)\)/g, 'notebook.SetSelection($1)');
-
-		// Replace .curselection() with wxPython listbox
-		code = code.replace(/\.curselection\(\)/g, '.GetSelection()');
-		code = code.replace(/\.selection\(\)/g, '.GetSelections()');
-	}
-
-	// For Toga, apply conversions from Tkinter-style code
-	if (framework === 'toga') {
-		// Fix function signature: (self) → (self, widget, **kwargs)
-		code = code.replace(/^((?:async\s+)?def\s+\w+)\(self\)\s*:/, '$1(self, widget, **kwargs):');
-
-		// Replace .get() with Toga .value
-		code = code.replace(/\.get\(\)/g, '.value');
-		code = code.replace(/\.get\((\d+), (\d+)\)/g, '.value');
-
-		// Replace .config(text=...) with Toga .text = ...
-		code = code.replace(/\.config\(text=(.*?)\)/g, '.text = $1');
-		code = code.replace(/\.configure\(text=(.*?)\)/g, '.text = $1');
-
-		// Replace messagebox imports
-		code = code.replace(/from tkinter import messagebox\n?/g, '');
-		code = code.replace(/import tkinter\.messagebox as messagebox\n?/g, '');
-
-		// Replace messagebox calls with Toga dialogs
-		code = code.replace(/messagebox\.showinfo\((.*?),\s*(.*?)\)/g, 'self.main_window.info_dialog($1, $2)');
-		code = code.replace(/messagebox\.showerror\((.*?),\s*(.*?)\)/g, 'self.main_window.error_dialog($1, $2)');
-		code = code.replace(/messagebox\.showwarning\((.*?),\s*(.*?)\)/g, 'self.main_window.info_dialog($1, $2)');
-		code = code.replace(/messagebox\.askyesno\((.*?),\s*(.*?)\)/g, 'self.main_window.question_dialog($1, $2)');
-
-		// Replace .insert() with Toga equivalents
-		code = code.replace(/\.insert\("end",\s*(.*?)\)/g, '.value += $1');
-		code = code.replace(/\.insert\(0,\s*(.*?)\)/g, '.value = $1');
-
-		// Replace .delete() with Toga clear
-		code = code.replace(/\.delete\(0, "end"\)/g, '.clear()');
-		code = code.replace(/\.delete\("1.0", "end"\)/g, '.clear()');
-
-		// Replace .select(index) with Toga notebook
-		code = code.replace(/notebook\.select\((\w+)\)/g, 'notebook.current_tab = notebook.content[$1]');
-	}
-
-	// For Kivy, apply conversions from Tkinter-style code
-	if (framework === 'kivy') {
-		// Fix function signature: (self) → (self, instance, *args)
-		code = code.replace(/^((?:async\s+)?def\s+\w+)\(self\)\s*:/, '$1(self, instance, *args):');
-
-		// Replace .get() with Kivy .text (for TextInput)
-		code = code.replace(/\.get\(\)/g, '.text');
-		code = code.replace(/\.get\((\d+), (\d+)\)/g, '.text');
-
-		// Replace .config(text=...) with Kivy .text = ...
-		code = code.replace(/\.config\(text=(.*?)\)/g, '.text = $1');
-		code = code.replace(/\.configure\(text=(.*?)\)/g, '.text = $1');
-
-		// Replace messagebox imports with Kivy Popup
-		code = code.replace(/from tkinter import messagebox\n?/g, 'from kivy.uix.popup import Popup\nfrom kivy.uix.label import Label\n');
-		code = code.replace(/import tkinter\.messagebox as messagebox\n?/g, 'from kivy.uix.popup import Popup\nfrom kivy.uix.label import Label\n');
-
-		// Replace messagebox calls with Kivy Popup
-		code = code.replace(/messagebox\.showinfo\((.*?),\s*(.*?)\)/g, 'Popup(title=$1, content=Label(text=$2), size_hint=(0.6, 0.3)).open()');
-		code = code.replace(/messagebox\.showerror\((.*?),\s*(.*?)\)/g, 'Popup(title=$1, content=Label(text=$2), size_hint=(0.6, 0.3)).open()');
-		code = code.replace(/messagebox\.showwarning\((.*?),\s*(.*?)\)/g, 'Popup(title=$1, content=Label(text=$2), size_hint=(0.6, 0.3)).open()');
-		code = code.replace(/messagebox\.askyesno\((.*?),\s*(.*?)\)/g, 'Popup(title=$1, content=Label(text=$2), size_hint=(0.6, 0.3)).open()');
-
-		// Replace .insert() with Kivy equivalents
-		code = code.replace(/\.insert\("end",\s*(.*?)\)/g, '.text += $1');
-		code = code.replace(/\.insert\(0,\s*(.*?)\)/g, '.text = $1');
-
-		// Replace .delete() with Kivy clear
-		code = code.replace(/\.delete\(0, "end"\)/g, '.text = ""');
-		code = code.replace(/\.delete\("1.0", "end"\)/g, '.text = ""');
-
-		// Replace .select(index) with Kivy TabbedPanel
-		code = code.replace(/notebook\.select\((\w+)\)/g, 'notebook.switch_to(notebook.tab_list[$1])');
-	}
-
-	return code;
-}
-
-/**
- * Get all required imports for selected handlers
- */
-export function getRequiredImports(handlers: EventHandler[]): string[] {
-	const imports = new Set<string>();
-	handlers.forEach((handler) => {
-		if (handler.imports) {
-			handler.imports.forEach((imp) => imports.add(imp));
-		}
-	});
-	return Array.from(imports);
+	return (handler.frameworkCode?.[framework] ?? handler.pythonCode).replaceAll("{widget}", widgetName);
 }

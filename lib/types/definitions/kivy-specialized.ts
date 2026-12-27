@@ -12,9 +12,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 			title: "Message",
 			message: "Your message here",
 			dialogType: "info",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -41,22 +38,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				],
 				defaultValue: "info",
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 
@@ -70,17 +51,14 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 			pickerType: "open",
 			fileTypes: "",
 			multiselect: false,
-			buttonText: "Browse...",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
+			buttonText: "Choose",
 		} as any,
 		properties: [
 			{
 				key: "buttonText",
 				label: "Button Text",
 				type: "text",
-				defaultValue: "Browse...",
+				defaultValue: "Choose",
 			},
 			{
 				key: "pickerType",
@@ -105,22 +83,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				type: "boolean",
 				defaultValue: false,
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 
@@ -133,9 +95,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 180, height: 40 },
 		defaultProps: {
 			initialColor: "#ffffff",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -143,22 +102,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Initial Color",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 		],
 	},
@@ -173,9 +116,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 			text: "Click here",
 			url: "https://example.com",
 			fgColor: "#2196F3",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -196,22 +136,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				type: "color",
 				defaultValue: "#2196F3",
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 
@@ -225,9 +149,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 			state: false,
 			onColor: "#00FF00",
 			offColor: "#808080",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -248,22 +169,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				type: "color",
 				defaultValue: "#808080",
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 
@@ -276,9 +181,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			interval: 1000,
 			enabled: false,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -307,8 +209,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			items: "New,Open,Save,|,Cut,Copy,Paste",
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			bgColor: "#333333",
 			fgColor: "#ffffff",
 		} as any,
@@ -318,22 +218,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Items (comma-separated, | = separator)",
 				type: "text",
 				defaultValue: "New,Open,Save,|,Cut,Copy,Paste",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -358,9 +242,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 400, height: 28 },
 		defaultProps: {
 			menus: "File,Edit,Help",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#333333",
 			fgColor: "#ffffff",
@@ -371,22 +252,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Menu Items (comma-separated)",
 				type: "text",
 				defaultValue: "File,Edit,Help",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -412,8 +277,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			sections: "Ready,Row: 0,Col: 0",
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			bgColor: "#333333",
 			fgColor: "#ffffff",
 		} as any,
@@ -423,22 +286,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Sections (comma-separated)",
 				type: "text",
 				defaultValue: "Ready,Row: 0,Col: 0",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -462,43 +309,11 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		icon: "Calendar",
 		defaultSize: { width: 150, height: 40 },
 		defaultProps: {
-			minDate: "",
-			maxDate: "",
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			bgColor: "#ffffff",
 			fgColor: "#000000",
 		} as any,
 		properties: [
-			{
-				key: "minDate",
-				label: "Min Date (YYYY-MM-DD)",
-				type: "text",
-				defaultValue: "",
-			},
-			{
-				key: "maxDate",
-				label: "Max Date (YYYY-MM-DD)",
-				type: "text",
-				defaultValue: "",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 			{
 				key: "bgColor",
 				label: "Background (background_color=)",
@@ -522,28 +337,10 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 120, height: 40 },
 		defaultProps: {
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			bgColor: "#ffffff",
 			fgColor: "#000000",
 		} as any,
 		properties: [
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 			{
 				key: "bgColor",
 				label: "Background (background_color=)",
@@ -568,9 +365,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			running: true,
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
-			fgColor: "#2196F3",
 		} as any,
 		properties: [
 			{
@@ -578,28 +372,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Running",
 				type: "boolean",
 				defaultValue: true,
-			},
-			{
-				key: "fgColor",
-				label: "Indicator Color",
-				type: "color",
-				defaultValue: "#2196F3",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 		],
 	},
@@ -612,9 +384,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 400, height: 300 },
 		defaultProps: {
 			headings: "Column 1,Column 2,Column 3",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -625,22 +394,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Column Headings (comma-separated)",
 				type: "text",
 				defaultValue: "Column 1,Column 2,Column 3",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -664,9 +417,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 		icon: "PenTool",
 		defaultSize: { width: 300, height: 200 },
 		defaultProps: {
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 		} as any,
@@ -676,22 +426,6 @@ export const kivySpecializedWidgets: Record<string, WidgetDefinition> = {
 				label: "Background (background_color=)",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 		],
 	},

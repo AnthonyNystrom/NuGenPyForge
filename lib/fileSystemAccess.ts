@@ -1,116 +1,95 @@
-// File System Access API helpers for writing/reading files to disk
+// Mirrors project files to a real folder through the File System Access API.
+// In-memory state (persisted to IndexedDB) stays the source of truth.
 
-/**
- * Check if the File System Access API is supported in this browser
- */
-export function isFileSystemAccessSupported(): boolean {
-	return typeof window !== "undefined" && "showOpenFilePicker" in window;
+let projectDirectory: FileSystemDirectoryHandle | null = null;
+
+// Disk operations run one at a time and in order, so a later save of a file can
+// never be overtaken by an earlier one, or by the delete half of a rename.
+let queue: Promise<void> = Promise.resolve();
+
+/** Folder the current project mirrors to, or null to keep it in the browser only. */
+export function setProjectDirectory(handle: FileSystemDirectoryHandle | null): void {
+	projectDirectory = handle;
+}
+
+/** Ask the browser for write access again (needed after a reload). */
+export async function ensureWriteAccess(handle: FileSystemDirectoryHandle): Promise<boolean> {
+	type WithPermissions = FileSystemDirectoryHandle & {
+		queryPermission?: (o: { mode: "readwrite" }) => Promise<PermissionState>;
+		requestPermission?: (o: { mode: "readwrite" }) => Promise<PermissionState>;
+	};
+	const { queryPermission, requestPermission } = handle as WithPermissions;
+	try {
+		if (!queryPermission || !requestPermission) return true;
+		if ((await queryPermission.call(handle, { mode: "readwrite" })) === "granted") return true;
+		return (await requestPermission.call(handle, { mode: "readwrite" })) === "granted";
+	} catch {
+		return false;
+	}
 }
 
 /**
- * Get the relative path by stripping the project root folder prefix.
- * FileNode paths are like "MyProject/src/main.py" — this returns "src/main.py".
+ * Path below the project's root folder.
+ * FileNode paths are like "MyProject/src/main.py"; this returns "src/main.py".
  */
 export function getRelativePath(path: string): string {
-	const parts = path.split("/");
-	if (parts.length <= 1) return path;
-	return parts.slice(1).join("/");
+	const slash = path.indexOf("/");
+	return slash === -1 ? path : path.slice(slash + 1);
 }
 
-/**
- * Write a file to disk using the File System Access API.
- * Only works if the user has granted directory access via showDirectoryPicker.
- */
-export async function writeFileToDisk(
+function enqueue(task: (root: FileSystemDirectoryHandle) => Promise<void>): void {
+	const root = projectDirectory; // captured now: the project may change before the task runs
+	if (!root) return;
+	queue = queue
+		.then(() => task(root))
+		.catch((error) => console.error("Failed to mirror a file to disk:", error));
+}
+
+async function parentDirectory(
+	root: FileSystemDirectoryHandle,
 	relativePath: string,
-	content: string,
-): Promise<void> {
-	if (!isFileSystemAccessSupported()) return;
+	create: boolean,
+): Promise<{ directory: FileSystemDirectoryHandle; name: string }> {
+	const parts = relativePath.split("/").filter(Boolean);
+	const name = parts.pop() ?? "";
+	let directory = root;
+	for (const part of parts) {
+		directory = await directory.getDirectoryHandle(part, { create });
+	}
+	return { directory, name };
+}
 
-	try {
-		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { useProjectStore } = require("./stores/projectStore");
-		const { directoryHandle } = useProjectStore.getState();
-
-		if (!directoryHandle) return;
-
-		const parts = relativePath.split("/");
-		const fileName = parts.pop()!;
-		let dirHandle: FileSystemDirectoryHandle = directoryHandle;
-
-		for (const part of parts) {
-			if (!part) continue;
-			dirHandle = await dirHandle.getDirectoryHandle(part, { create: true });
-		}
-
-		const fileHandle = await dirHandle.getFileHandle(fileName, { create: true });
-		const writable = await fileHandle.createWritable();
-		await writable.write(content);
+/** Write text, or bytes given as a base64 data URL. */
+export function writeFileToDisk(
+	relativePath: string,
+	file: { content?: string; binaryContent?: string },
+): void {
+	enqueue(async (root) => {
+		const { directory, name } = await parentDirectory(root, relativePath, true);
+		const handle = await directory.getFileHandle(name, { create: true });
+		const data = file.binaryContent
+			? await (await fetch(file.binaryContent)).blob()
+			: (file.content ?? "");
+		const writable = await handle.createWritable();
+		await writable.write(data);
 		await writable.close();
-	} catch (error) {
-		// Non-critical — in-memory state is the source of truth
-		console.error("Failed to write file to disk:", error);
-	}
+	});
 }
 
-/**
- * Read a file from disk using the File System Access API.
- */
-export async function readFileFromDisk(
-	relativePath: string,
-): Promise<string | null> {
-	if (!isFileSystemAccessSupported()) return null;
-
-	try {
-		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { useProjectStore } = require("./stores/projectStore");
-		const { directoryHandle } = useProjectStore.getState();
-
-		if (!directoryHandle) return null;
-
-		const parts = relativePath.split("/");
-		const fileName = parts.pop()!;
-		let dirHandle: FileSystemDirectoryHandle = directoryHandle;
-
-		for (const part of parts) {
-			if (!part) continue;
-			dirHandle = await dirHandle.getDirectoryHandle(part);
-		}
-
-		const fileHandle = await dirHandle.getFileHandle(fileName);
-		const file = await fileHandle.getFile();
-		return await file.text();
-	} catch {
-		return null;
-	}
+export function createFolderOnDisk(relativePath: string): void {
+	enqueue(async (root) => {
+		const { directory, name } = await parentDirectory(root, relativePath, true);
+		await directory.getDirectoryHandle(name, { create: true });
+	});
 }
 
-/**
- * Delete a file from disk using the File System Access API.
- */
-export async function deleteFileFromDisk(
-	relativePath: string,
-): Promise<void> {
-	if (!isFileSystemAccessSupported()) return;
-
-	try {
-		// eslint-disable-next-line @typescript-eslint/no-require-imports
-		const { useProjectStore } = require("./stores/projectStore");
-		const { directoryHandle } = useProjectStore.getState();
-
-		if (!directoryHandle) return;
-
-		const parts = relativePath.split("/");
-		const fileName = parts.pop()!;
-		let dirHandle: FileSystemDirectoryHandle = directoryHandle;
-
-		for (const part of parts) {
-			if (!part) continue;
-			dirHandle = await dirHandle.getDirectoryHandle(part);
+export function deleteFileFromDisk(relativePath: string): void {
+	enqueue(async (root) => {
+		try {
+			const { directory, name } = await parentDirectory(root, relativePath, false);
+			await directory.removeEntry(name);
+		} catch (error) {
+			if ((error as DOMException)?.name !== "NotFoundError") throw error;
 		}
-
-		await dirHandle.removeEntry(fileName);
-	} catch {
-		// Non-critical — file may not exist on disk
-	}
+	});
 }

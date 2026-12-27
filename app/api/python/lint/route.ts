@@ -1,27 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { execFile } from "child_process";
-import { writeFileSync, mkdtempSync, rmSync } from "fs";
-import { join, basename } from "path";
+import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
 import { tmpdir } from "os";
-import { promisify } from "util";
-
-const execFileAsync = promisify(execFile);
+import { checkRateLimit } from "@/lib/rateLimit";
+import { runRuff } from "@/lib/ruff";
 
 interface RuffDiagnostic {
-	code: string;
+	/** Null for syntax errors in some Ruff versions. */
+	code: string | null;
 	message: string;
-	location: {
-		row: number;
-		column: number;
-	};
-	end_location: {
-		row: number;
-		column: number;
-	};
-	fix?: unknown;
+	location: { row: number; column: number };
+	end_location: { row: number; column: number };
 }
 
-interface CodeMirrorDiagnostic {
+interface Diagnostic {
 	from: number;
 	to: number;
 	severity: "error" | "warning" | "info";
@@ -29,49 +21,51 @@ interface CodeMirrorDiagnostic {
 	source: string;
 }
 
-function lineColumnToOffset(
-	code: string,
-	line: number,
-	column: number,
-): number {
-	const lines = code.split("\n");
+/** Ruff counts characters; the editor counts UTF-16 units (an emoji is two). */
+function toOffset(lines: string[], { row, column }: { row: number; column: number }): number {
 	let offset = 0;
-	for (let i = 0; i < line - 1 && i < lines.length; i++) {
-		offset += lines[i].length + 1; // +1 for newline
-	}
-	return offset + Math.max(0, column - 1);
+	for (let i = 0; i < row - 1 && i < lines.length; i++) offset += lines[i].length + 1;
+	return offset + [...(lines[row - 1] ?? "")].slice(0, column - 1).join("").length;
 }
 
-function ruffSeverityToCodeMirror(code: string): "error" | "warning" | "info" {
-	// Syntax errors and critical issues
-	if (
-		code.startsWith("E9") || // Syntax errors
-		code.startsWith("F8") || // Undefined names
-		code === "invalid-syntax" || // Direct syntax errors
-		code.startsWith("E999") // Other runtime errors
-	) {
-		return "error";
-	}
-	// Warning codes: W, some F codes
-	if (code.startsWith("W") || code.startsWith("F")) {
-		return "warning";
-	}
-	// Everything else is info
-	return "info";
+function severity(code: string): Diagnostic["severity"] {
+	// Code that can't run: syntax errors and undefined names
+	if (code === "invalid-syntax" || code.startsWith("E9") || /^F82[123]$/.test(code)) return "error";
+	return code.startsWith("F") || code.startsWith("W") ? "warning" : "info";
 }
 
+/** Only plain .py names: anything with a path could be written outside the temp folder. */
+function isPlainPythonName(name: unknown): name is string {
+	return typeof name === "string" && /^[^/\\\0:]+\.py$/.test(name);
+}
+
+/**
+ * Lints one file. When Ruff can't run, the response has an `error` alongside
+ * the empty `diagnostics`, so "couldn't check" never looks like "no problems".
+ */
 export async function POST(request: NextRequest) {
 	const startTime = Date.now();
-	let body: { code?: string; pythonPath?: string; fileName?: string; projectFiles?: Record<string, string> };
 
+	if (!checkRateLimit("python-lint", 120, 60_000)) {
+		return NextResponse.json(
+			{ error: "Rate limit exceeded. Try again shortly.", diagnostics: [] },
+			{ status: 429 },
+		);
+	}
+
+	let body: {
+		code?: string;
+		pythonPath?: string;
+		fileName?: string;
+		projectFiles?: Record<string, string>;
+	};
 	try {
 		body = await request.json();
 	} catch {
-		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+		return NextResponse.json({ error: "Invalid JSON body", diagnostics: [] }, { status: 400 });
 	}
 
-	const { code, fileName, projectFiles } = body;
-
+	const { code, pythonPath, fileName, projectFiles } = body;
 	if (!code || typeof code !== "string") {
 		return NextResponse.json(
 			{ error: "Missing or invalid 'code' field", diagnostics: [] },
@@ -79,144 +73,47 @@ export async function POST(request: NextRequest) {
 		);
 	}
 
-	// Skip linting for very small code snippets
-	if (code.trim().length < 10) {
-		return NextResponse.json({
-			diagnostics: [],
-			lintTime: Date.now() - startTime,
-		});
-	}
-
-	let tempDir: string;
-	let scriptPath: string;
-
+	let tempDir: string | undefined;
 	try {
 		tempDir = mkdtempSync(join(tmpdir(), "nugenpyforge-lint-"));
-		// Use the actual filename if provided, otherwise fall back to script.py
-		const targetFileName = fileName || "script.py";
-		scriptPath = join(tempDir, targetFileName);
-		writeFileSync(scriptPath, code, "utf-8");
+		const target = isPlainPythonName(fileName) ? fileName : "script.py";
 
-		// Write project files alongside so Ruff can resolve cross-file imports
-		if (projectFiles && typeof projectFiles === "object") {
-			for (const [name, content] of Object.entries(projectFiles)) {
-				// Reject any name with path separators or traversal — only flat
-				// .py filenames are written into the temp dir.
-				if (basename(name) !== name) continue;
-				if (name !== targetFileName && name.endsWith(".py") && typeof content === "string") {
-					writeFileSync(join(tempDir, name), content, "utf-8");
-				}
+		// Sibling files let Ruff tell the project's own modules from packages
+		for (const [name, content] of Object.entries(projectFiles ?? {})) {
+			if (isPlainPythonName(name) && typeof content === "string") {
+				writeFileSync(join(tempDir, name), content, "utf-8");
 			}
 		}
-	} catch (err) {
-		console.error("Failed to write temp file for linting:", err);
-		return NextResponse.json({
-			error: "Failed to write temp file",
-			diagnostics: [],
-		});
-	}
+		const scriptPath = join(tempDir, target);
+		writeFileSync(scriptPath, code, "utf-8");
 
-	let ruffOutput = "";
-	try {
-		// Run ruff with JSON output using execFile (no shell) so paths with
-		// spaces and backslashes (Windows) are handled correctly.
-		// Note: ruff exits with non-zero when it finds issues, so we catch that.
-		//
-		// Rule selection: only report problems that matter for a visual GUI
-		// builder — `F` (Pyflakes: undefined names, unused imports/vars, real
-		// correctness issues) and `E9` (syntax/runtime errors). We intentionally
-		// skip cosmetic pycodestyle nits (E4 multiple-imports, E7 one-line
-		// statements, etc.) so valid generated/example code isn't flagged.
-		const { stdout } = await execFileAsync(
-			"ruff",
-			["check", "--select", "E9,F", "--output-format=json", "--quiet", scriptPath],
-			{ timeout: 5000 },
+		// F (undefined names, unused imports, …) and E9 (syntax errors) are real
+		// problems. Style rules would only flag valid generated code.
+		const output = await runRuff(
+			["check", "--isolated", "--no-cache", "--select", "E9,F", "--output-format=json", "--quiet", scriptPath],
+			typeof pythonPath === "string" ? pythonPath : undefined,
 		);
-		ruffOutput = stdout;
-	} catch (error: unknown) {
-		// Ruff exits with code 1 when it finds linting issues
-		// This is expected behavior, not an error
-		if (
-			error &&
-			typeof error === "object" &&
-			"stdout" in error &&
-			typeof error.stdout === "string"
-		) {
-			ruffOutput = error.stdout;
-		} else {
-			// Real error (timeout, ruff not found, etc.)
-			throw error;
-		}
-	}
 
-	// Parse ruff output
-	let ruffDiagnostics: RuffDiagnostic[] = [];
-	try {
-		ruffDiagnostics = JSON.parse(ruffOutput || "[]");
-	} catch {
-		// If parsing fails, return empty diagnostics
-		console.warn("Failed to parse ruff output:", ruffOutput);
-		ruffDiagnostics = [];
-	}
-
-	try {
-
-		// Transform to CodeMirror format
-		const diagnostics: CodeMirrorDiagnostic[] = ruffDiagnostics.map((d) => {
-			const from = lineColumnToOffset(code, d.location.row, d.location.column);
-			const to = lineColumnToOffset(
-				code,
-				d.end_location.row,
-				d.end_location.column,
-			);
-
+		const lines = code.split("\n");
+		const diagnostics = (JSON.parse(output || "[]") as RuffDiagnostic[]).map((d): Diagnostic => {
+			const rule = d.code ?? "invalid-syntax";
+			const from = toOffset(lines, d.location);
 			return {
 				from,
-				to: Math.max(from + 1, to), // Ensure to > from
-				severity: ruffSeverityToCodeMirror(d.code),
-				message: `${d.code}: ${d.message}`,
+				to: Math.max(from + 1, toOffset(lines, d.end_location)),
+				severity: severity(rule),
+				message: `${rule}: ${d.message}`,
 				source: "ruff",
 			};
 		});
-
-		// Cleanup temp files (recursive — handles any nested dirs)
-		try {
-			rmSync(tempDir, { recursive: true, force: true });
-		} catch {
-			// Ignore cleanup errors
-		}
-
+		return NextResponse.json({ diagnostics, lintTime: Date.now() - startTime });
+	} catch (error) {
+		console.error("Linting failed:", error);
 		return NextResponse.json({
-			diagnostics,
-			lintTime: Date.now() - startTime,
-		});
-	} catch (error: unknown) {
-		// Cleanup on error
-		try {
-			rmSync(tempDir, { recursive: true, force: true });
-		} catch {
-			// Ignore cleanup errors
-		}
-
-		// Check if ruff is not installed
-		if (
-			error &&
-			typeof error === "object" &&
-			"code" in error &&
-			error.code === "ENOENT"
-		) {
-			console.warn("Ruff not found. Linting disabled.");
-			return NextResponse.json({
-				error: "Ruff not installed",
-				diagnostics: [],
-			});
-		}
-
-		// Timeout or other errors
-		console.error("Linting error:", error);
-		return NextResponse.json({
-			error: "Linting failed",
+			error: error instanceof Error ? error.message : "Linting failed",
 			diagnostics: [],
 		});
+	} finally {
+		if (tempDir) rmSync(tempDir, { recursive: true, force: true });
 	}
 }

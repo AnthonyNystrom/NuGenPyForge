@@ -4,12 +4,15 @@ import React from "react";
 import { useWidgetStore } from "@/lib/stores";
 import { useCanvasStore } from "@/lib/stores/canvasStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
+import { withDescendants } from "@/lib/widgetModel";
 import { Z } from "@/lib/zIndex";
 
 export function AlignmentGuides() {
 	const { widgets, selectedIds } = useWidgetStore();
 	const { showGuides } = useCanvasStore();
-	const { currentProject } = useProjectStore();
+	const { currentProject, activeFormId } = useProjectStore();
+	const canvasSize =
+		currentProject.forms?.find((f) => f.id === activeFormId)?.canvasSize ?? currentProject.canvasSize;
 
 	if (!showGuides || selectedIds.length === 0) {
 		return null;
@@ -23,8 +26,11 @@ export function AlignmentGuides() {
 	const guides: { type: "horizontal" | "vertical"; position: number }[] = [];
 	const SNAP_THRESHOLD = 5;
 
+	// What moves along with the selection always lines up with it.
+	const moving = new Set(withDescendants(widgets, selectedIds));
+
 	widgets.forEach((widget) => {
-		if (widget.id === selectedWidget.id) return;
+		if (moving.has(widget)) return;
 
 		// Check for vertical alignment (x-axis)
 		// Left edges align
@@ -105,8 +111,8 @@ export function AlignmentGuides() {
 	return (
 		<svg
 			className="absolute inset-0 pointer-events-none"
-			width={currentProject.canvasSize.width}
-			height={currentProject.canvasSize.height}
+			width={canvasSize.width}
+			height={canvasSize.height}
 			xmlns="http://www.w3.org/2000/svg"
 			style={{ zIndex: Z.ALIGNMENT_GUIDES }}>
 			{uniqueGuides.map((guide, index) => {
@@ -117,7 +123,7 @@ export function AlignmentGuides() {
 							x1={guide.position}
 							y1={0}
 							x2={guide.position}
-							y2={currentProject.canvasSize.height}
+							y2={canvasSize.height}
 							stroke="#ff00ff"
 							strokeWidth="1"
 							strokeDasharray="4 4"
@@ -130,7 +136,7 @@ export function AlignmentGuides() {
 							key={`h-${index}`}
 							x1={0}
 							y1={guide.position}
-							x2={currentProject.canvasSize.width}
+							x2={canvasSize.width}
 							y2={guide.position}
 							stroke="#ff00ff"
 							strokeWidth="1"

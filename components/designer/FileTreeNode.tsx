@@ -20,7 +20,14 @@ import {
 	FileText,
 } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
-import type { FileNode } from "@/lib/stores/fileSystemStore";
+import {
+	deleteProjectNode,
+	describeDeletion,
+	duplicateProjectFile,
+	nameProblem,
+	renameProjectNode,
+} from "@/lib/projectInitializer";
+import { toast } from "@/components/ui/Toast";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -63,8 +70,6 @@ export function FileTreeNode({ nodeId, level }: FileTreeNodeProps) {
 		nodes,
 		openFile,
 		activeFileId,
-		deleteNode,
-		renameNode,
 		createFile,
 		createFolder,
 	} = useFileSystemStore();
@@ -101,13 +106,9 @@ export function FileTreeNode({ nodeId, level }: FileTreeNodeProps) {
 
 	const handleDelete = (e: React.MouseEvent) => {
 		e.stopPropagation();
-		const confirmMsg = isFolder
-			? `Delete folder "${node.name}" and all its contents?`
-			: `Delete file "${node.name}"?`;
-
-		if (window.confirm(confirmMsg)) {
-			deleteNode(nodeId);
-		}
+		const deletion = describeDeletion(node);
+		if ("problem" in deletion) toast.error(deletion.problem);
+		else if (window.confirm(deletion.question)) deleteProjectNode(node);
 	};
 
 	const handleStartRename = (e: React.MouseEvent) => {
@@ -117,15 +118,15 @@ export function FileTreeNode({ nodeId, level }: FileTreeNodeProps) {
 	};
 
 	const handleConfirmRename = () => {
-		if (renameValue.trim() && renameValue !== node.name) {
-			renameNode(nodeId, renameValue.trim());
-		}
+		const name = renameValue.trim();
+		const problem = name ? renameProjectNode(node, name) : null;
+		if (problem) toast.error(problem);
 		setIsRenaming(false);
 	};
 
 	const handleCancelRename = () => {
+		setRenameValue(""); // an empty name makes the blur that follows a no-op
 		setIsRenaming(false);
-		setRenameValue("");
 	};
 
 	const handleRenameKeyDown = (e: React.KeyboardEvent) => {
@@ -140,12 +141,7 @@ export function FileTreeNode({ nodeId, level }: FileTreeNodeProps) {
 
 	const handleDuplicate = (e: React.MouseEvent) => {
 		e.stopPropagation();
-		if (node.type === "file" && node.parentId) {
-			const baseName = node.name.replace(/\.[^/.]+$/, "");
-			const extension = node.name.match(/\.[^/.]+$/)?.[0] || "";
-			const newFileName = `${baseName}_copy${extension}`;
-			createFile(node.parentId, newFileName, node.content);
-		}
+		duplicateProjectFile(node);
 	};
 
 	const handleNewFile = (e: React.MouseEvent) => {
@@ -167,13 +163,15 @@ export function FileTreeNode({ nodeId, level }: FileTreeNodeProps) {
 	};
 
 	const handleConfirmCreate = () => {
-		if (!newName.trim()) return;
-
-		if (isCreatingFile) {
-			createFile(nodeId, newName.trim());
-		} else if (isCreatingFolder) {
-			createFolder(nodeId, newName.trim());
+		const name = newName.trim();
+		if (!name) return;
+		const problem = nameProblem(nodeId, name);
+		if (problem) {
+			toast.error(problem);
+			return; // keep the input open so the name can be corrected
 		}
+		if (isCreatingFile) openFile(createFile(nodeId, name));
+		else if (isCreatingFolder) createFolder(nodeId, name);
 
 		setIsCreatingFile(false);
 		setIsCreatingFolder(false);

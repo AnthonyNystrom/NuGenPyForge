@@ -490,18 +490,18 @@ export const wxPythonEventMap: Record<string, WxPythonEventBinding> = {
 		example: 'def handler(self, event):\n    url = event.GetURL()\n    print(f"WebView loaded: {url}")',
 	},
 
-	// --- ListCtrl / DataViewListCtrl table select ---
+	// --- Grid (table) ---
 	on_table_select: {
-		eventType: "wx.EVT_LIST_ITEM_SELECTED",
+		eventType: "wx.grid.EVT_GRID_SELECT_CELL",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    text = event.GetText()\n    print(f"Row selected [{index}]: {text}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
 	on_table_sort: {
-		eventType: "wx.EVT_LIST_COL_CLICK",
+		eventType: "wx.grid.EVT_GRID_LABEL_LEFT_CLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Sort by column: {col}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
 
 	// --- Chart click (Panel-based) ---
@@ -914,102 +914,60 @@ export const wxPythonEventMap: Record<string, WxPythonEventBinding> = {
 		example: 'def handler(self, event):\n    print("Spin down")\n    event.Skip()',
 	},
 
-	// --- ListCtrl/Table events ---
-	on_list_item_selected: {
-		eventType: "wx.EVT_LIST_ITEM_SELECTED",
+	// --- Grid (table) events ---
+	on_grid_select_cell: {
+		eventType: "wx.grid.EVT_GRID_SELECT_CELL",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item selected: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_item_deselected: {
-		eventType: "wx.EVT_LIST_ITEM_DESELECTED",
+	on_grid_cell_left_click: {
+		eventType: "wx.grid.EVT_GRID_CELL_LEFT_CLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item deselected: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_item_right_click: {
-		eventType: "wx.EVT_LIST_ITEM_RIGHT_CLICK",
+	on_grid_cell_left_dclick: {
+		eventType: "wx.grid.EVT_GRID_CELL_LEFT_DCLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item right-clicked: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_item_activated: {
-		eventType: "wx.EVT_LIST_ITEM_ACTIVATED",
+	on_grid_cell_right_click: {
+		eventType: "wx.grid.EVT_GRID_CELL_RIGHT_CLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item activated: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_item_focused: {
-		eventType: "wx.EVT_LIST_ITEM_FOCUSED",
+	on_grid_cell_changed: {
+		eventType: "wx.grid.EVT_GRID_CELL_CHANGED",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item focused: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_item_middle_click: {
-		eventType: "wx.EVT_LIST_ITEM_MIDDLE_CLICK",
+	on_grid_label_left_click: {
+		eventType: "wx.grid.EVT_GRID_LABEL_LEFT_CLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Item middle-clicked: {index}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Column header clicked: {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_cache_hint: {
-		eventType: "wx.EVT_LIST_CACHE_HINT",
+	on_grid_label_right_click: {
+		eventType: "wx.grid.EVT_GRID_LABEL_RIGHT_CLICK",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    first = event.GetCacheFrom()\n    last = event.GetCacheTo()\n    print(f"Cache hint: {first} to {last}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Column header right-clicked: {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_col_click: {
-		eventType: "wx.EVT_LIST_COL_CLICK",
+	on_grid_editor_shown: {
+		eventType: "wx.grid.EVT_GRID_EDITOR_SHOWN",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Column clicked: {col}")',
+		eventClass: "wx.grid.GridEvent",
+		example: 'def handler(self, event):\n    print(f"Row {event.GetRow()}, column {event.GetCol()}")\n    event.Skip()',
 	},
-	on_list_col_right_click: {
-		eventType: "wx.EVT_LIST_COL_RIGHT_CLICK",
+	on_grid_col_size: {
+		eventType: "wx.grid.EVT_GRID_COL_SIZE",
 		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Column right-clicked: {col}")',
-	},
-	on_list_col_begin_drag: {
-		eventType: "wx.EVT_LIST_COL_BEGIN_DRAG",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Column drag begin: {col}")',
-	},
-	on_list_col_dragging: {
-		eventType: "wx.EVT_LIST_COL_DRAGGING",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Column dragging: {col}")',
-	},
-	on_list_col_end_drag: {
-		eventType: "wx.EVT_LIST_COL_END_DRAG",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    col = event.GetColumn()\n    print(f"Column drag end: {col}")',
-	},
-	on_list_begin_label_edit: {
-		eventType: "wx.EVT_LIST_BEGIN_LABEL_EDIT",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Begin label edit: {index}")',
-	},
-	on_list_end_label_edit: {
-		eventType: "wx.EVT_LIST_END_LABEL_EDIT",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    label = event.GetLabel()\n    print(f"End label edit [{index}]: {label}")',
-	},
-	on_list_begin_drag: {
-		eventType: "wx.EVT_LIST_BEGIN_DRAG",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Begin drag: {index}")',
-	},
-	on_list_begin_rdrag: {
-		eventType: "wx.EVT_LIST_BEGIN_RDRAG",
-		signature: "(self, event)",
-		eventClass: "wx.ListEvent",
-		example: 'def handler(self, event):\n    index = event.GetIndex()\n    print(f"Begin right drag: {index}")',
+		eventClass: "wx.grid.GridSizeEvent",
+		example: 'def handler(self, event):\n    print(f"Column resized: {event.GetRowOrCol()}")\n    event.Skip()',
 	},
 
 	// --- TreeCtrl events ---
@@ -1334,7 +1292,7 @@ export const wxPythonEventMap: Record<string, WxPythonEventBinding> = {
 		example: 'def handler(self, event):\n    date = event.GetDate()\n    print(f"Calendar selection changed: {date.FormatISODate()}")',
 	},
 	on_calendar_doubleclicked: {
-		eventType: "wx.adv.EVT_CALENDAR_DOUBLECLICKED",
+		eventType: "wx.adv.EVT_CALENDAR",
 		signature: "(self, event)",
 		eventClass: "wx.adv.CalendarEvent",
 		example: 'def handler(self, event):\n    date = event.GetDate()\n    print(f"Calendar double-clicked: {date.FormatISODate()}")',
@@ -1425,7 +1383,77 @@ export const wxPythonEventMap: Record<string, WxPythonEventBinding> = {
 		eventClass: "wx.adv.HyperlinkEvent",
 		example: 'def handler(self, event):\n    url = event.GetURL()\n    print(f"Hyperlink clicked: {url}")',
 	},
+
+	// --- Events of the remaining controls ---
+	on_spinctrldouble: {
+		eventType: "wx.EVT_SPINCTRLDOUBLE",
+		signature: "(self, event)",
+		eventClass: "wx.SpinDoubleEvent",
+		example: 'def handler(self, event):\n    print(f"Value: {event.GetValue()}")',
+	},
+	on_radiobox: {
+		eventType: "wx.EVT_RADIOBOX",
+		signature: "(self, event)",
+		eventClass: "wx.CommandEvent",
+		example: 'def handler(self, event):\n    print(f"Selected: {event.GetString()}")',
+	},
+	on_checklistbox: {
+		eventType: "wx.EVT_CHECKLISTBOX",
+		signature: "(self, event)",
+		eventClass: "wx.CommandEvent",
+		example: 'def handler(self, event):\n    print(f"Item toggled: {event.GetInt()}")',
+	},
+	on_search: {
+		eventType: "wx.EVT_SEARCH",
+		signature: "(self, event)",
+		eventClass: "wx.CommandEvent",
+		example: 'def handler(self, event):\n    print(f"Search for: {event.GetString()}")',
+	},
+	on_search_cancel: {
+		eventType: "wx.EVT_SEARCH_CANCEL",
+		signature: "(self, event)",
+		eventClass: "wx.CommandEvent",
+		example: 'def handler(self, event):\n    print("Search cancelled")\n    event.Skip()',
+	},
+	on_fontpicker_changed: {
+		eventType: "wx.EVT_FONTPICKER_CHANGED",
+		signature: "(self, event)",
+		eventClass: "wx.FontPickerEvent",
+		example: 'def handler(self, event):\n    print(f"Font: {event.GetFont().GetNativeFontInfoUserDesc()}")',
+	},
+	on_collapsiblepane_changed: {
+		eventType: "wx.EVT_COLLAPSIBLEPANE_CHANGED",
+		signature: "(self, event)",
+		eventClass: "wx.CollapsiblePaneEvent",
+		example: 'def handler(self, event):\n    print(f"Collapsed: {event.GetCollapsed()}")',
+	},
+	on_taskbar_left_down: {
+		eventType: "wx.adv.EVT_TASKBAR_LEFT_DOWN",
+		signature: "(self, event)",
+		eventClass: "wx.adv.TaskBarIconEvent",
+		example: 'def handler(self, event):\n    print("Tray icon clicked")',
+	},
+	on_taskbar_left_dclick: {
+		eventType: "wx.adv.EVT_TASKBAR_LEFT_DCLICK",
+		signature: "(self, event)",
+		eventClass: "wx.adv.TaskBarIconEvent",
+		example: 'def handler(self, event):\n    print("Tray icon double-clicked")',
+	},
+	on_taskbar_right_down: {
+		eventType: "wx.adv.EVT_TASKBAR_RIGHT_DOWN",
+		signature: "(self, event)",
+		eventClass: "wx.adv.TaskBarIconEvent",
+		example: 'def handler(self, event):\n    print("Tray icon right-clicked")',
+	},
 };
+
+/** Events every control sends. */
+const COMMON_EVENTS = [
+  'left_down', 'left_up', 'left_dclick', 'right_down', 'right_up',
+  'motion', 'enter_window', 'leave_window',
+  'key_down', 'key_up', 'char', 'set_focus', 'kill_focus',
+  'size', 'move', 'context_menu',
+];
 
 const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
   // Button - wx.Button
@@ -1553,7 +1581,7 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
     'tree_sel_changed', 'tree_item_expanding', 'tree_item_expanded',
     'tree_item_collapsing', 'tree_item_collapsed',
     'tree_item_activated', 'tree_item_right_click', 'tree_item_menu',
-    'tree_key_down', 'tree_state_image_click', 'tree_item_gettooltip',
+    'tree_key_down', 'tree_state_image_click',
     'tree_begin_label_edit', 'tree_end_label_edit',
     'tree_begin_drag', 'tree_begin_rdrag',
     'left_down', 'left_up', 'left_dclick',
@@ -1579,7 +1607,7 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
 
   // SpinBox/SpinCtrl - wx.SpinCtrl
   spinbox: [
-    'spinctrl', 'spin', 'spin_up', 'spin_down',
+    'spinctrl',
     'text', 'text_enter',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
@@ -1686,12 +1714,8 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
   ],
 
   // Timer - wx.Timer
-  // Timer - wx.Timer
   timer: [
-    'timer',
-    'timer_start',
-    'timer_stop',
-    'timer_tick'
+    'timer'
   ],
 
   // WebView - wx.html2.WebView
@@ -1728,7 +1752,7 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
 
   // ToolBar - wx.ToolBar
   toolbar: [
-    'tool', 'tool_enter', 'tool_rclicked', 'tool_dropdown_clicked',
+    'tool', 'tool_enter', 'tool_rclicked',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
     'motion', 'enter_window', 'leave_window',
@@ -1796,10 +1820,10 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
     'paint', 'size', 'move'
   ],
 
-  // Frame - wx.Frame
+  // Frame - wx.Panel. The first four are events of the window it is in.
   frame: [
-    'close', 'activate', 'maximize', 'iconize', 'show',
-    'size', 'sizing', 'move', 'moving',
+    'close', 'activate', 'maximize', 'iconize',
+    'size', 'move',
     'paint', 'erase_background',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
@@ -1820,7 +1844,7 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
 
   // ScrollFrame - wx.ScrolledWindow
   scrollframe: [
-    'scroll', 'scrollwin',
+    'scrollwin',
     'paint', 'erase_background',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
@@ -1834,7 +1858,7 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
   // PanedWindow - wx.SplitterWindow
   panedwindow: [
     'splitter_sash_pos_changed', 'splitter_sash_pos_changing',
-    'splitter_doubleclicked', 'splitter_unsplit',
+    'splitter_doubleclicked',
     'paint', 'size', 'move',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
@@ -1858,15 +1882,11 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
     'context_menu'
   ],
 
-  // Table/ListCtrl - wx.ListCtrl
+  // Table - wx.grid.Grid
   table: [
-    'list_item_selected', 'list_item_deselected',
-    'list_item_right_click', 'list_item_activated',
-    'list_item_focused', 'list_item_middle_click', 'list_cache_hint',
-    'list_col_click', 'list_col_right_click',
-    'list_col_begin_drag', 'list_col_dragging', 'list_col_end_drag',
-    'list_begin_label_edit', 'list_end_label_edit',
-    'list_begin_drag', 'list_begin_rdrag',
+    'grid_select_cell', 'grid_cell_left_click', 'grid_cell_left_dclick', 'grid_cell_right_click',
+    'grid_cell_changed', 'grid_editor_shown',
+    'grid_label_left_click', 'grid_label_right_click', 'grid_col_size',
     'left_down', 'left_up', 'left_dclick',
     'right_down', 'right_up', 'right_dclick',
     'motion', 'enter_window', 'leave_window', 'mousewheel',
@@ -1914,18 +1934,94 @@ const WXPYTHON_WIDGET_EVENTS: Record<string, string[]> = {
   ],
 
   // MessageBox - wx.MessageBox / wx.MessageDialog
-  messagebox: [
-    'button_click',
-    'yes_clicked',
-    'no_clicked',
-    'ok_clicked',
-    'cancel_clicked',
-    'close'
-  ],
+  messagebox: ['yes_clicked', 'no_clicked', 'ok_clicked', 'cancel_clicked'],
+
+  doublespinbox: ['spinctrldouble', ...COMMON_EVENTS],
+  passwordinput: ['text', 'text_enter', ...COMMON_EVENTS],
+  searchctrl: ['text', 'text_enter', 'search', 'search_cancel', ...COMMON_EVENTS],
+  plaintextedit: ['text', ...COMMON_EVENTS],
+  radiobox: ['radiobox', ...COMMON_EVENTS],
+  checklistbox: ['checklistbox', 'listbox', 'listbox_dclick', ...COMMON_EVENTS],
+  collapsiblepane: ['collapsiblepane_changed', ...COMMON_EVENTS],
+  fontpicker: ['fontpicker_changed', ...COMMON_EVENTS],
+  systemtrayicon: ['taskbar_left_down', 'taskbar_left_dclick', 'taskbar_right_down'],
 };
 
 export function getWidgetEventsForType(widgetType: string): string[] {
   return WXPYTHON_WIDGET_EVENTS[widgetType] || ['click'];
+}
+
+/** The event a control sends for its main action: what a `command` runs on. */
+const PRIMARY_EVENTS: Record<string, string> = {
+	button: "wx.EVT_BUTTON",
+	toggle: "wx.EVT_TOGGLEBUTTON",
+	checkbox: "wx.EVT_CHECKBOX",
+	radio: "wx.EVT_RADIOBUTTON",
+	radiobox: "wx.EVT_RADIOBOX",
+	slider: "wx.EVT_SLIDER",
+	combobox: "wx.EVT_COMBOBOX",
+	listbox: "wx.EVT_LISTBOX",
+	checklistbox: "wx.EVT_CHECKLISTBOX",
+	spinbox: "wx.EVT_SPINCTRL",
+	doublespinbox: "wx.EVT_SPINCTRLDOUBLE",
+	entry: "wx.EVT_TEXT",
+	textarea: "wx.EVT_TEXT",
+	passwordinput: "wx.EVT_TEXT",
+	searchctrl: "wx.EVT_TEXT",
+	plaintextedit: "wx.EVT_TEXT",
+	colorpicker: "wx.EVT_COLOURPICKER_CHANGED",
+	fontpicker: "wx.EVT_FONTPICKER_CHANGED",
+	filepicker: "wx.EVT_FILEPICKER_CHANGED",
+	datepicker: "wx.adv.EVT_DATE_CHANGED",
+	timepicker: "wx.adv.EVT_TIME_CHANGED",
+	calendar: "wx.adv.EVT_CALENDAR_SEL_CHANGED",
+	hyperlink: "wx.adv.EVT_HYPERLINK",
+	notebook: "wx.EVT_NOTEBOOK_PAGE_CHANGED",
+	panedwindow: "wx.EVT_SPLITTER_SASH_POS_CHANGED",
+	collapsiblepane: "wx.EVT_COLLAPSIBLEPANE_CHANGED",
+	treeview: "wx.EVT_TREE_SEL_CHANGED",
+	table: "wx.grid.EVT_GRID_SELECT_CELL",
+	timer: "wx.EVT_TIMER",
+	menubar: "wx.EVT_MENU",
+	toolbar: "wx.EVT_TOOL",
+	webview: "wx.html2.EVT_WEBVIEW_LOADED",
+	systemtrayicon: "wx.adv.EVT_TASKBAR_LEFT_DOWN",
+	scrollframe: "wx.EVT_SCROLLWIN",
+};
+
+/** Low-level events that any window can send. */
+const WINDOW_EVENT =
+	/^wx\.EVT_(LEFT|RIGHT|MIDDLE|MOUSEWHEEL|MOTION|ENTER_WINDOW|LEAVE_WINDOW|KEY|CHAR|SET_FOCUS|KILL_FOCUS|PAINT|ERASE_BACKGROUND|SIZE|MOVE|CONTEXT_MENU|DROP_FILES)/;
+
+/** Event names of earlier versions, which listed the events of wx.ListCtrl for tables. */
+const LEGACY_TABLE_EVENTS: Record<string, string> = {
+	list_item_selected: "grid_select_cell",
+	list_item_focused: "grid_select_cell",
+	list_item_activated: "grid_cell_left_dclick",
+	list_item_right_click: "grid_cell_right_click",
+	list_col_click: "grid_label_left_click",
+	list_col_right_click: "grid_label_right_click",
+	list_col_end_drag: "grid_col_size",
+	list_begin_label_edit: "grid_editor_shown",
+	list_end_label_edit: "grid_cell_changed",
+};
+
+export function getPrimaryWxEvent(widgetType: string): string | null {
+	return PRIMARY_EVENTS[widgetType] ?? null;
+}
+
+/**
+ * The wx event constant for an event name on a type of widget, or null when that
+ * widget never sends it. Generic names ("change", "select") mean the main event.
+ */
+export function resolveWxEvent(widgetType: string, event: string): string | null {
+	const name = widgetType === "table" ? (LEGACY_TABLE_EVENTS[event] ?? event) : event;
+	const constant = wxPythonEventMap[`on_${name}`]?.eventType;
+	if (!constant?.startsWith("wx.")) return null;
+	const sent = (WXPYTHON_WIDGET_EVENTS[widgetType] ?? []).map((e) => wxPythonEventMap[`on_${e}`]?.eventType);
+	if (sent.includes(constant) || WINDOW_EVENT.test(constant)) return constant;
+	if (!Object.values(PRIMARY_EVENTS).includes(constant)) return null;
+	return PRIMARY_EVENTS[widgetType] ?? (name === "click" ? "wx.EVT_LEFT_DOWN" : null);
 }
 
 /**

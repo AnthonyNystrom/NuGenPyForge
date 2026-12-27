@@ -3,6 +3,7 @@
 import React, { useMemo } from "react";
 import { BarChart3, FileText, CheckCircle2, AlertCircle } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
+import { revealLine } from "@/lib/stores/revealStore";
 
 interface CodeMetrics {
 	lines: number;
@@ -48,7 +49,7 @@ export function CodeMetricsPanel() {
 			}
 
 			// Count structural elements
-			if (trimmed.startsWith("def ")) {
+			if (/^(async\s+)?def\s/.test(trimmed)) {
 				functions++;
 			}
 			if (trimmed.startsWith("class ")) {
@@ -94,10 +95,6 @@ export function CodeMetricsPanel() {
 			default:
 				return <CheckCircle2 className="w-3.5 h-3.5 text-gray-500" />;
 		}
-	};
-
-	const handleTodoClick = (_line: number) => {
-		// TODO: Implement jump to line functionality
 	};
 
 	if (!metrics) {
@@ -179,7 +176,7 @@ export function CodeMetricsPanel() {
 								{metrics.todos.map((todo, index) => (
 									<button
 										key={index}
-										onClick={() => handleTodoClick(todo.line)}
+										onClick={() => activeFileId && revealLine(activeFileId, todo.line)}
 										className="w-full p-2 bg-surface border border-border rounded hover:bg-surface-hover transition-colors text-left">
 										<div className="flex items-start gap-2">
 											{getTodoIcon(todo.type)}

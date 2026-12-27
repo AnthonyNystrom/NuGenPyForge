@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useCallback } from "react";
-import { FileQuestion, FileText, ImageIcon, FileArchive } from "lucide-react";
+import { FileArchive, FileQuestion } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useEditorLayoutStore } from "@/lib/stores/editorLayoutStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
-import { useCodeEditorStore } from "@/lib/stores";
+import { findProjectNode, formForNode } from "@/lib/projectFiles";
 import { Canvas } from "./Canvas";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CodeEditor } from "./CodeEditor";
@@ -15,39 +15,32 @@ interface EditorPaneProps {
 }
 
 export function EditorPane({ paneId = "left" }: EditorPaneProps) {
-	const { activeFileId, nodes, updateFileContent, findNodeByPath } = useFileSystemStore();
-	const { splitMode, leftPaneFileId, rightPaneFileId } = useEditorLayoutStore();
-	const { projectRootId } = useProjectStore();
-	const { setEditorCode } = useCodeEditorStore();
+	const { activeFileId, nodes, updateFileContent } = useFileSystemStore();
+	const { splitMode, leftPaneFileId } = useEditorLayoutStore();
+	const forms = useProjectStore((s) => s.currentProject.forms);
 
-	// Determine which file to display based on pane
-	const fileIdToDisplay =
-		splitMode === "vertical" && paneId === "right"
-			? rightPaneFileId || activeFileId
-			: splitMode === "vertical" && paneId === "left"
-				? leftPaneFileId || activeFileId
-				: activeFileId;
+	// In split view the left pane stays on the file it was opened with; the right
+	// pane follows the tabs.
+	const pinned = splitMode === "vertical" ? leftPaneFileId : null;
+	const pinnedNode = pinned ? nodes[pinned] : undefined;
+	const requested = paneId === "left" && pinnedNode ? pinnedNode.id : activeFileId;
 
-	// Handler for file content changes with bi-directional sync
+	// There is one canvas. When the left pane has it, the right one shows the code.
+	const requestedNode = requested ? nodes[requested] : undefined;
+	const leftNode = pinnedNode ?? (activeFileId ? nodes[activeFileId] : undefined);
+	const showCodeInstead =
+		splitMode === "vertical" &&
+		paneId === "right" &&
+		requestedNode?.name.endsWith(".ngpf") &&
+		leftNode?.name.endsWith(".ngpf");
+	const formModule = showCodeInstead ? formForNode(requestedNode!)?.pyFileName : undefined;
+	const fileIdToDisplay = (formModule && findProjectNode(formModule)?.id) || requested;
+
 	const handleContentChange = useCallback(
 		(value: string) => {
-			// Always update file system
-			if (fileIdToDisplay) {
-				updateFileContent(fileIdToDisplay, value);
-
-				// If this is main.py, also update code editor store
-				if (projectRootId && nodes[projectRootId]) {
-					const rootNode = nodes[projectRootId];
-					const mainPyPath = `${rootNode.path}/main.py`;
-					const mainPyNode = findNodeByPath(mainPyPath);
-
-					if (mainPyNode && mainPyNode.id === fileIdToDisplay) {
-						setEditorCode(value);
-					}
-				}
-			}
+			if (fileIdToDisplay) updateFileContent(fileIdToDisplay, value);
 		},
-		[fileIdToDisplay, updateFileContent, projectRootId, nodes, findNodeByPath, setEditorCode]
+		[fileIdToDisplay, updateFileContent],
 	);
 
 	// No file open - show empty state
@@ -77,6 +70,14 @@ export function EditorPane({ paneId = "left" }: EditorPaneProps) {
 
 	// Designer canvas (.ngpf files)
 	if (activeNode.name.endsWith(".ngpf")) {
+		if (!forms?.some((form) => `${form.name}.ngpf` === activeNode.name)) {
+			return (
+				<div className="flex flex-col items-center justify-center h-full bg-background text-foreground-muted">
+					<FileQuestion className="w-16 h-16 mb-4 opacity-20" />
+					<p className="text-sm">This file does not belong to a form of the project</p>
+				</div>
+			);
+		}
 		return (
 			<div className="flex-1 w-full flex flex-col overflow-hidden">
 				<ErrorBoundary label="Canvas">
@@ -115,57 +116,19 @@ export function EditorPane({ paneId = "left" }: EditorPaneProps) {
 		);
 	}
 
-	// Determine file type and editor settings
-	const getFileEditorConfig = (fileName: string) => {
-		if (fileName.endsWith(".py")) {
-			return { language: "python" as const, linting: true };
-		}
-		if (fileName.endsWith(".json")) {
-			return { language: "json" as const, linting: false };
-		}
-		if (fileName.endsWith(".txt")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".md") || fileName.endsWith(".markdown")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".toml")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".ini") || fileName.endsWith(".cfg")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".xml") || fileName.endsWith(".html")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (fileName.endsWith(".css") || fileName.endsWith(".scss")) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		if (
-			fileName.endsWith(".js") ||
-			fileName.endsWith(".ts") ||
-			fileName.endsWith(".jsx") ||
-			fileName.endsWith(".tsx")
-		) {
-			return { language: "plaintext" as const, linting: false };
-		}
-		// Default to plain text
-		return { language: "plaintext" as const, linting: false };
-	};
-
-	const config = getFileEditorConfig(activeNode.name);
+	const isPython = activeNode.name.endsWith(".py");
+	const language = isPython ? "python" : activeNode.name.endsWith(".json") ? "json" : "plaintext";
 
 	return (
 		<div className="flex-1 w-full flex flex-col overflow-hidden">
+			{/* Keyed by file: a reused editor would let undo bring back the other file's text. */}
 			<CodeEditor
+				key={activeNode.id}
 				value={activeNode.content || ""}
 				onChange={handleContentChange}
-				language={config.language}
-				linting={config.linting}
-				fileId={fileIdToDisplay || undefined}
+				language={language}
+				linting={isPython}
+				fileId={activeNode.id}
 				fileName={activeNode.name}
 			/>
 		</div>

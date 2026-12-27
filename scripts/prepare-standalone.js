@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // prepare-standalone.js
-// Copies only the essential files from .next/standalone into .next/standalone-pkg.
+// Copies only the essential files from .next/standalone into standalone-pkg.
 // Next.js standalone output includes the entire project root (dist/, electron/,
 // node_modules/, etc.) which bloats the Electron bundle.  We only need:
 //   - server.js (the entry point)
@@ -41,8 +41,8 @@ if (fs.existsSync(pkgJson)) {
   fs.copyFileSync(pkgJson, path.join(DEST, "package.json"));
 }
 
-// Copy node_modules/ — renamed to "deps" to prevent electron-builder from
-// stripping it (it has special handling that skips node_modules directories).
+// Copy node_modules/ — renamed to "deps", because electron-builder skips
+// node_modules directories. Its config restores the name inside the app.
 const nodeModules = path.join(SRC, "node_modules");
 if (fs.existsSync(nodeModules)) {
   copyRecursive(nodeModules, path.join(DEST, "deps"));
@@ -65,28 +65,6 @@ if (fs.existsSync(staticDir) && !fs.existsSync(destStatic)) {
 const publicDir = path.join(__dirname, "..", "public");
 if (fs.existsSync(publicDir)) {
   copyRecursive(publicDir, path.join(DEST, "public"));
-}
-
-// Create a node_modules symlink pointing to deps/ so that Node.js module
-// resolution works at runtime.  This is done at build time so we don't need
-// write access to the app bundle at runtime.
-//
-// On Windows, directory symlinks require admin privileges or Developer Mode.
-// Use a junction instead — it works without special privileges and is
-// functionally identical for local paths.
-const nodeModulesLink = path.join(DEST, "node_modules");
-if (!fs.existsSync(nodeModulesLink)) {
-  try {
-    if (process.platform === "win32") {
-      // Junction requires an absolute target path
-      fs.symlinkSync(path.resolve(path.join(DEST, "deps")), nodeModulesLink, "junction");
-    } else {
-      fs.symlinkSync("deps", nodeModulesLink, "dir");
-    }
-    console.log("[prepare:standalone] Created node_modules -> deps symlink");
-  } catch (e) {
-    console.warn("[prepare:standalone] Symlink failed, runtime fallback will handle it:", e.message);
-  }
 }
 
 // Report size

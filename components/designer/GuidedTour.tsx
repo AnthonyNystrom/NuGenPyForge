@@ -35,7 +35,7 @@ const STEPS: TourStep[] = [
 		placement: "left",
 		title: "Canvas",
 		body:
-			"Drop widgets here, drag to reposition, resize via the corner handles. Hold Shift while dragging to bypass the grid snap.",
+			"Drop widgets here, drag to reposition, resize via the corner handles. Hold Alt (Option on a Mac) while dragging to bypass the grid snap.",
 	},
 	{
 		target: '[data-tour="property-panel"]',

@@ -1,8 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, Bot, Zap, MessageSquare } from "lucide-react";
-import { useLLMStore } from "@/lib/stores/llmStore";
+import { connectionSettings, useLLMStore, type LLMProvider } from "@/lib/stores/llmStore";
+import { ANTHROPIC_MODELS, OLLAMA_DEFAULT_URL, OPENAI_MODELS } from "@/lib/llmModels";
+import { NumberField } from "@/components/ui/NumberField";
 
 interface LLMSettingsModalProps {
 	isOpen: boolean;
@@ -45,6 +48,8 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 	const [testStatus, setTestStatus] = useState<string>("");
 	const [isTesting, setIsTesting] = useState(false);
 
+	useCloseOnEscape(isOpen, onClose);
+
 	if (!isOpen) return null;
 
 	const handleTestConnection = async () => {
@@ -61,23 +66,9 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					provider,
+					...connectionSettings(),
 					prompt: "Say 'Connection successful!' in one sentence.",
-					maxTokens: 50,
-					temperature: 0.5,
-					apiKey:
-						provider === "openai"
-							? openaiApiKey
-							: provider === "anthropic"
-								? anthropicApiKey
-								: undefined,
-					model:
-						provider === "openai"
-							? openaiModel
-							: provider === "anthropic"
-								? anthropicModel
-								: ollamaModel,
-					baseUrl: provider === "openai" ? openaiBaseUrl : ollamaBaseUrl,
+					maxTokens: 1000, // reasoning models spend part of this before answering
 				}),
 			});
 
@@ -140,13 +131,13 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 						</label>
 						<select
 							value={provider}
-							onChange={(e) => setProvider(e.target.value as any)}
+							onChange={(e) => setProvider(e.target.value as LLMProvider)}
 							disabled={!enabled}
 							className="w-full px-3 py-2 bg-surface border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50">
 							<option value="none">None</option>
-							<option value="openai">OpenAI (GPT-5, GPT-4.1, GPT-4o)</option>
-							<option value="anthropic">Anthropic (Claude 4.x)</option>
-							<option value="ollama">Ollama (Local Models)</option>
+							<option value="openai">OpenAI (or a compatible API)</option>
+							<option value="anthropic">Anthropic (Claude)</option>
+							<option value="ollama">Ollama (local models)</option>
 						</select>
 					</div>
 
@@ -163,7 +154,7 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									type="password"
 									value={openaiApiKey}
 									onChange={(e) => setOpenAIApiKey(e.target.value)}
-									placeholder="sk-..."
+									placeholder="sk-... (or set OPENAI_API_KEY on the server)"
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 								/>
 								<p className="text-xs text-foreground-muted">
@@ -182,18 +173,21 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 								<label className="text-sm font-medium text-foreground">
 									Model
 								</label>
-								<select
+								<input
+									type="text"
+									list="openai-models"
 									value={openaiModel}
-									onChange={(e) => setOpenAIModel(e.target.value)}
-									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary">
-									<option value="gpt-5">GPT-5</option>
-									<option value="gpt-5-mini">GPT-5 mini</option>
-									<option value="gpt-4.1">GPT-4.1</option>
-									<option value="gpt-4.1-mini">GPT-4.1 mini</option>
-									<option value="gpt-4o">GPT-4o</option>
-									<option value="gpt-4o-mini">GPT-4o mini</option>
-									<option value="o3-mini">o3-mini (reasoning)</option>
-								</select>
+									onChange={(e) => setOpenAIModel(e.target.value.trim())}
+									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+								/>
+								<datalist id="openai-models">
+									{OPENAI_MODELS.map((model) => (
+										<option key={model} value={model} />
+									))}
+								</datalist>
+								<p className="text-xs text-foreground-muted">
+									Pick a suggestion or type any model your account can use
+								</p>
 							</div>
 
 							<div className="space-y-2">
@@ -208,7 +202,7 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 								/>
 								<p className="text-xs text-foreground-muted">
-									For OpenAI-compatible APIs (Azure, etc.)
+									For OpenAI-compatible APIs (LM Studio, vLLM, etc.). They may not need a key.
 								</p>
 							</div>
 						</div>
@@ -229,17 +223,17 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									type="password"
 									value={anthropicApiKey}
 									onChange={(e) => setAnthropicApiKey(e.target.value)}
-									placeholder="sk-ant-..."
+									placeholder="sk-ant-... (or set ANTHROPIC_API_KEY on the server)"
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 								/>
 								<p className="text-xs text-foreground-muted">
 									Get your API key from{" "}
 									<a
-										href="https://console.anthropic.com/"
+										href="https://platform.claude.com/"
 										target="_blank"
 										rel="noopener noreferrer"
 										className="text-primary hover:underline">
-										console.anthropic.com
+										platform.claude.com
 									</a>
 								</p>
 							</div>
@@ -252,11 +246,14 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									value={anthropicModel}
 									onChange={(e) => setAnthropicModel(e.target.value)}
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary">
-									<option value="claude-opus-4-7">Claude Opus 4.7</option>
-									<option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-									<option value="claude-haiku-4-5">Claude Haiku 4.5</option>
-									<option value="claude-opus-4-5">Claude Opus 4.5</option>
-									<option value="claude-sonnet-4-5">Claude Sonnet 4.5</option>
+									{!ANTHROPIC_MODELS.some((model) => model.id === anthropicModel) && (
+										<option value={anthropicModel}>{anthropicModel}</option>
+									)}
+									{ANTHROPIC_MODELS.map((model) => (
+										<option key={model.id} value={model.id}>
+											{model.label}
+										</option>
+									))}
 								</select>
 							</div>
 						</div>
@@ -275,11 +272,11 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									type="text"
 									value={ollamaBaseUrl}
 									onChange={(e) => setOllamaBaseUrl(e.target.value)}
-									placeholder="http://spark-245d.local:11434"
+									placeholder={OLLAMA_DEFAULT_URL}
 									className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 								/>
 								<p className="text-xs text-foreground-muted">
-									For DGX Spark or local Ollama instance
+									Where Ollama is running, on this computer or another one
 								</p>
 							</div>
 
@@ -315,7 +312,8 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 											Code Completions
 										</label>
 										<p className="text-xs text-foreground-muted">
-											AI-powered autocomplete suggestions
+											Suggests code as you type. Sends the open file to the provider
+											at each pause.
 										</p>
 									</div>
 								</div>
@@ -361,15 +359,12 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									<label className="text-sm font-medium text-foreground">
 										Completion Delay (ms)
 									</label>
-									<input
-										type="number"
+									<NumberField
 										value={completionDelay}
-										onChange={(e) =>
-											setCompletionDelay(Number(e.target.value))
-										}
-										min="100"
-										max="2000"
-										step="100"
+										onCommit={setCompletionDelay}
+										min={100}
+										max={2000}
+										step={100}
 										className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 									/>
 								</div>
@@ -378,13 +373,12 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									<label className="text-sm font-medium text-foreground">
 										Max Tokens
 									</label>
-									<input
-										type="number"
+									<NumberField
 										value={maxTokens}
-										onChange={(e) => setMaxTokens(Number(e.target.value))}
-										min="100"
-										max="8000"
-										step="100"
+										onCommit={setMaxTokens}
+										min={100}
+										max={32000}
+										step={100}
 										className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 									/>
 								</div>
@@ -393,15 +387,17 @@ export function LLMSettingsModal({ isOpen, onClose }: LLMSettingsModalProps) {
 									<label className="text-sm font-medium text-foreground">
 										Temperature
 									</label>
-									<input
-										type="number"
+									<NumberField
 										value={temperature}
-										onChange={(e) => setTemperature(Number(e.target.value))}
-										min="0"
-										max="2"
-										step="0.1"
+										onCommit={setTemperature}
+										min={0}
+										max={2}
+										step={0.1}
 										className="w-full px-3 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
 									/>
+									<p className="text-xs text-foreground-muted">
+										Not used by Claude or by OpenAI reasoning models (GPT-5, o-series)
+									</p>
 								</div>
 							</div>
 						</details>

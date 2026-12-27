@@ -3062,7 +3062,7 @@ export const WIDGET_CAPABILITIES: WidgetCapability[] = [
 	{ framework: "tkinter", widget: "statusbar", supported: true, className: "tkinter.Label", properties: {}, events: ["<Button-1>"], layoutSupport: { absolutePositioning: true, gridLayout: true, packLayout: true, flexLayout: false, sizerLayout: false }, notes: "Use Label at bottom of window" },
 	{ framework: "pyqt", widget: "statusbar", supported: true, className: "PyQt5.QtWidgets.QStatusBar", properties: {}, events: ["messageChanged"], layoutSupport: { absolutePositioning: false, gridLayout: false, packLayout: false, flexLayout: false, sizerLayout: false }, notes: "Use QMainWindow.statusBar()" },
 	{ framework: "customtkinter", widget: "statusbar", supported: true, className: "customtkinter.CTkLabel", properties: {}, events: ["<Button-1>"], layoutSupport: { absolutePositioning: true, gridLayout: true, packLayout: true, flexLayout: false, sizerLayout: false }, notes: "Use CTkLabel at bottom of window" },
-	{ framework: "toga", widget: "statusbar", supported: false, className: "N/A", alternativeWidget: "Use Label at bottom", properties: {}, events: [], layoutSupport: { absolutePositioning: false, gridLayout: false, packLayout: false, flexLayout: false, sizerLayout: false }, notes: "Toga doesn't have native status bars" },
+	{ framework: "toga", widget: "statusbar", supported: true, className: "toga.Label", properties: {}, events: [], layoutSupport: { absolutePositioning: false, gridLayout: false, packLayout: false, flexLayout: false, sizerLayout: false }, notes: "Toga has no status bar of its own: a label at the bottom takes its place" },
 	{ framework: "wxpython", widget: "statusbar", supported: true, className: "wx.StatusBar", properties: {}, events: ["wx.EVT_LEFT_DOWN"], layoutSupport: { absolutePositioning: false, gridLayout: false, packLayout: false, flexLayout: false, sizerLayout: false }, notes: "Use Frame.CreateStatusBar()" },
 
 	// LED
@@ -4166,7 +4166,7 @@ export function validateWidgetForFramework(
 	}
 
 	// Check each property
-	for (const [propName, propValue] of Object.entries(properties)) {
+	for (const propName of Object.keys(properties)) {
 		const propKey = propName as keyof WidgetCapability["properties"];
 		const propCapability = capability.properties[propKey];
 

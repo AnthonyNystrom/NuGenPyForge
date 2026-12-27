@@ -1,4 +1,5 @@
 import React from "react";
+import { list } from "@/lib/generators/values";
 import { Widget } from "@/lib/types/widget";
 
 export function ListboxPreview({
@@ -19,22 +20,13 @@ export function ListboxPreview({
 				borderRadius: 4,
 				overflow: "auto",
 			}}>
-			{(Array.isArray(props.items)
-				? props.items
-				: typeof props.items === "string"
-					? (props.items as string).split(",").map((s) => s.trim())
-					: ["Item 1", "Item 2", "Item 3"]
-			).map((item, i) => (
+			{list(props.items ?? props.headings, "Item 1,Item 2,Item 3").map((item, i) => (
 				<div
 					key={i}
 					style={{
 						...commonStyle,
 						padding: "4px 8px",
-						backgroundColor: i === 0 ? "#3b82f6" : "transparent",
-						color:
-							i === 0
-								? "#ffffff"
-								: (props.fgColor as string) || "#000000",
+						color: (props.fgColor as string) || "#000000",
 					}}>
 					{String(item)}
 				</div>

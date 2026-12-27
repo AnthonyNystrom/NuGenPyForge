@@ -12,10 +12,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "Button",
 			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 			// Visual
 			bgColor: "#007AFF",
 			fgColor: "#ffffff",
@@ -43,16 +41,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "",
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -67,17 +55,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				min: 0,
 				max: 10,
 				defaultValue: 0,
-			},
-			{
-				key: "packAlignment",
-				label: "Alignment",
-				type: "select",
-				options: [
-					{ label: "Center", value: "center" },
-					{ label: "Start (Top/Left)", value: "start" },
-					{ label: "End (Bottom/Right)", value: "end" },
-				],
-				defaultValue: "center",
 			},
 			{
 				key: "bgColor",
@@ -130,12 +107,9 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 100, height: 24 },
 		defaultProps: {
 			text: "Label",
-			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 2,
 			packFlex: 0,
-			packAlignment: "center",
 			textAlignment: "CENTER",
 			// Visual
 			bgColor: "transparent",
@@ -162,16 +136,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Justified", value: "justified" },
 				],
 				defaultValue: "center",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -236,10 +200,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			placeholder: "Enter text...",
 			readonly: false,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "center",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -261,19 +223,9 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			},
 			{
 				key: "show",
-				label: "Password Char",
-				type: "text",
-				defaultValue: "",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
+				label: "Password",
+				type: "boolean",
+				defaultValue: false,
 			},
 			{
 				key: "packPadding",
@@ -323,7 +275,7 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			},
 			{
 				key: "validators",
-				label: "Validators (comma-separated)",
+				label: "Validators (e.g. Email, MinLength(3))",
 				type: "text",
 				category: "advanced",
 				defaultValue: "",
@@ -340,13 +292,10 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			value: false,
 			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 			// Visual
 			fgColor: "#000000",
-			font: "System",
 			fontSize: 13,
 		} as any,
 		properties: [
@@ -369,26 +318,10 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "variable",
-				label: "Variable Name",
-				type: "text",
-				defaultValue: "",
-			},
-			{
 				key: "command",
 				label: "Command Name",
 				type: "text",
 				defaultValue: "",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -403,15 +336,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (style=Pack(color=))",
 				type: "color",
 				defaultValue: "#000000",
-			},
-			{
-				key: "font",
-				label: "Font Family (style=Pack(font_family=))",
-				type: "select",
-				options: [
-					{ label: "System", value: "System" },
-				],
-				defaultValue: "System",
 			},
 			{
 				key: "fontSize",
@@ -432,14 +356,11 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			values: ["Option 1", "Option 2", "Option 3"],
 			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "center",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "System",
 			fontSize: 13,
 		} as any,
 		properties: [
@@ -454,16 +375,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Enabled",
 				type: "boolean",
 				defaultValue: true,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -494,15 +405,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "#000000",
 			},
 			{
-				key: "font",
-				label: "Font Family (style=Pack(font_family=))",
-				type: "select",
-				options: [
-					{ label: "System", value: "System" },
-				],
-				defaultValue: "System",
-			},
-			{
 				key: "fontSize",
 				label: "Font Size",
 				type: "number",
@@ -521,10 +423,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			placeholder: "Enter text...",
 			readonly: false,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -543,16 +443,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Read Only",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -614,10 +504,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			tick_count: 10,
 			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -659,16 +547,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -698,10 +576,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 			step: 1,
 			readonly: false,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -748,16 +624,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: false,
 			},
 			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
-			},
-			{
 				key: "packPadding",
 				label: "Padding",
 				type: "number",
@@ -801,16 +667,14 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 		type: "switch",
 		label: "Switch",
 		icon: "ToggleLeft",
-		defaultSize: { width: 50, height: 30 },
+		defaultSize: { width: 110, height: 30 },
 		defaultProps: {
 			text: "Switch",
 			value: false,
 			enabled: true,
 			// Pack styling
-			packDirection: "ROW",
 			packPadding: 5,
 			packFlex: 0,
-			packAlignment: "center",
 		} as any,
 		properties: [
 			{
@@ -830,16 +694,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Enabled",
 				type: "boolean",
 				defaultValue: true,
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "ROW",
 			},
 			{
 				key: "packPadding",
@@ -867,10 +721,8 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			headings: "Column 1,Column 2,Column 3",
 			// Pack styling
-			packDirection: "COLUMN",
 			packPadding: 5,
 			packFlex: 1,
-			packAlignment: "start",
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -881,16 +733,6 @@ export const togaBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Column Headings (comma-separated)",
 				type: "text",
 				defaultValue: "Column 1,Column 2,Column 3",
-			},
-			{
-				key: "packDirection",
-				label: "Pack Direction",
-				type: "select",
-				options: [
-					{ label: "Row", value: "ROW" },
-					{ label: "Column", value: "COLUMN" },
-				],
-				defaultValue: "COLUMN",
 			},
 			{
 				key: "packPadding",

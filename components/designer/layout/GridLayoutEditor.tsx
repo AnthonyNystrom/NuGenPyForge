@@ -2,6 +2,7 @@
 
 import React from "react";
 import { GridLayout } from "@/lib/types/widget";
+import { NumberField } from "@/components/ui/NumberField";
 
 interface GridLayoutEditorProps {
 	layout: GridLayout;
@@ -14,26 +15,20 @@ export function GridLayoutEditor({ layout, onChange }: GridLayoutEditorProps) {
 			<div className="grid grid-cols-2 gap-2">
 				<div>
 					<label className="text-xs text-foreground-muted">Row</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.row}
-						onChange={(e) =>
-							onChange({ ...layout, row: parseInt(e.target.value) || 0 })
-						}
+						onCommit={(row) => onChange({ ...layout, row: Math.round(row) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
-						min="0"
+						min={0}
 					/>
 				</div>
 				<div>
 					<label className="text-xs text-foreground-muted">Column</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.column}
-						onChange={(e) =>
-							onChange({ ...layout, column: parseInt(e.target.value) || 0 })
-						}
+						onCommit={(column) => onChange({ ...layout, column: Math.round(column) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
-						min="0"
+						min={0}
 					/>
 				</div>
 			</div>
@@ -41,32 +36,20 @@ export function GridLayoutEditor({ layout, onChange }: GridLayoutEditorProps) {
 			<div className="grid grid-cols-2 gap-2">
 				<div>
 					<label className="text-xs text-foreground-muted">Row Span</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.rowspan || 1}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								rowspan: parseInt(e.target.value) || 1,
-							})
-						}
+						onCommit={(rowspan) => onChange({ ...layout, rowspan: Math.round(rowspan) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
-						min="1"
+						min={1}
 					/>
 				</div>
 				<div>
 					<label className="text-xs text-foreground-muted">Column Span</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.columnspan || 1}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								columnspan: parseInt(e.target.value) || 1,
-							})
-						}
+						onCommit={(columnspan) => onChange({ ...layout, columnspan: Math.round(columnspan) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
-						min="1"
+						min={1}
 					/>
 				</div>
 			</div>
@@ -99,30 +82,20 @@ export function GridLayoutEditor({ layout, onChange }: GridLayoutEditorProps) {
 			<div className="grid grid-cols-2 gap-2">
 				<div>
 					<label className="text-xs text-foreground-muted">Pad X</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.padx || 0}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								padx: parseInt(e.target.value) || 0,
-							})
-						}
+						onCommit={(padx) => onChange({ ...layout, padx: Math.round(padx) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
+						min={0}
 					/>
 				</div>
 				<div>
 					<label className="text-xs text-foreground-muted">Pad Y</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.pady || 0}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								pady: parseInt(e.target.value) || 0,
-							})
-						}
+						onCommit={(pady) => onChange({ ...layout, pady: Math.round(pady) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
+						min={0}
 					/>
 				</div>
 			</div>
@@ -130,30 +103,20 @@ export function GridLayoutEditor({ layout, onChange }: GridLayoutEditorProps) {
 			<div className="grid grid-cols-2 gap-2">
 				<div>
 					<label className="text-xs text-foreground-muted">IPad X</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.ipadx || 0}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								ipadx: parseInt(e.target.value) || 0,
-							})
-						}
+						onCommit={(ipadx) => onChange({ ...layout, ipadx: Math.round(ipadx) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
+						min={0}
 					/>
 				</div>
 				<div>
 					<label className="text-xs text-foreground-muted">IPad Y</label>
-					<input
-						type="number"
+					<NumberField
 						value={layout.ipady || 0}
-						onChange={(e) =>
-							onChange({
-								...layout,
-								ipady: parseInt(e.target.value) || 0,
-							})
-						}
+						onCommit={(ipady) => onChange({ ...layout, ipady: Math.round(ipady) })}
 						className="w-full px-2 py-1 bg-surface border border-border rounded text-xs"
+						min={0}
 					/>
 				</div>
 			</div>

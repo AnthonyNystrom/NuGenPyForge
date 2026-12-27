@@ -2,6 +2,7 @@
 
 import React from "react";
 import { useWidgetStore } from "@/lib/stores/widgetStore";
+import { recordHistory } from "@/lib/widgetActions";
 import {
 	AlignHorizontalJustifyStart,
 	AlignHorizontalJustifyEnd,
@@ -35,6 +36,10 @@ export function AlignmentTools() {
 	// Only show when 2+ widgets selected
 	if (selectedIds.length < 2) return null;
 
+	const undoable = (action: () => void) => () => {
+		recordHistory();
+		action();
+	};
 	const canDistribute = selectedIds.length >= 3;
 
 	return (
@@ -43,21 +48,21 @@ export function AlignmentTools() {
 				{/* Alignment section */}
 				<div className="flex items-center gap-1 pr-2 border-r border-border">
 					<button
-						onClick={alignLeft}
+						onClick={undoable(alignLeft)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Left"
 					>
 						<AlignHorizontalJustifyStart className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={alignCenterHorizontal}
+						onClick={undoable(alignCenterHorizontal)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Center Horizontal"
 					>
 						<AlignCenterHorizontal className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={alignRight}
+						onClick={undoable(alignRight)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Right"
 					>
@@ -67,21 +72,21 @@ export function AlignmentTools() {
 
 				<div className="flex items-center gap-1 pr-2 border-r border-border">
 					<button
-						onClick={alignTop}
+						onClick={undoable(alignTop)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Top"
 					>
 						<AlignVerticalJustifyStart className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={alignCenterVertical}
+						onClick={undoable(alignCenterVertical)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Center Vertical"
 					>
 						<AlignCenterVertical className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={alignBottom}
+						onClick={undoable(alignBottom)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Align Bottom"
 					>
@@ -92,7 +97,7 @@ export function AlignmentTools() {
 				{/* Distribution section - only enabled with 3+ widgets */}
 				<div className="flex items-center gap-1 pr-2 border-r border-border">
 					<button
-						onClick={distributeHorizontal}
+						onClick={undoable(distributeHorizontal)}
 						disabled={!canDistribute}
 						className="p-2 hover:bg-surface-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 						title="Distribute Horizontal"
@@ -100,7 +105,7 @@ export function AlignmentTools() {
 						<AlignHorizontalDistributeCenter className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={distributeVertical}
+						onClick={undoable(distributeVertical)}
 						disabled={!canDistribute}
 						className="p-2 hover:bg-surface-hover rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 						title="Distribute Vertical"
@@ -112,21 +117,21 @@ export function AlignmentTools() {
 				{/* Size matching section */}
 				<div className="flex items-center gap-1">
 					<button
-						onClick={matchWidth}
+						onClick={undoable(matchWidth)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Match Width"
 					>
 						<ArrowLeftRight className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={matchHeight}
+						onClick={undoable(matchHeight)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Match Height"
 					>
 						<ArrowUpDown className="w-4 h-4 text-foreground" />
 					</button>
 					<button
-						onClick={matchSize}
+						onClick={undoable(matchSize)}
 						className="p-2 hover:bg-surface-hover rounded transition-colors"
 						title="Match Size"
 					>
@@ -136,7 +141,7 @@ export function AlignmentTools() {
 
 				{/* Selected count */}
 				<div className="pl-2 border-l border-border">
-					<span className="text-xs text-foreground-muted">
+					<span className="text-xs text-foreground-muted whitespace-nowrap">
 						{selectedIds.length} selected
 					</span>
 				</div>

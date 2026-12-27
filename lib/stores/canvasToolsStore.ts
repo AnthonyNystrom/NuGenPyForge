@@ -11,6 +11,7 @@ import {
 	DEFAULT_GRID_SETTINGS,
 	DEFAULT_ZOOM_SETTINGS,
 	DEFAULT_RULER_SETTINGS,
+	ZOOM_LEVELS,
 } from "@/lib/canvasTools";
 
 interface CanvasToolsState {
@@ -124,29 +125,13 @@ export const useCanvasToolsStore = create<CanvasToolsState>()(
 			},
 
 			zoomIn: () => {
-				const currentLevel = get().zoomSettings.level;
-				const ZOOM_LEVELS = [
-					25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300,
-					400,
-				];
-				const currentIndex = ZOOM_LEVELS.findIndex(
-					(level) => level >= currentLevel,
-				);
-				const nextIndex = Math.min(currentIndex + 1, ZOOM_LEVELS.length - 1);
-				get().setZoomLevel(ZOOM_LEVELS[nextIndex]);
+				const { level } = get().zoomSettings;
+				get().setZoomLevel(ZOOM_LEVELS.find((next) => next > level) ?? level);
 			},
 
 			zoomOut: () => {
-				const currentLevel = get().zoomSettings.level;
-				const ZOOM_LEVELS = [
-					25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300,
-					400,
-				];
-				const currentIndex = ZOOM_LEVELS.findIndex(
-					(level) => level >= currentLevel,
-				);
-				const prevIndex = Math.max(currentIndex - 1, 0);
-				get().setZoomLevel(ZOOM_LEVELS[prevIndex]);
+				const { level } = get().zoomSettings;
+				get().setZoomLevel(ZOOM_LEVELS.findLast((next) => next < level) ?? level);
 			},
 
 			zoomToFit: (
@@ -155,27 +140,14 @@ export const useCanvasToolsStore = create<CanvasToolsState>()(
 				viewportWidth: number,
 				viewportHeight: number,
 			) => {
-				const padding = 50;
-				const availableWidth = viewportWidth - padding * 2;
-				const availableHeight = viewportHeight - padding * 2;
-
-				const scaleX = availableWidth / contentWidth;
-				const scaleY = availableHeight / contentHeight;
-
-				const scale = Math.min(scaleX, scaleY);
-				const zoomPercent = Math.round(scale * 100);
-
-				const ZOOM_LEVELS = [
-					25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300,
-					400,
-				];
-				const closestLevel = ZOOM_LEVELS.reduce((prev, curr) => {
-					return Math.abs(curr - zoomPercent) < Math.abs(prev - zoomPercent)
-						? curr
-						: prev;
-				});
-
-				get().setZoomLevel(closestLevel);
+				// Room for the rulers and tool bars around the design
+				const padding = 60;
+				const scale = Math.min(
+					(viewportWidth - padding * 2) / contentWidth,
+					(viewportHeight - padding * 2) / contentHeight,
+				);
+				get().setPan(0, 0);
+				get().setZoomLevel(Math.floor(scale * 100));
 			},
 
 			resetZoom: () => {

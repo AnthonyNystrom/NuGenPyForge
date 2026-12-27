@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { isOn } from "./state";
 
 export function CheckboxPreview({
 	widget,
@@ -25,15 +26,17 @@ export function CheckboxPreview({
 					height: 16,
 					borderRadius: 3,
 					border: "2px solid #3b82f6",
-					backgroundColor: "#3b82f6",
+					backgroundColor: isOn(widget) ? "#3b82f6" : "#ffffff",
 					display: "flex",
 					alignItems: "center",
 					justifyContent: "center",
 					flexShrink: 0,
 				}}>
-				<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="3">
-					<polyline points="20 6 9 17 4 12" />
-				</svg>
+				{isOn(widget) && (
+					<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="3">
+						<polyline points="20 6 9 17 4 12" />
+					</svg>
+				)}
 			</div>
 			{(props.text as string) || "Checkbox"}
 		</div>

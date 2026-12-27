@@ -1,684 +1,329 @@
-import { useFileSystemStore } from "./stores/fileSystemStore";
-import { useProjectStore } from "./stores/projectStore";
-import { useWidgetStore } from "./stores";
-import { useResourceStore } from "./stores/resourceStore";
-import { FormDefinition, ProjectTemplate } from "./types";
-import { generateTkinterCode } from "./generators/tkinter";
-import { generatePyQtCode } from "./generators/pyqt";
-import { generateCustomTkinterCode } from "./generators/customtkinter";
-import { generateTogaCode } from "./generators/toga";
-import { generateWxPythonCode } from "./generators/wxpython";
-import { generateKivyCode } from "./generators/kivy";
+/**
+ * Creates and changes the set of files that make up a project.
+ * Opening, closing and switching whole projects is in projectLifecycle.ts.
+ */
 import { v4 as uuidv4 } from "uuid";
-import { toPyClassName, toPyIdentifier } from "./pythonNames";
+import { generateFormCode } from "./formCodegen";
+import {
+	currentDesign,
+	findProjectNode,
+	formForNode,
+	formJsonPath,
+	getProjectRoot,
+	parseJson,
+	readDesign,
+	writeProjectFile,
+	writeProjectJson,
+	type SavedForm,
+	type SavedProject,
+} from "./projectFiles";
+import { toPyClassName, toPyIdentifier, toPyModuleName } from "./pythonNames";
+import { useFileSystemStore, type FileNode } from "./stores/fileSystemStore";
+import { useProjectStore } from "./stores/projectStore";
+import type { FormDefinition, Framework } from "./types";
+import { isWidgetSupported } from "./widgetCapabilities";
+import { deleteBackup, flushCurrentForm, loadWidgetsFromFileSystem, syncProject } from "./widgetSync";
 
-/**
- * Initialize file system structure for a new project
- * Creates the folder structure with .ngpf folder, MainWindow.ngpf, and main.py
- */
-export function initializeProjectFileSystem(): string {
-	const { createFolder, createFile, openFile } = useFileSystemStore.getState();
-	const { currentProject, setProjectRootId, setForms, setActiveForm } = useProjectStore.getState();
-	const { widgets } = useWidgetStore.getState();
-
-	// Switch the persistence layer to use this project's own IndexedDB so its
-	// files are stored independently of every other project.
-	const { setCurrentProjectId } = require("./fileSystemPersistence");
-	setCurrentProjectId(currentProject.id);
-
-	// Create root project folder
-	const rootId = createFolder(null, currentProject.name || "Untitled Project");
-
-	// Create .ngpf folder for project metadata
-	const ngpfFolderId = createFolder(rootId, ".ngpf");
-
-	// Create initial main form definition
-	const mainForm: FormDefinition = {
+export function newMainForm(canvasSize: { width: number; height: number }): FormDefinition {
+	return {
 		id: uuidv4(),
 		name: "MainWindow",
 		className: "MainWindow",
 		isMain: true,
-		canvasSize: currentProject.canvasSize,
+		canvasSize,
 		pyFileName: "main.py",
 	};
-
-	// Save project metadata with form registry to project.json
-	const projectData = {
-		name: currentProject.name,
-		framework: currentProject.framework,
-		icon: currentProject.icon,
-		forms: [
-			{
-				id: mainForm.id,
-				name: mainForm.name,
-				className: mainForm.className,
-				isMain: mainForm.isMain,
-				canvasSize: mainForm.canvasSize,
-				pyFileName: mainForm.pyFileName,
-			},
-		],
-	};
-
-	createFile(
-		ngpfFolderId,
-		"project.json",
-		JSON.stringify(projectData, null, 2),
-	);
-
-	// Save form-specific widget data
-	createFile(
-		ngpfFolderId,
-		"MainWindow.json",
-		JSON.stringify(
-			{ widgets: widgets, canvasSize: mainForm.canvasSize },
-			null,
-			2,
-		),
-	);
-
-	// Create MainWindow.ngpf file to open the visual designer canvas
-	const designerFileId = createFile(
-		rootId,
-		"MainWindow.ngpf",
-		"", // Empty content - this file just triggers Canvas rendering
-	);
-
-	// Generate and save main.py
-	const generatedCode = generateCode(currentProject.framework, widgets, {
-		className: "MainWindow",
-		windowTitle: currentProject.name,
-		windowSize: currentProject.canvasSize,
-		includeComments: true,
-		icon: currentProject.icon,
-		isMainForm: true,
-	});
-
-	const mainPyId = createFile(rootId, "main.py", generatedCode);
-
-	// Link project to file system
-	setProjectRootId(rootId);
-
-	// Set up forms in project store
-	setForms([mainForm]);
-	setActiveForm(mainForm.id);
-
-	// Open main.py first, then MainWindow.ngpf so it becomes the active tab
-	openFile(mainPyId);
-	openFile(designerFileId);
-
-	return rootId;
 }
 
 /**
- * Restore file system structure when reopening an existing project.
- *
- * Unlike initializeProjectFileSystem() — which always creates a single fresh
- * "MainWindow" form with a new UUID — this function rebuilds the in-memory
- * file system for ALL forms that were saved in the project snapshot.
- * ngpfData (per-form widget JSON captured at save time) is injected directly
- * into each form's .ngpf/<FormName>.json file so Canvas loads widgets correctly.
- *
- * Falls back to initializeProjectFileSystem() if the project has no forms
- * (legacy projects from before multi-form support).
+ * Create every file of the current project from its designs, and open the main
+ * form. The file system must be empty; `designs` is keyed by form name.
  */
-/**
- * Load a multi-form project template into the current project.
- *
- * Sets up the project's forms list, then delegates to restoreProjectFileSystem
- * to create all the file system entries (per-form .json, .py, .ngpf).
- *
- * Each form in the template gets fresh UUIDs so multiple instances can coexist.
- * Returns the new root folder ID, or null if the template has no forms.
- */
-export function loadMultiFormTemplate(template: ProjectTemplate): string | null {
-	if (!template.forms || template.forms.length === 0) return null;
+export function createProjectFiles(
+	forms: FormDefinition[],
+	designs: Record<string, SavedForm> = {},
+): void {
+	const { setForms, setActiveForm, setProjectRootId } = useProjectStore.getState();
+	const { createFolder, openFile } = useFileSystemStore.getState();
 
-	const { setForms, setActiveForm, updateFramework } = useProjectStore.getState();
+	const sized = forms.map((form) => ({
+		...form,
+		canvasSize: designs[form.name]?.canvasSize ?? form.canvasSize,
+	}));
+	setForms(sized);
+	const { currentProject } = useProjectStore.getState();
+	setProjectRootId(
+		createFolder(null, currentProject.name.replace(/[\\/]/g, "-") || "Untitled Project"),
+	);
 
-	// Apply framework first so generated code uses the right framework
-	updateFramework(template.framework);
-
-	// Generate fresh IDs for forms and widgets so the template can be loaded
-	// multiple times without ID collisions.
-	const freshForms: FormDefinition[] = [];
-	const ngpfData: Record<string, string> = {};
-
-	for (const fw of template.forms) {
-		const newForm: FormDefinition = {
-			...fw.form,
-			id: uuidv4(),
-		};
-		freshForms.push(newForm);
-
-		const freshWidgets = fw.widgets.map((w) => ({
-			...w,
-			id: uuidv4(),
-		}));
-		ngpfData[newForm.name] = JSON.stringify(
-			{ widgets: freshWidgets, canvasSize: newForm.canvasSize },
-			null,
-			2,
-		);
+	const tabs: string[] = [];
+	for (const form of sized) {
+		const widgets = currentDesign(designs[form.name]?.widgets ?? []);
+		writeProjectFile(formJsonPath(form), JSON.stringify({ widgets, canvasSize: form.canvasSize }, null, 2));
+		const moduleId = writeProjectFile(form.pyFileName, generateFormCode(currentProject, form, widgets));
+		const designerId = writeProjectFile(`${form.name}.ngpf`, "");
+		if (form.isMain && moduleId && designerId) tabs.push(moduleId, designerId);
 	}
+	writeProjectJson();
 
-	// Register forms in the project store BEFORE restoring file system,
-	// because restoreProjectFileSystem reads currentProject.forms.
-	setForms(freshForms);
-	const mainForm = freshForms.find((f) => f.isMain) || freshForms[0];
-	setActiveForm(mainForm.id);
-
-	return restoreProjectFileSystem(ngpfData);
+	setActiveForm((sized.find((f) => f.isMain) ?? sized[0]).id);
+	tabs.forEach(openFile); // the designer opens last, so it is the visible tab
 }
 
-export function restoreProjectFileSystem(
-	ngpfData: Record<string, string>,
-): string {
-	const { createFolder, createFile, openFile } = useFileSystemStore.getState();
-	const { currentProject, setProjectRootId } = useProjectStore.getState();
+/** Fill in whatever a project is missing, including the form registry of pre-multi-form projects. */
+export function repairProjectFiles(): void {
+	const { currentProject, setForms, setActiveForm } = useProjectStore.getState();
+	const saved = parseJson<SavedProject>(findProjectNode(".ngpf/project.json")?.content);
 
-	// Switch the persistence layer to this project's own IndexedDB.
-	// eslint-disable-next-line @typescript-eslint/no-require-imports
-	const { setCurrentProjectId } = require("./fileSystemPersistence");
-	setCurrentProjectId(currentProject.id);
-
-	const forms = currentProject.forms || [];
-
-	// Legacy project with no forms — fall back to fresh initialization.
+	let forms = currentProject.forms ?? [];
 	if (forms.length === 0) {
-		return initializeProjectFileSystem();
+		const main = newMainForm(saved?.canvasSize ?? currentProject.canvasSize);
+		forms = [main];
+		const oldDesigner = findProjectNode("Designer.ngpf");
+		if (oldDesigner) useFileSystemStore.getState().renameNode(oldDesigner.id, "MainWindow.ngpf");
+		if (saved?.widgets && !findProjectNode(formJsonPath(main))) {
+			writeProjectFile(formJsonPath(main), JSON.stringify({ widgets: saved.widgets, canvasSize: main.canvasSize }, null, 2));
+		}
+		setForms(forms);
 	}
-
-	// Create root project folder
-	const rootId = createFolder(null, currentProject.name || "Untitled Project");
-
-	// Create .ngpf metadata folder
-	const ngpfFolderId = createFolder(rootId, ".ngpf");
-
-	// Write project.json with the full, preserved forms registry
-	const projectData = {
-		name: currentProject.name,
-		framework: currentProject.framework,
-		icon: currentProject.icon,
-		forms: forms.map((f) => ({
-			id: f.id,
-			name: f.name,
-			className: f.className,
-			isMain: f.isMain,
-			canvasSize: f.canvasSize,
-			pyFileName: f.pyFileName,
-		})),
-	};
-	createFile(ngpfFolderId, "project.json", JSON.stringify(projectData, null, 2));
-
-	let mainDesignerFileId: string | null = null;
-	let mainPyFileId: string | null = null;
 
 	for (const form of forms) {
-		// Form-specific widget JSON — use saved ngpfData when available
-		const savedFormData = ngpfData[form.name];
-		const formJsonContent = savedFormData
-			?? JSON.stringify({ widgets: [], canvasSize: form.canvasSize }, null, 2);
-		createFile(ngpfFolderId, `${form.name}.json`, formJsonContent);
-
-		// Parse widgets for code generation (generates .py with correct content)
-		let formWidgets: any[] = [];
-		if (savedFormData) {
-			try {
-				const parsed = JSON.parse(savedFormData);
-				formWidgets = parsed.widgets || [];
-			} catch { /* use empty widgets */ }
+		if (!findProjectNode(`${form.name}.ngpf`)) writeProjectFile(`${form.name}.ngpf`, "");
+		if (!findProjectNode(formJsonPath(form))) {
+			writeProjectFile(formJsonPath(form), JSON.stringify({ widgets: [], canvasSize: form.canvasSize }, null, 2));
 		}
-
-		const generatedCode = generateCode(currentProject.framework, formWidgets, {
-			className: form.className,
-			windowTitle: form.name,
-			windowSize: form.canvasSize,
-			includeComments: true,
-			icon: form.isMain ? currentProject.icon : undefined,
-			isMainForm: form.isMain,
-		});
-		const pyFileId = createFile(rootId, form.pyFileName, generatedCode);
-
-		// .ngpf trigger file (opens the visual designer tab for this form)
-		const ngpfFileId = createFile(rootId, `${form.name}.ngpf`, "");
-
-		if (form.isMain) {
-			mainDesignerFileId = ngpfFileId;
-			mainPyFileId = pyFileId;
+		if (!findProjectNode(form.pyFileName)) {
+			writeProjectFile(form.pyFileName, generateFormCode({ ...currentProject, forms }, form, designOf(form)));
 		}
 	}
 
-	// Link project to file system store
-	setProjectRootId(rootId);
-
-	// Open tabs: main .py first, then main designer so the canvas is active
-	if (mainPyFileId) openFile(mainPyFileId);
-	if (mainDesignerFileId) openFile(mainDesignerFileId);
-
-	return rootId;
+	const { activeFormId } = useProjectStore.getState();
+	if (!forms.some((f) => f.id === activeFormId)) {
+		setActiveForm((forms.find((f) => f.isMain) ?? forms[0]).id);
+	}
 }
 
-/**
- * Check if project has a file system structure
- */
-export function hasProjectFileSystem(): boolean {
-	const { projectRootId } = useProjectStore.getState();
+// ── Forms ───────────────────────────────────────────────────────────────────
+
+const RESERVED_CHARACTERS = /[\\/:*?"<>|]/;
+
+/** Why `name` can't be used for a file or folder in `parentId`, or null if it can. */
+export function nameProblem(parentId: string, name: string, ignoreId?: string): string | null {
 	const { nodes } = useFileSystemStore.getState();
-
-	return Boolean(projectRootId && nodes[projectRootId]);
+	if (!name || name === "." || name === "..") return "Please enter a name.";
+	if (RESERVED_CHARACTERS.test(name)) return 'Names can\'t contain \\ / : * ? " < > or |.';
+	const taken = (nodes[parentId]?.children ?? []).some(
+		(id) => id !== ignoreId && nodes[id]?.name.toLowerCase() === name.toLowerCase(),
+	);
+	return taken ? `"${name}" already exists here.` : null;
 }
 
-/**
- * Ensure form files exist in the project
- * Handles migration from old Designer.ngpf format to multi-form format
- */
-export function ensureFormFiles(): string | null {
-	const { projectRootId, currentProject } = useProjectStore.getState();
-	const { nodes, createFile, findNodeByPath, openFile, renameNode } =
-		useFileSystemStore.getState();
-
-	if (!projectRootId || !nodes[projectRootId]) return null;
-
-	const rootNode = nodes[projectRootId];
-	const forms = currentProject.forms || [];
-
-	// Check if migration from old format is needed
-	if (forms.length === 0) {
-		migrateToMultiForm();
-		return null;
-	}
-
-	// Ensure all form files exist
-	for (const form of forms) {
-		const ngpfPath = `${rootNode.path}/${form.name}.ngpf`;
-		const ngpfNode = findNodeByPath(ngpfPath);
-
-		if (!ngpfNode) {
-			const ngpfFileId = createFile(projectRootId, `${form.name}.ngpf`, "");
-			if (form.isMain) {
-				openFile(ngpfFileId);
-			}
-		}
-
-		// Ensure form JSON exists
-		const ngpfFolderPath = `${rootNode.path}/.ngpf`;
-		const ngpfFolder = findNodeByPath(ngpfFolderPath);
-		if (ngpfFolder) {
-			const formJsonPath = `${rootNode.path}/.ngpf/${form.name}.json`;
-			const formJsonNode = findNodeByPath(formJsonPath);
-			if (!formJsonNode) {
-				createFile(
-					ngpfFolder.id,
-					`${form.name}.json`,
-					JSON.stringify({ widgets: [], canvasSize: form.canvasSize }, null, 2),
-				);
-			}
-		}
-	}
-
-	// Ensure active form is set
-	if (!useProjectStore.getState().activeFormId) {
-		const mainForm = forms.find((f) => f.isMain);
-		if (mainForm) {
-			useProjectStore.getState().setActiveForm(mainForm.id);
-		}
-	}
-
-	return null;
-}
-
-// Keep old name as alias for backwards compatibility with any call sites
-export const ensureDesignerFile = ensureFormFiles;
-
-/**
- * Migrate from old single-form format (Designer.ngpf + project.json with widgets)
- * to new multi-form format (MainWindow.ngpf + per-form JSON files)
- */
-export function migrateToMultiForm(): void {
-	const { projectRootId, currentProject, setForms, setActiveForm } = useProjectStore.getState();
-	const { nodes, createFile, findNodeByPath, updateFileContent, renameNode, openFile } =
-		useFileSystemStore.getState();
-
-	if (!projectRootId || !nodes[projectRootId]) return;
-
-	const rootNode = nodes[projectRootId];
-
-	// Read old project.json to get widgets
-	const projectJsonPath = `${rootNode.path}/.ngpf/project.json`;
-	const projectJsonNode = findNodeByPath(projectJsonPath);
-
-	let oldWidgets: any[] = [];
-	let oldCanvasSize = currentProject.canvasSize || { width: 800, height: 600 };
-	let oldIcon = currentProject.icon;
-
-	if (projectJsonNode?.content) {
-		try {
-			const oldData = JSON.parse(projectJsonNode.content);
-			// If it already has forms array, it's already migrated
-			if (oldData.forms && Array.isArray(oldData.forms) && oldData.forms.length > 0) {
-				// Already multi-form format, just set up the store
-				setForms(oldData.forms);
-				const mainForm = oldData.forms.find((f: FormDefinition) => f.isMain) || oldData.forms[0];
-				setActiveForm(mainForm.id);
-				return;
-			}
-			oldWidgets = oldData.widgets || [];
-			if (oldData.canvasSize) oldCanvasSize = oldData.canvasSize;
-			if (oldData.icon !== undefined) oldIcon = oldData.icon;
-		} catch { /* empty */ }
-	}
-
-	// Create main form definition
-	const mainForm: FormDefinition = {
-		id: uuidv4(),
-		name: "MainWindow",
-		className: "MainWindow",
-		isMain: true,
-		canvasSize: oldCanvasSize,
-		pyFileName: "main.py",
-	};
-
-	// Check for old Designer.ngpf and rename to MainWindow.ngpf
-	const oldDesignerPath = `${rootNode.path}/Designer.ngpf`;
-	const oldDesignerNode = findNodeByPath(oldDesignerPath);
-
-	if (oldDesignerNode) {
-		renameNode(oldDesignerNode.id, "MainWindow.ngpf");
-	} else {
-		// Check if MainWindow.ngpf already exists
-		const newDesignerPath = `${rootNode.path}/MainWindow.ngpf`;
-		const newDesignerNode = findNodeByPath(newDesignerPath);
-		if (!newDesignerNode) {
-			const fileId = createFile(projectRootId, "MainWindow.ngpf", "");
-			openFile(fileId);
-		}
-	}
-
-	// Create form-specific JSON
-	const ngpfFolderPath = `${rootNode.path}/.ngpf`;
-	const ngpfFolder = findNodeByPath(ngpfFolderPath);
-	if (ngpfFolder) {
-		const formJsonPath = `${rootNode.path}/.ngpf/MainWindow.json`;
-		const formJsonNode = findNodeByPath(formJsonPath);
-		if (!formJsonNode) {
-			createFile(
-				ngpfFolder.id,
-				"MainWindow.json",
-				JSON.stringify({ widgets: oldWidgets, canvasSize: oldCanvasSize }, null, 2),
-			);
-		}
-	}
-
-	// Update project.json with forms registry (remove widgets)
-	if (projectJsonNode) {
-		const newProjectData = {
-			name: currentProject.name,
-			framework: currentProject.framework,
-			icon: oldIcon,
-			forms: [
-				{
-					id: mainForm.id,
-					name: mainForm.name,
-					className: mainForm.className,
-					isMain: mainForm.isMain,
-					canvasSize: mainForm.canvasSize,
-					pyFileName: mainForm.pyFileName,
-				},
-			],
-		};
-		updateFileContent(projectJsonNode.id, JSON.stringify(newProjectData, null, 2));
-	}
-
-	// Update project store
-	setForms([mainForm]);
-	setActiveForm(mainForm.id);
-
-	// Regenerate main.py with new class name
-	const { widgets } = useWidgetStore.getState();
-	const mainPyPath = `${rootNode.path}/main.py`;
-	const mainPyNode = findNodeByPath(mainPyPath);
-	if (mainPyNode) {
-		const generatedCode = generateCode(currentProject.framework, widgets.length > 0 ? widgets : oldWidgets, {
-			className: "MainWindow",
-			windowTitle: currentProject.name,
-			windowSize: oldCanvasSize,
-			includeComments: true,
-			icon: oldIcon,
-			isMainForm: true,
-		});
-		updateFileContent(mainPyNode.id, generatedCode);
-	}
-}
-
-/**
- * Add a new form to the project
- * Creates .ngpf trigger file, form JSON, and .py file
- */
+/** Add a form with its designer tab, design file and Python module. Returns an error message or null. */
 export function addFormToProject(formName: string): string | null {
-	const { projectRootId, currentProject, addForm, setActiveForm } = useProjectStore.getState();
-	const { nodes, createFile, findNodeByPath, openFile } = useFileSystemStore.getState();
+	const root = getProjectRoot();
+	if (!root) return "No project is open.";
+	const { currentProject, addForm } = useProjectStore.getState();
+	const forms = currentProject.forms ?? [];
 
-	if (!projectRootId || !nodes[projectRootId]) return null;
+	const problem = nameProblem(root.id, `${formName}.ngpf`);
+	if (problem) return problem;
+	// "project" would collide with .ngpf/project.json.
+	if (formName.toLowerCase() === "project") return '"project" is reserved. Please pick another name.';
 
-	// Check for duplicate form name
-	const existingForms = currentProject.forms || [];
-	if (existingForms.some((f) => f.name === formName)) {
-		console.warn(`Form "${formName}" already exists in the project.`);
-		return null;
-	}
+	// The display name can be anything; the class and module names must be valid
+	// Python and must not shadow another form or file.
+	const unique = (base: string, taken: (candidate: string) => boolean, separator: string) => {
+		let candidate = base;
+		for (let n = 2; taken(candidate); n++) candidate = `${base}${separator}${n}`;
+		return candidate;
+	};
+	const className = unique(
+		toPyClassName(formName, "Form"),
+		(name) => forms.some((f) => f.className === name),
+		"",
+	);
+	const moduleName = unique(
+		toPyModuleName(formName),
+		(name) => nameProblem(root.id, `${name}.py`) !== null,
+		"_",
+	);
 
-	const rootNode = nodes[projectRootId];
-
-	// Derive a VALID, UNIQUE Python class name + module file name from the
-	// (possibly messy) display name, so the generated `class`, filename, and
-	// cross-form imports all agree and compile.
-	const existingClasses = new Set(existingForms.map((f) => f.className));
-	const existingFiles = new Set(existingForms.map((f) => f.pyFileName));
-	let className = toPyClassName(formName, "Form");
-	for (let n = 2; existingClasses.has(className); n++) className = `${toPyClassName(formName, "Form")}${n}`;
-	let pyBase = toPyIdentifier(formName, "form");
-	let pyFileName = `${pyBase}.py`;
-	for (let n = 2; existingFiles.has(pyFileName); n++) pyFileName = `${pyBase}_${n}.py`;
-
-	// Create FormDefinition
 	const form: FormDefinition = {
 		id: uuidv4(),
 		name: formName,
 		className,
 		isMain: false,
 		canvasSize: { width: 400, height: 300 },
-		pyFileName,
+		pyFileName: `${moduleName}.py`,
 	};
-
-	// Add to project store
+	deleteBackup(currentProject.id, formName); // of an earlier form with this name
 	addForm(form);
-
-	// Create .ngpf trigger file
-	const ngpfFileId = createFile(projectRootId, `${formName}.ngpf`, "");
-
-	// Create form JSON in .ngpf folder
-	const ngpfFolderPath = `${rootNode.path}/.ngpf`;
-	const ngpfFolder = findNodeByPath(ngpfFolderPath);
-	if (ngpfFolder) {
-		createFile(
-			ngpfFolder.id,
-			`${formName}.json`,
-			JSON.stringify({ widgets: [], canvasSize: form.canvasSize }, null, 2),
-		);
-	}
-
-	// Generate empty .py file
-	const code = generateCode(currentProject.framework, [], {
-		className,
-		windowTitle: formName,
-		windowSize: form.canvasSize,
-		includeComments: true,
-		isMainForm: false,
-	});
-	createFile(projectRootId, pyFileName, code);
-
-	// Update project.json
-	updateProjectJson();
-
-	// Open the new form tab
-	openFile(ngpfFileId);
-
-	return ngpfFileId;
+	writeProjectFile(formJsonPath(form), JSON.stringify({ widgets: [], canvasSize: form.canvasSize }, null, 2));
+	writeProjectFile(form.pyFileName, generateFormCode(useProjectStore.getState().currentProject, form, []));
+	const designerId = writeProjectFile(`${formName}.ngpf`, "");
+	syncProject(); // the main form now imports this one
+	if (designerId) useFileSystemStore.getState().openFile(designerId);
+	return null;
 }
 
-/**
- * Delete a form from the project
- * Removes .ngpf trigger file, form JSON, and .py file
- */
-export function deleteFormFromProject(formId: string): boolean {
-	const { currentProject, removeForm } = useProjectStore.getState();
-	const { nodes, findNodeByPath, deleteNode, closeFile } = useFileSystemStore.getState();
-	const { projectRootId } = useProjectStore.getState();
-
-	if (!projectRootId || !nodes[projectRootId]) return false;
-
-	const rootNode = nodes[projectRootId];
-	const forms = currentProject.forms || [];
-	const form = forms.find((f) => f.id === formId);
-
-	if (!form || form.isMain) return false; // Cannot delete main form
-
-	// Close the tab if open
-	const ngpfPath = `${rootNode.path}/${form.name}.ngpf`;
-	const ngpfNode = findNodeByPath(ngpfPath);
-	if (ngpfNode) {
-		closeFile(ngpfNode.id);
-		deleteNode(ngpfNode.id);
+function deleteForm(form: FormDefinition): void {
+	const { removeForm } = useProjectStore.getState();
+	const { deleteNode } = useFileSystemStore.getState();
+	syncProject();
+	removeForm(form.id);
+	for (const path of [`${form.name}.ngpf`, formJsonPath(form), form.pyFileName]) {
+		const node = findProjectNode(path);
+		if (node) deleteNode(node.id);
 	}
-
-	// Delete form JSON
-	const formJsonPath = `${rootNode.path}/.ngpf/${form.name}.json`;
-	const formJsonNode = findNodeByPath(formJsonPath);
-	if (formJsonNode) {
-		deleteNode(formJsonNode.id);
-	}
-
-	// Delete .py file
-	const pyPath = `${rootNode.path}/${form.pyFileName}`;
-	const pyNode = findNodeByPath(pyPath);
-	if (pyNode) {
-		closeFile(pyNode.id);
-		deleteNode(pyNode.id);
-	}
-
-	// Remove from project store
-	removeForm(formId);
-
-	// Update project.json
-	updateProjectJson();
-
-	return true;
+	loadWidgetsFromFileSystem(); // if the deleted form was on the canvas, show the main one
+	syncProject();
 }
 
-/**
- * Update main.py with newly generated code
- */
-export function updateMainPy(code: string): void {
-	const { projectRootId } = useProjectStore.getState();
-	const { nodes, findNodeByPath, updateFileContent } =
-		useFileSystemStore.getState();
+function renameForm(form: FormDefinition, newName: string): string | null {
+	const root = getProjectRoot();
+	const problem = root && nameProblem(root.id, `${newName}.ngpf`, findProjectNode(`${form.name}.ngpf`)?.id);
+	if (problem) return problem;
+	if (newName.toLowerCase() === "project") return '"project" is reserved. Please pick another name.';
 
-	if (!projectRootId) return;
-
-	const rootNode = nodes[projectRootId];
-	if (!rootNode) return;
-
-	const mainPyPath = `${rootNode.path}/main.py`;
-	const mainPyNode = findNodeByPath(mainPyPath);
-
-	if (mainPyNode) {
-		updateFileContent(mainPyNode.id, code);
-	}
+	syncProject(); // save under the old name before the paths change
+	const { renameNode } = useFileSystemStore.getState();
+	const design = findProjectNode(formJsonPath(form));
+	const designer = findProjectNode(`${form.name}.ngpf`);
+	if (design) renameNode(design.id, `${newName}.json`);
+	if (designer) renameNode(designer.id, `${newName}.ngpf`);
+	// The class and module names stay: the user's own code may refer to them.
+	updateForm(form.id, { name: newName });
+	syncProject();
+	return null;
 }
 
+function updateForm(formId: string, changes: Partial<FormDefinition>): void {
+	const { currentProject, setForms } = useProjectStore.getState();
+	setForms((currentProject.forms ?? []).map((f) => (f.id === formId ? { ...f, ...changes } : f)));
+}
+
+// ── Framework ───────────────────────────────────────────────────────────────
+
+const designOf = (form: FormDefinition) => readDesign(form).widgets;
+
+/** Names of the project's widgets that `framework` has no equivalent for. */
+export function unsupportedWidgets(framework: Framework): string[] {
+	flushCurrentForm();
+	return (useProjectStore.getState().currentProject.forms ?? [])
+		.flatMap(designOf)
+		.filter((widget) => !isWidgetSupported(framework, widget.type))
+		.map((widget) => widget.name);
+}
+
+// Merging can leave blank lines in other places than generating does.
+const withoutBlankLines = (code: string) => code.replace(/^\s*\n/gm, "").trimEnd();
+
 /**
- * Update project.json with current form registry and metadata
+ * Generate the project's forms anew for another framework. Hand-written code
+ * talks to the old toolkit and can't be converted, so modules the user has
+ * changed are first saved as a copy. Returns the names of those copies.
  */
-export function updateProjectJson(): void {
-	const { projectRootId, currentProject } = useProjectStore.getState();
-	const { nodes, findNodeByPath, updateFileContent } =
-		useFileSystemStore.getState();
-	const { resources } = useResourceStore.getState();
+export function switchFramework(framework: Framework): string[] {
+	const { currentProject, updateFramework } = useProjectStore.getState();
+	const root = getProjectRoot();
+	if (!root || framework === currentProject.framework) return [];
+	syncProject();
 
-	if (!projectRootId) return;
+	const copies: string[] = [];
+	for (const form of currentProject.forms ?? []) {
+		const code = findProjectNode(form.pyFileName)?.content ?? "";
+		const generated = generateFormCode(currentProject, form, designOf(form));
+		if (withoutBlankLines(code) === withoutBlankLines(generated)) continue;
+		const base = `${form.pyFileName.replace(/\.py$/, "")}_${currentProject.framework}`;
+		let copy = `${base}.py`;
+		for (let n = 2; nameProblem(root.id, copy); n++) copy = `${base}_${n}.py`;
+		writeProjectFile(copy, code);
+		copies.push(copy);
+	}
+	updateFramework(framework);
+	// Emptied, so that syncing writes new modules instead of merging into the old ones.
+	for (const form of currentProject.forms ?? []) writeProjectFile(form.pyFileName, "");
+	syncProject();
+	return copies;
+}
 
-	const rootNode = nodes[projectRootId];
-	if (!rootNode) return;
+// ── Explorer actions ────────────────────────────────────────────────────────
 
-	const projectJsonPath = `${rootNode.path}/.ngpf/project.json`;
-	const projectJsonNode = findNodeByPath(projectJsonPath);
+function isDesignData(node: FileNode): boolean {
+	const root = getProjectRoot();
+	return Boolean(root && (node.id === root.id || `${node.path}/`.startsWith(`${root.path}/.ngpf/`)));
+}
 
-	if (projectJsonNode) {
-		const forms = currentProject.forms || [];
-
-		const projectData: Record<string, unknown> = {
-			name: currentProject.name,
-			framework: currentProject.framework,
-			icon: currentProject.icon,
-			forms: forms.map((f) => ({
-				id: f.id,
-				name: f.name,
-				className: f.className,
-				isMain: f.isMain,
-				canvasSize: f.canvasSize,
-				pyFileName: f.pyFileName,
-			})),
-			resources: resources.map((r) => ({
-				id: r.id,
-				name: r.name,
-				type: r.type,
-				path: r.path,
-				mimeType: r.mimeType,
-				size: r.size,
-			})),
+/** What deleting a node would do, in words for a confirmation, or why it isn't possible. */
+export function describeDeletion(node: FileNode): { question: string } | { problem: string } {
+	if (node.id === getProjectRoot()?.id) return { problem: "The project folder can't be deleted here." };
+	if (isDesignData(node)) return { problem: "The .ngpf folder holds your form designs and can't be deleted." };
+	const form = formForNode(node);
+	if (form?.isMain) return { problem: "The main form can't be deleted." };
+	if (form) {
+		return {
+			question: `Delete the form "${form.name}"? This removes its design and ${form.pyFileName}, including code you wrote there.`,
 		};
-
-		updateFileContent(projectJsonNode.id, JSON.stringify(projectData, null, 2));
 	}
+	return {
+		question:
+			node.type === "folder"
+				? `Delete folder "${node.name}" and all its contents?`
+				: `Delete file "${node.name}"?`,
+	};
 }
 
-/**
- * Generate code based on framework
- */
-function generateCode(
-	framework: string,
-	widgets: any[],
-	options: any,
-): string {
-	// Auto-inject siblingForms so the MAIN form can import secondary forms.
-	// Secondary forms do NOT import other forms — they are called by main.
-	// This is one-way to prevent circular imports.
-	if (!options.siblingForms && options.isMainForm !== false) {
-		const { currentProject } = useProjectStore.getState();
-		const forms = currentProject.forms || [];
-		if (forms.length > 1) {
-			options.siblingForms = forms
-				.filter((f: any) => f.className !== options.className)
-				.map((f: any) => ({ className: f.className, pyFileName: f.pyFileName }));
+export function deleteProjectNode(node: FileNode): void {
+	const form = formForNode(node);
+	if (form && !form.isMain) deleteForm(form);
+	else if (!form) useFileSystemStore.getState().deleteNode(node.id);
+}
+
+/** Rename a file, folder, form or the project itself. Returns an error message or null. */
+export function renameProjectNode(node: FileNode, newName: string): string | null {
+	if (newName === node.name) return null;
+	if (!node.parentId) {
+		if (RESERVED_CHARACTERS.test(newName)) return 'Names can\'t contain \\ / : * ? " < > or |.';
+		useProjectStore.getState().updateProjectName(newName);
+		return null;
+	}
+	if (isDesignData(node)) return "The .ngpf folder holds your form designs and can't be renamed.";
+
+	const form = formForNode(node);
+	if (form && node.name.endsWith(".ngpf")) return renameForm(form, newName.replace(/\.ngpf$/i, ""));
+
+	const problem = nameProblem(node.parentId, newName, node.id);
+	if (problem) return problem;
+	if (form) {
+		if (form.isMain) return "main.py is the file Run starts, so it can't be renamed.";
+		const moduleName = newName.replace(/\.py$/, "");
+		if (!newName.endsWith(".py") || toPyIdentifier(moduleName, "") !== moduleName) {
+			return "A form's module needs a valid Python name ending in .py.";
 		}
+		syncProject();
+		useFileSystemStore.getState().renameNode(node.id, newName);
+		updateForm(form.id, { pyFileName: newName });
+		syncProject();
+		return null;
 	}
-	switch (framework) {
-		case "tkinter":
-			return generateTkinterCode(widgets, options);
-		case "pyqt":
-			return generatePyQtCode(widgets, options);
-		case "customtkinter":
-			return generateCustomTkinterCode(widgets, options);
-		case "toga":
-			return generateTogaCode(widgets, options);
-		case "wxpython":
-			return generateWxPythonCode(widgets, options);
-		case "kivy":
-			return generateKivyCode(widgets, options);
-		default:
-			return "# Select a framework to generate code";
-	}
+	useFileSystemStore.getState().renameNode(node.id, newName);
+	return null;
 }
+
+export function duplicateProjectFile(node: FileNode): void {
+	if (node.type !== "file" || !node.parentId) return;
+	const dot = node.name.lastIndexOf(".");
+	const base = dot > 0 ? node.name.slice(0, dot) : node.name;
+	const extension = dot > 0 ? node.name.slice(dot) : "";
+	let name = `${base}_copy${extension}`;
+	for (let n = 2; nameProblem(node.parentId, name); n++) name = `${base}_copy_${n}${extension}`;
+
+	const { createBinaryFile, createFile } = useFileSystemStore.getState();
+	if (node.isBinary) createBinaryFile(node.parentId, name, node.binaryContent ?? "");
+	else createFile(node.parentId, name, node.content);
+}
+
+// ── Running ─────────────────────────────────────────────────────────────────
 
 /**
  * Gather all project files for multi-file execution
@@ -686,6 +331,7 @@ function generateCode(
  * Binary files include isBinary flag and base64 data URL as content
  */
 export function gatherProjectFiles(): Array<{ path: string; content: string; isBinary?: boolean }> {
+	flushCurrentForm(); // include edits still waiting for the sync debounce
 	const { projectRootId } = useProjectStore.getState();
 	const { nodes } = useFileSystemStore.getState();
 

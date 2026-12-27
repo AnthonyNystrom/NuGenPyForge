@@ -264,7 +264,7 @@ export function randomProject(
 		let className = toPyClassName(displayName, "Form");
 		for (let n = 2; usedClasses.has(className); n++) className = `${toPyClassName(displayName, "Form")}${n}`;
 		usedClasses.add(className);
-		let base = toPyIdentifier(displayName, "form");
+		const base = toPyIdentifier(displayName, "form");
 		let pyFileName = `${base}.py`;
 		for (let n = 2; usedFiles.has(pyFileName); n++) pyFileName = `${base}_${n}.py`;
 		usedFiles.add(pyFileName);

@@ -1,4 +1,5 @@
 import React from "react";
+import { list } from "@/lib/generators/values";
 import { Widget } from "@/lib/types/widget";
 
 export function ComboboxPreview({
@@ -9,10 +10,7 @@ export function ComboboxPreview({
 	commonStyle: React.CSSProperties;
 }) {
 	const props = widget.props;
-	const displayValue =
-		Array.isArray(props.values) && props.values.length > 0
-			? props.values[0]
-			: "Option 1";
+	const displayValue = props.text || list(props.values, "Option 1")[0];
 	return (
 		<div
 			style={{

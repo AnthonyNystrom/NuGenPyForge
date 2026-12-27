@@ -3,6 +3,8 @@ import { execSync, execFileSync } from "child_process";
 import { existsSync, readdirSync } from "fs";
 import path from "path";
 import os from "os";
+import { getSafeEnv } from "@/lib/safeEnv";
+import { getFullShellPath } from "@/lib/shellPath";
 
 interface PythonEnvironment {
 	name: string;
@@ -16,6 +18,7 @@ function getPythonVersion(pythonPath: string): string {
 		return execFileSync(pythonPath, ["--version"], {
 			encoding: "utf-8",
 			timeout: 5000,
+			env: getSafeEnv(),
 		}).trim();
 	} catch {
 		return "";
@@ -33,82 +36,13 @@ function getPythonBinPath(envPath: string): string {
 	return `${envPath}/bin/python`;
 }
 
-/**
- * Build an exec options object with the user's full login shell PATH.
- *
- * Packaged Electron apps (and their child Next.js servers) don't inherit the
- * user's interactive shell environment — conda, pyenv, Homebrew, etc. are not
- * on the PATH.  Running the command through a login shell (`-l`) or interactive
- * shell (`-i`) sources ~/.zshrc / ~/.bashrc and restores the full PATH.
- */
-function shellExecOpts(timeout = 10_000): { encoding: BufferEncoding; timeout: number; shell: string | undefined; env: NodeJS.ProcessEnv } {
-	const fullPath = getFullShellPath();
+/** Lookups run with the user's own PATH, but without the server's secrets. */
+function shellExecOpts(timeout = 10_000) {
 	return {
-		encoding: "utf-8" as BufferEncoding,
+		encoding: "utf-8" as const,
 		timeout,
-		shell: undefined,
-		env: { ...process.env, PATH: fullPath },
+		env: getSafeEnv({ PATH: getFullShellPath() }),
 	};
-}
-
-/** Cache the resolved PATH so we only shell out once per process. */
-let _cachedPath: string | null = null;
-
-function getFullShellPath(): string {
-	if (_cachedPath) return _cachedPath;
-
-	const currentPath = process.env.PATH || "";
-
-	if (isWindows()) {
-		_cachedPath = currentPath;
-		return _cachedPath;
-	}
-
-	// Ask the user's default login shell for its PATH.
-	// Prefer bash over zsh as fallback — bash is available on virtually all Unix
-	// systems, while zsh may not be installed on Linux.
-	const userShell = process.env.SHELL || "/bin/bash";
-	try {
-		const shellPath = execSync(
-			`${userShell} -ilc 'echo "__PATH__=$PATH"'`,
-			{ encoding: "utf-8", timeout: 5000 },
-		);
-		const match = shellPath.match(/__PATH__=(.+)/);
-		if (match) {
-			_cachedPath = match[1].trim();
-			return _cachedPath;
-		}
-	} catch {
-		// Fall through to manual augmentation
-	}
-
-	// Fallback: manually append common tool locations that GUI apps miss.
-	const home = os.homedir();
-	const extras = [
-		`${home}/miniconda3/bin`,
-		`${home}/anaconda3/bin`,
-		`${home}/miniforge3/bin`,
-		`${home}/mambaforge/bin`,
-		`${home}/.conda/bin`,
-		`${home}/.pyenv/shims`,
-		`${home}/.pyenv/bin`,
-		`${home}/.local/bin`,
-		"/usr/local/bin",
-	];
-
-	// macOS-specific paths
-	if (process.platform === "darwin") {
-		extras.push("/opt/homebrew/bin");
-	}
-
-	// Linux-specific paths
-	if (process.platform === "linux") {
-		extras.push("/snap/bin");
-		extras.push("/usr/bin");
-	}
-
-	_cachedPath = [...extras, ...currentPath.split(":")].join(":");
-	return _cachedPath;
 }
 
 /**
@@ -209,6 +143,17 @@ export async function GET(request: NextRequest) {
 			version,
 		});
 	};
+
+	// The virtual environment this server was started in
+	const activeVenv = process.env.VIRTUAL_ENV;
+	if (activeVenv) {
+		const pythonBin = path.join(activeVenv, isWindows() ? "Scripts\\python.exe" : "bin/python");
+		const version = existsSync(pythonBin) && getPythonVersion(pythonBin);
+		if (version) {
+			seenPaths.add(pythonBin);
+			environments.push({ name: `${path.basename(activeVenv)} (venv)`, path: pythonBin, source: "venv", version });
+		}
+	}
 
 	// 1. Detect conda environments via `conda env list`
 	try {

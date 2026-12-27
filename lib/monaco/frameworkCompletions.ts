@@ -1164,7 +1164,8 @@ const togaBox: MethodCompletion[] = [
 const togaTreeview: MethodCompletion[] = [
 	{ label: "data", type: "property", detail: "data — Tree data source" },
 	{ label: "headings", type: "property", detail: "headings — Column headings list" },
-	{ label: "accessors", type: "property", detail: "accessors — Column data accessors" },
+	{ label: "columns", type: "property", detail: "columns — The columns (Toga 0.6 and later)" },
+	{ label: "accessors", type: "property", detail: "accessors — Attribute name of each column (up to Toga 0.5)" },
 	{ label: "on_select", type: "property", detail: "on_select — Callback when selection changes" },
 	{ label: "on_activate", type: "property", detail: "on_activate — Callback on row double-click" },
 	{ label: "selection", type: "property", detail: "selection — Currently selected row(s)" },
@@ -1173,7 +1174,8 @@ const togaTreeview: MethodCompletion[] = [
 const togaTable: MethodCompletion[] = [
 	{ label: "data", type: "property", detail: "data — Table data source (list of dicts/objects)" },
 	{ label: "headings", type: "property", detail: "headings — Column headings list" },
-	{ label: "accessors", type: "property", detail: "accessors — Column data accessors" },
+	{ label: "columns", type: "property", detail: "columns — The columns (Toga 0.6 and later)" },
+	{ label: "accessors", type: "property", detail: "accessors — Attribute name of each column (up to Toga 0.5)" },
 	{ label: "on_select", type: "property", detail: "on_select — Callback when selection changes" },
 	{ label: "on_activate", type: "property", detail: "on_activate — Callback on row double-click" },
 	{ label: "selection", type: "property", detail: "selection — Currently selected row(s)" },
@@ -1608,7 +1610,7 @@ const wxpythonCompletions: Record<string, MethodCompletion[]> = {
 const allCompletions: Record<string, Record<string, MethodCompletion[]>> = {
 	tkinter: tkinterCompletions,
 	customtkinter: customtkinterCompletions,
-	pyqt5: pyqtCompletions,
+	pyqt: pyqtCompletions,
 	kivy: kivyCompletions,
 	toga: togaCompletions,
 	wxpython: wxpythonCompletions,
@@ -1621,7 +1623,7 @@ const allCompletions: Record<string, Record<string, MethodCompletion[]>> = {
 const commonCompletions: Record<string, MethodCompletion[]> = {
 	tkinter: [...tkCommon, ...tkCommonProps],
 	customtkinter: [...ctkCommon, ...ctkCommonProps],
-	pyqt5: pyqtCommon,
+	pyqt: pyqtCommon,
 	kivy: kivyCommon,
 	toga: togaCommon,
 	wxpython: wxCommon,

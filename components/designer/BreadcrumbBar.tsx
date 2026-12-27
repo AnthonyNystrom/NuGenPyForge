@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
 import { useProjectStore } from "@/lib/stores/projectStore";
+import { getRelativePath } from "@/lib/fileSystemAccess";
 
 interface BreadcrumbSegment {
 	id: string;
@@ -19,7 +20,7 @@ interface BreadcrumbSegment {
 
 export function BreadcrumbBar() {
 	const { activeFileId, nodes, openFile } = useFileSystemStore();
-	const { directoryHandle } = useProjectStore();
+	const directoryName = useProjectStore((s) => s.directoryName);
 	const [copied, setCopied] = useState(false);
 
 	const segments = useMemo(() => {
@@ -36,8 +37,8 @@ export function BreadcrumbBar() {
 	if (segments.length === 0) return null;
 
 	const virtualPath = activeFileId ? nodes[activeFileId]?.path || "" : "";
-	const fullPath = directoryHandle
-		? `${directoryHandle.name}/${virtualPath}`
+	const fullPath = directoryName
+		? `${directoryName}/${getRelativePath(virtualPath)}`
 		: virtualPath;
 
 	const handleSegmentClick = (segment: BreadcrumbSegment) => {
@@ -55,11 +56,11 @@ export function BreadcrumbBar() {
 	return (
 		<div className="flex items-center px-3 py-1 bg-background border-b border-border text-xs overflow-hidden shrink-0">
 			{/* Disk indicator */}
-			{directoryHandle && (
+			{directoryName && (
 				<>
 					<HardDrive className="w-3 h-3 text-foreground-muted shrink-0 mr-1" />
 					<span className="text-foreground-muted truncate max-w-[120px] mr-1.5">
-						{directoryHandle.name}
+						{directoryName}
 					</span>
 					<span className="text-foreground-muted mr-1.5 shrink-0">|</span>
 				</>

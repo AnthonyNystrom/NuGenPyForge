@@ -1,5 +1,4 @@
 export { DocsModal } from "./DocsModal";
-export { TemplateModal } from "./TemplateModal";
 export { ProjectSettingsModal } from "./ProjectSettingsModal";
 export { LLMSettingsModal } from "./LLMSettingsModal";
 export { MissingDependencyModal } from "./MissingDependencyModal";

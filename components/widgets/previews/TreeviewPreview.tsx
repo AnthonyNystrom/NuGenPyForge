@@ -1,4 +1,5 @@
 import React from "react";
+import { list } from "@/lib/generators/values";
 import { Widget } from "@/lib/types/widget";
 
 export function TreeviewPreview({
@@ -9,15 +10,14 @@ export function TreeviewPreview({
 	commonStyle: React.CSSProperties;
 }) {
 	const props = widget.props;
-	const cols = ((props.columns as string) || "Name,Value,Type")
-		.split(",")
-		.map((s) => s.trim());
+	const cols = list(props.headings ?? props.columns, "Name,Value,Type");
 	return (
 		<div
 			style={{
 				width: "100%",
 				height: "100%",
 				backgroundColor: (props.bgColor as string) || "#ffffff",
+				color: (props.fgColor as string) || "#000000",
 				border: `${props.borderWidth || 1}px solid ${(props.borderColor as string) || "#d1d5db"}`,
 				borderRadius: 4,
 				overflow: "hidden",
@@ -29,7 +29,7 @@ export function TreeviewPreview({
 					style={{
 						display: "flex",
 						borderBottom: "1px solid #d1d5db",
-						backgroundColor: "#f9fafb",
+						backgroundColor: "rgba(128, 128, 128, 0.15)",
 					}}>
 					{cols.map((col, i) => (
 						<span

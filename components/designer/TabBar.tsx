@@ -131,12 +131,11 @@ export function TabBar() {
 	return (
 		<>
 			<div className="flex items-center bg-surface border-b border-border overflow-x-auto scrollbar-thin">
-				{openFileIds.map((fileId, index) => {
+				{openFileIds.map((fileId) => {
 					const node = nodes[fileId];
 					if (!node) return null;
 
 					const isActive = fileId === activeFileId;
-					const isDesignerTab = node.name.endsWith(".ngpf");
 					const isUnclosable = isMainFormTab(node.name);
 
 					return (

@@ -5,6 +5,10 @@ import ReactDOM from "react-dom";
 import { Minus, X, PanelRight } from "lucide-react";
 import { usePanelPopoutStore, PanelId } from "@/lib/stores/panelPopoutStore";
 
+/** Pixels of a panel that can't be moved out of the window. */
+const VISIBLE_PART = 120;
+const TITLE_HEIGHT = 32;
+
 interface FloatingPanelProps {
 	id: PanelId;
 	title: string;
@@ -14,7 +18,17 @@ interface FloatingPanelProps {
 function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
 	const { panels, dock, move, resize, toggleMinimize, bringToFront } = usePanelPopoutStore();
 	const panel = panels[id];
-	const { x, y, width, height, isMinimized, zIndex } = panel;
+	const { width, height, isMinimized, zIndex } = panel;
+
+	// The title bar always stays within reach, also after the window became smaller.
+	const [viewport, setViewport] = useState({ width: window.innerWidth, height: window.innerHeight });
+	useEffect(() => {
+		const update = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+		window.addEventListener("resize", update);
+		return () => window.removeEventListener("resize", update);
+	}, []);
+	const x = Math.max(0, Math.min(panel.x, viewport.width - VISIBLE_PART));
+	const y = Math.max(0, Math.min(panel.y, viewport.height - TITLE_HEIGHT));
 
 	const dragState = useRef<{
 		startX: number;
@@ -54,9 +68,13 @@ function FloatingPanelInner({ id, title, children }: FloatingPanelProps) {
 
 			const onMove = (ev: MouseEvent) => {
 				if (!dragState.current) return;
-				const newX = Math.max(0, dragState.current.originX + (ev.clientX - dragState.current.startX));
-				const newY = Math.max(0, dragState.current.originY + (ev.clientY - dragState.current.startY));
-				move(id, newX, newY);
+				const newX = dragState.current.originX + (ev.clientX - dragState.current.startX);
+				const newY = dragState.current.originY + (ev.clientY - dragState.current.startY);
+				move(
+					id,
+					Math.max(0, Math.min(newX, window.innerWidth - VISIBLE_PART)),
+					Math.max(0, Math.min(newY, window.innerHeight - TITLE_HEIGHT)),
+				);
 			};
 
 			const cleanup = () => {

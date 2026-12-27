@@ -1,7 +1,7 @@
 // Visually distinguish auto-generated widget setup regions in Monaco.
 //
-// Code between `# @NgPyForge:widget-begin` and `# @NgPyForge:widget-end`
-// is regenerated whenever the user modifies the visual designer. Editing
+// Code between a `# @NgPyForge:<name>-begin` marker and its `-end`
+// (see lib/codeMerge.ts) is regenerated whenever the user modifies the visual designer. Editing
 // it manually is futile — the next sync wipes the changes.
 //
 // This module:
@@ -14,8 +14,8 @@
 
 import type * as monacoNs from "monaco-editor";
 
-const BEGIN_MARKER = "@NgPyForge:widget-begin";
-const END_MARKER = "@NgPyForge:widget-end";
+const BEGIN_MARKER = /^\s*# @NgPyForge:\w+-begin\s*$/;
+const END_MARKER = /^\s*# @NgPyForge:\w+-end\s*$/;
 
 let stylesInjected = false;
 function injectStyles() {
@@ -49,7 +49,7 @@ export function setupWidgetRegionDecorations(
 ): monacoNs.IDisposable {
 	injectStyles();
 
-	let decorationIds: string[] = [];
+	const decorations = editor.createDecorationsCollection();
 	let scheduled: number | null = null;
 
 	function update() {
@@ -64,7 +64,7 @@ export function setupWidgetRegionDecorations(
 		for (let lineNumber = 1; lineNumber <= lineCount; lineNumber++) {
 			const line = model.getLineContent(lineNumber);
 
-			if (line.includes(BEGIN_MARKER)) {
+			if (BEGIN_MARKER.test(line)) {
 				regionStack.push(lineNumber);
 				// Highlight the marker line itself
 				decos.push({
@@ -82,7 +82,7 @@ export function setupWidgetRegionDecorations(
 								.NeverGrowsWhenTypingAtEdges,
 					},
 				});
-			} else if (line.includes(END_MARKER)) {
+			} else if (END_MARKER.test(line)) {
 				const regionStart = regionStack.pop();
 				if (regionStart !== undefined && lineNumber > regionStart + 1) {
 					// Decorate the lines between begin and end (exclusive of markers)
@@ -111,7 +111,7 @@ export function setupWidgetRegionDecorations(
 						glyphMarginClassName: "ngpf-widget-marker-glyph",
 						hoverMessage: {
 							value:
-								"**End of auto-generated region** — code below this line is preserved across syncs.",
+								"**End of auto-generated region.**",
 						},
 						stickiness:
 							monaco.editor.TrackedRangeStickiness
@@ -121,7 +121,7 @@ export function setupWidgetRegionDecorations(
 			}
 		}
 
-		decorationIds = editor.deltaDecorations(decorationIds, decos);
+		decorations.set(decos);
 	}
 
 	function schedule() {
@@ -141,8 +141,7 @@ export function setupWidgetRegionDecorations(
 			if (scheduled !== null) cancelAnimationFrame(scheduled);
 			listener.dispose();
 			modelListener.dispose();
-			editor.deltaDecorations(decorationIds, []);
-			decorationIds = [];
+			decorations.clear();
 		},
 	};
 }

@@ -2,88 +2,80 @@
 import { create } from "zustand";
 import { Widget } from "@/lib/types";
 
-interface HistoryEntry {
-	widgets: Widget[];
-	timestamp: number;
-}
+/** Edits with the same key closer together than this form one undo step. */
+const COALESCE_MS = 1000;
 
 interface HistoryState {
-	past: HistoryEntry[];
-	future: HistoryEntry[];
+	// Widget lists are never mutated, so entries are references, not copies.
+	past: Widget[][];
+	future: Widget[][];
 	maxHistorySize: number;
+	scope: string | null;
 
-	// Actions
-	push: (widgets: Widget[]) => void;
+	/**
+	 * Record the state before an edit. Pass `coalesceKey` for edits that arrive
+	 * as a stream (typing, dragging a colour, arrow keys) to make them one step.
+	 */
+	push: (widgets: Widget[], coalesceKey?: string) => void;
 	undo: (current: Widget[]) => Widget[] | null;
 	redo: (current: Widget[]) => Widget[] | null;
 	clear: () => void;
+	/** Start fresh when a different form is being edited. Returns true if it changed. */
+	setScope: (scope: string) => boolean;
 	canUndo: () => boolean;
 	canRedo: () => boolean;
 }
+
+let lastEdit: { key: string; time: number } | null = null;
 
 export const useHistoryStore = create<HistoryState>((set, get) => ({
 	past: [],
 	future: [],
 	maxHistorySize: 50,
+	scope: null,
 
-	push: (widgets: Widget[]) => {
-		set((state) => {
-			const newPast = [
-				...state.past,
-				{ widgets: JSON.parse(JSON.stringify(widgets)), timestamp: Date.now() },
-			];
+	push: (widgets, coalesceKey) => {
+		const now = Date.now();
+		const continues =
+			coalesceKey !== undefined && lastEdit?.key === coalesceKey && now - lastEdit.time < COALESCE_MS;
+		lastEdit = coalesceKey === undefined ? null : { key: coalesceKey, time: now };
 
-			// Keep only the last maxHistorySize entries
-			if (newPast.length > state.maxHistorySize) {
-				newPast.shift();
-			}
-
-			return {
-				past: newPast,
-				future: [], // Clear future on new action
-			};
-		});
+		const { past, maxHistorySize } = get();
+		if ((continues && past.length > 0) || past[past.length - 1] === widgets) {
+			set({ future: [] });
+			return;
+		}
+		set({ past: [...past, widgets].slice(-maxHistorySize), future: [] });
 	},
 
-	undo: (current: Widget[]) => {
-		const { past, future } = get();
-		if (past.length === 0) return null;
-
-		const previousEntry = past[past.length - 1];
-
-		set({
-			past: past.slice(0, -1),
-			// Capture the current (pre-undo) state so redo can restore it.
-			future: [
-				{ widgets: JSON.parse(JSON.stringify(current)), timestamp: Date.now() },
-				...future,
-			],
-		});
-
-		// Return the state we're restoring to
-		return previousEntry.widgets;
+	undo: (current) => {
+		lastEdit = null;
+		const past = [...get().past];
+		// Skip entries for edits that turned out to change nothing.
+		while (past.length > 0 && past[past.length - 1] === current) past.pop();
+		const previous = past.pop();
+		set({ past, ...(previous && { future: [current, ...get().future] }) });
+		return previous ?? null;
 	},
 
-	redo: (current: Widget[]) => {
-		const { past, future } = get();
-		if (future.length === 0) return null;
-
-		const nextEntry = future[0];
-
-		set({
-			// Capture the current (pre-redo) state so undo can restore it.
-			past: [
-				...past,
-				{ widgets: JSON.parse(JSON.stringify(current)), timestamp: Date.now() },
-			],
-			future: future.slice(1),
-		});
-
-		return nextEntry.widgets;
+	redo: (current) => {
+		lastEdit = null;
+		const [next, ...future] = get().future;
+		if (!next) return null;
+		set({ past: [...get().past, current], future });
+		return next;
 	},
 
 	clear: () => {
+		lastEdit = null;
 		set({ past: [], future: [] });
+	},
+
+	setScope: (scope) => {
+		if (get().scope === scope) return false;
+		get().clear();
+		set({ scope });
+		return true;
 	},
 
 	canUndo: () => get().past.length > 0,

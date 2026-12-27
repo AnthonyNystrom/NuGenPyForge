@@ -361,7 +361,6 @@ export const pyqtSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 180, height: 36 },
 		defaultProps: {
 			dateFormat: "yyyy-mm-dd",
-			placeholder: "Select date...",
 			bgColor: "#ffffff",
 			fgColor: "#000000",
 			font: "Arial",
@@ -380,12 +379,6 @@ export const pyqtSpecializedWidgets: Record<string, WidgetDefinition> = {
 					{ label: "DD/MM/YYYY", value: "dd/mm/yyyy" },
 				],
 				defaultValue: "yyyy-mm-dd",
-			},
-			{
-				key: "placeholder",
-				label: "Placeholder",
-				type: "text",
-				defaultValue: "Select date...",
 			},
 			{
 				key: "bgColor",
@@ -446,7 +439,6 @@ export const pyqtSpecializedWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 150, height: 36 },
 		defaultProps: {
 			timeFormat: "24h",
-			placeholder: "Select time...",
 			bgColor: "#ffffff",
 			fgColor: "#000000",
 			font: "Arial",
@@ -464,12 +456,6 @@ export const pyqtSpecializedWidgets: Record<string, WidgetDefinition> = {
 					{ label: "12 Hour (AM/PM)", value: "12h" },
 				],
 				defaultValue: "24h",
-			},
-			{
-				key: "placeholder",
-				label: "Placeholder",
-				type: "text",
-				defaultValue: "Select time...",
 			},
 			{
 				key: "bgColor",

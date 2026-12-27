@@ -1,5 +1,5 @@
 // Kivy container widget definitions
-import { WidgetDefinition, WidgetProps } from "../widget";
+import { WidgetDefinition } from "../widget";
 
 export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 	// Kivy FloatLayout as basic frame container
@@ -11,8 +11,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			orientation: "vertical",
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			padding: 10,
 			spacing: 5,
 			// Visual
@@ -46,22 +44,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: 5,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -79,8 +61,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 			labelText: "Group",
 			orientation: "vertical",
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			padding: 5,
 			spacing: 5,
 			// Visual
@@ -121,22 +101,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: 5,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -159,9 +123,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			horizontal: true,
 			vertical: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 		} as any,
@@ -179,22 +140,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -210,9 +155,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 300, height: 250 },
 		defaultProps: {
 			tabs: "Tab 1,Tab 2,Tab 3",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#f3f4f6",
 		} as any,
@@ -222,22 +164,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 				label: "Tabs (comma-separated)",
 				type: "text",
 				defaultValue: "Tab 1,Tab 2,Tab 3",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -255,9 +181,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 250, height: 200 },
 		defaultProps: {
 			root_options: '{"text": "Root"}',
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#222222",
 			fgColor: "#ffffff",
@@ -281,22 +204,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 				type: "color",
 				defaultValue: "#ffffff",
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 	// Kivy Splitter widget as paned window
@@ -307,9 +214,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 400, height: 250 },
 		defaultProps: {
 			orientation: "horizontal",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#f3f4f6",
 		} as any,
@@ -323,22 +227,6 @@ export const kivyContainerWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Vertical (resize from bottom)", value: "vertical" },
 				],
 				defaultValue: "horizontal",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",

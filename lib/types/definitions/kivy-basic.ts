@@ -11,9 +11,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			text: "Button",
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#3F51B5",
 			fgColor: "#ffffff",
@@ -41,22 +38,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "",
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -76,7 +57,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Roboto", value: "Roboto" },
 					{ label: "Monospace", value: "Monospace" },
 					{ label: "Sans Serif", value: "Sans Serif" },
-					{ label: "Serif", value: "Serif" },
 				],
 				defaultValue: "Roboto",
 			},
@@ -123,8 +103,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "Label",
 			enabled: true,
 			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			textAlignment: "center",
 			// Visual
 			bgColor: "transparent",
@@ -153,22 +131,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "center",
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "fgColor",
 				label: "Text Color (color=)",
 				type: "color",
@@ -182,7 +144,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 					{ label: "Roboto", value: "Roboto" },
 					{ label: "Monospace", value: "Monospace" },
 					{ label: "Sans Serif", value: "Sans Serif" },
-					{ label: "Serif", value: "Serif" },
 				],
 				defaultValue: "Roboto",
 			},
@@ -225,13 +186,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				category: "advanced",
 				defaultValue: false,
 			},
-			{
-				key: "text_size",
-				label: "Text Size",
-				type: "text",
-				category: "advanced",
-				defaultValue: "",
-			},
 		],
 	},
 	entry: {
@@ -242,9 +196,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			placeholder: "",
 			readonly: false,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -266,25 +217,9 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			},
 			{
 				key: "show",
-				label: "Password Char",
-				type: "text",
-				defaultValue: "",
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
+				label: "Password (password=)",
+				type: "boolean",
+				defaultValue: false,
 			},
 			{
 				key: "bgColor",
@@ -330,23 +265,14 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: false,
 			},
 			{
-				key: "bold",
-				label: "Bold",
-				type: "boolean",
-				category: "advanced",
-				defaultValue: false,
-			},
-			{
-				key: "italic",
-				label: "Italic",
-				type: "boolean",
-				category: "advanced",
-				defaultValue: false,
-			},
-			{
 				key: "font_name",
 				label: "Font Name",
-				type: "text",
+				type: "select",
+				options: [
+					{ label: "Roboto", value: "Roboto" },
+					{ label: "Monospace", value: "Monospace" },
+					{ label: "Sans Serif", value: "Sans Serif" },
+				],
 				category: "advanced",
 				defaultValue: "Roboto",
 			},
@@ -367,9 +293,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			placeholder: "",
 			readonly: false,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -388,22 +311,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Read Only",
 				type: "boolean",
 				defaultValue: false,
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -446,12 +353,8 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "CheckBox",
 			value: false,
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			fgColor: "#ffffff",
-			font: "Roboto",
 			fontSize: 14,
 		} as any,
 		properties: [
@@ -474,47 +377,16 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "variable",
-				label: "Variable Name",
-				type: "text",
-				defaultValue: "",
-			},
-			{
 				key: "command",
 				label: "on_active Callback",
 				type: "text",
 				defaultValue: "",
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "fgColor",
 				label: "Text Color (color=)",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "font",
-				label: "Font Family (font_name=)",
-				type: "select",
-				options: [
-					{ label: "Roboto", value: "Roboto" },
-				],
-				defaultValue: "Roboto",
 			},
 			{
 				key: "fontSize",
@@ -535,9 +407,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "Switch",
 			value: false,
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -558,22 +427,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				type: "boolean",
 				defaultValue: true,
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 	toggle: {
@@ -585,13 +438,9 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "Toggle",
 			value: false,
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#3F51B5",
 			fgColor: "#ffffff",
-			font: "Roboto",
 			fontSize: 14,
 		} as any,
 		properties: [
@@ -620,22 +469,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "",
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -646,15 +479,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (color=)",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "font",
-				label: "Font Family (font_name=)",
-				type: "select",
-				options: [
-					{ label: "Roboto", value: "Roboto" },
-				],
-				defaultValue: "Roboto",
 			},
 			{
 				key: "fontSize",
@@ -673,15 +497,11 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 150, height: 36 },
 		defaultProps: {
 			text: "Radio Option",
-			value: "",
+			checked: false,
 			enabled: true,
 			variable: "radio_group",
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			fgColor: "#ffffff",
-			font: "Roboto",
 			fontSize: 14,
 		} as any,
 		properties: [
@@ -692,10 +512,10 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: "Radio Option",
 			},
 			{
-				key: "value",
-				label: "Value",
-				type: "text",
-				defaultValue: "",
+				key: "checked",
+				label: "Selected",
+				type: "boolean",
+				defaultValue: false,
 			},
 			{
 				key: "variable",
@@ -710,35 +530,10 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "fgColor",
 				label: "Text Color (color=)",
 				type: "color",
 				defaultValue: "#ffffff",
-			},
-			{
-				key: "font",
-				label: "Font Family (font_name=)",
-				type: "select",
-				options: [
-					{ label: "Roboto", value: "Roboto" },
-				],
-				defaultValue: "Roboto",
 			},
 			{
 				key: "fontSize",
@@ -759,13 +554,9 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			text: "Select",
 			values: ["Option 1", "Option 2"],
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
-			font: "Roboto",
 			fontSize: 14,
 		} as any,
 		properties: [
@@ -788,22 +579,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: true,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -814,15 +589,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Text Color (color=)",
 				type: "color",
 				defaultValue: "#000000",
-			},
-			{
-				key: "font",
-				label: "Font Family (font_name=)",
-				type: "select",
-				options: [
-					{ label: "Roboto", value: "Roboto" },
-				],
-				defaultValue: "Roboto",
 			},
 			{
 				key: "fontSize",
@@ -845,9 +611,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			value: 50,
 			orientation: "horizontal",
 			enabled: true,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -898,22 +661,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				type: "boolean",
 				defaultValue: true,
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 	spinbox: {
@@ -927,9 +674,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 			value: 0,
 			step: 1,
 			readonly: false,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -976,22 +720,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				defaultValue: false,
 			},
 			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
 				key: "bgColor",
 				label: "Background (background_color=)",
 				type: "color",
@@ -1030,10 +758,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 250, height: 150 },
 		defaultProps: {
 			headings: ["Item"],
-			multiple_select: false,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 			// Visual
 			bgColor: "#ffffff",
 			fgColor: "#000000",
@@ -1046,28 +770,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Headings (comma-separated)",
 				type: "text",
 				defaultValue: "Item",
-			},
-			{
-				key: "multiple_select",
-				label: "Multiple Selection",
-				type: "boolean",
-				defaultValue: false,
-			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
 			},
 			{
 				key: "bgColor",
@@ -1109,9 +811,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			max: 100,
 			value: 0,
-			// Size hint styling
-			size_hint_x: 1,
-			size_hint_y: 1,
 		} as any,
 		properties: [
 			{
@@ -1130,22 +829,6 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 				max: 100,
 				defaultValue: 0,
 			},
-			{
-				key: "size_hint_x",
-				label: "Size Hint X (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
-			{
-				key: "size_hint_y",
-				label: "Size Hint Y (0-1, None=fixed)",
-				type: "number",
-				min: 0,
-				max: 1,
-				defaultValue: 1,
-			},
 		],
 	},
 	doublespinbox: {
@@ -1156,11 +839,15 @@ export const kivyBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultProps: {
 			from: 0.0,
 			to: 100.0,
-			value: "0.0",
+			value: 0,
+			singleStep: 0.1,
 			hint_text: "Float value...",
-		} as WidgetProps,
+		} as any,
 		properties: [
-			{ key: "value", label: "Initial Text (text=)", type: "text", defaultValue: "0.0" },
+			{ key: "from", label: "Minimum", type: "number", defaultValue: 0 },
+			{ key: "to", label: "Maximum", type: "number", defaultValue: 100 },
+			{ key: "singleStep", label: "Step", type: "number", defaultValue: 0.1 },
+			{ key: "value", label: "Initial Value", type: "number", defaultValue: 0 },
 			{ key: "hint_text", label: "Hint (hint_text=)", type: "text", defaultValue: "Float value..." },
 		],
 	},

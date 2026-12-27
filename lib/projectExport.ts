@@ -1,7 +1,12 @@
 import JSZip from "jszip";
 import { useFileSystemStore } from "./stores/fileSystemStore";
 import { useProjectStore } from "./stores/projectStore";
-import { initializeProjectFileSystem } from "./projectInitializer";
+import { parseJson } from "./projectFiles";
+import { gatherProjectFiles } from "./projectInitializer";
+import { importLegacyProject, importProjectFiles, type ImportedFile } from "./projectLifecycle";
+import { requirementsFor } from "./requirements";
+import type { Project } from "./types";
+import { flushCurrentForm } from "./widgetSync";
 import { toast } from "@/components/ui/Toast";
 
 /** Binary file extensions → MIME type. Used so import preserves bytes (base64)
@@ -25,6 +30,7 @@ function binaryMimeFor(name: string): string | null {
  * Export project as ZIP file with full folder structure
  */
 export async function exportProjectAsZip(): Promise<void> {
+	flushCurrentForm();
 	const { nodes, rootId } = useFileSystemStore.getState();
 	const { currentProject } = useProjectStore.getState();
 
@@ -81,6 +87,11 @@ export async function exportProjectAsZip(): Promise<void> {
 		});
 	}
 
+	if (!zip.file("requirements.txt")) {
+		const requirements = requirementsFor(gatherProjectFiles());
+		if (requirements) zip.file("requirements.txt", `${requirements}\n`);
+	}
+
 	// Generate zip and download
 	try {
 		const blob = await zip.generateAsync({ type: "blob" });
@@ -96,175 +107,51 @@ export async function exportProjectAsZip(): Promise<void> {
 	}
 }
 
-/**
- * Export project as legacy .ngpf.json format (backward compatibility)
- */
-export function exportProjectAsLegacyJSON(): void {
-	const { currentProject, exportProjectJSON } = useProjectStore.getState();
-	const { widgets } = require("./stores/widgetStore").useWidgetStore.getState();
+/** Read a .zip export (or any zipped Python project) and open it as a new project. */
+async function importProjectFromZip(file: File): Promise<void> {
+	const zip = await JSZip.loadAsync(file);
+	const entries = Object.values(zip.files).filter(
+		({ dir, name }) =>
+			!dir &&
+			!name.startsWith("__MACOSX/") &&
+			!name.endsWith(".DS_Store") &&
+			!name.split("/").includes(".."),
+	);
+	if (entries.length === 0) throw new Error("The archive contains no files.");
 
-	const json = exportProjectJSON(widgets);
-	const blob = new Blob([json], { type: "application/json" });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement("a");
-	a.href = url;
-	a.download = `${currentProject.name.replace(/\s+/g, "_")}.ngpf.json`;
-	a.click();
-	URL.revokeObjectURL(url);
+	// Zipping a project's folder, rather than exporting it, puts everything one level down.
+	const top = entries[0].name.split("/")[0] + "/";
+	const prefix = entries.every((e) => e.name.startsWith(top)) && top !== ".ngpf/" ? top : "";
+
+	const files: ImportedFile[] = await Promise.all(
+		entries.map(async (entry) => {
+			const path = entry.name.slice(prefix.length);
+			const mime = binaryMimeFor(path);
+			return mime
+				? { path, binaryContent: `data:${mime};base64,${await entry.async("base64")}` }
+				: { path, content: await entry.async("text") };
+		}),
+	);
+	await importProjectFiles(file.name.replace(/\.zip$/i, ""), files);
 }
 
-/**
- * Import project from ZIP file
- */
-export async function importProjectFromZip(file: File): Promise<boolean> {
-	try {
-		const zip = await JSZip.loadAsync(file);
-		const { createFolder, createFile, createBinaryFile } = useFileSystemStore.getState();
-		const { setProjectRootId } = useProjectStore.getState();
-
-		// Create root folder with project name
-		const projectName = file.name.replace(".zip", "");
-		const rootId = createFolder(null, projectName);
-
-		// Track folder IDs by path for proper nesting
-		const folderMap = new Map<string, string>();
-		folderMap.set("", rootId); // Root path maps to rootId
-
-		// Sort entries to ensure folders are created before their contents
-		const entries = Object.keys(zip.files).sort();
-
-		// First pass: create all folders
-		for (const path of entries) {
-			const zipEntry = zip.files[path];
-			if (zipEntry.dir) {
-				const pathParts = path.split("/").filter(Boolean);
-				let currentPath = "";
-				let parentId = rootId;
-
-				for (const part of pathParts) {
-					const previousPath = currentPath;
-					currentPath = currentPath ? `${currentPath}/${part}` : part;
-
-					if (!folderMap.has(currentPath)) {
-						parentId = folderMap.get(previousPath) || rootId;
-						const folderId = createFolder(parentId, part);
-						folderMap.set(currentPath, folderId);
-						parentId = folderId;
-					} else {
-						parentId = folderMap.get(currentPath)!;
-					}
-				}
-			}
-		}
-
-		// Second pass: create all files
-		for (const path of entries) {
-			const zipEntry = zip.files[path];
-			if (!zipEntry.dir) {
-				const pathParts = path.split("/").filter(Boolean);
-				const fileName = pathParts.pop();
-				const folderPath = pathParts.join("/");
-				const parentId = folderMap.get(folderPath) || rootId;
-
-				if (fileName) {
-					const mime = binaryMimeFor(fileName);
-					if (mime) {
-						// Preserve binary bytes via a base64 data URL (mirrors how
-						// the Resource Manager stores images/fonts).
-						const b64 = await zipEntry.async("base64");
-						createBinaryFile(parentId, fileName, `data:${mime};base64,${b64}`);
-					} else {
-						const content = await zipEntry.async("text");
-						createFile(parentId, fileName, content);
-					}
-				}
-			}
-		}
-
-		// Set as current project
-		setProjectRootId(rootId);
-
-		// Open Designer and main.py if they exist
-		const { nodes, findNodeByPath, openFile } = useFileSystemStore.getState();
-		const rootNode = nodes[rootId];
-
-		// Try to open main form .ngpf file (visual canvas)
-		// First try MainWindow.ngpf (new format), then Designer.ngpf (legacy)
-		let designerNode = findNodeByPath(`${rootNode.path}/MainWindow.ngpf`);
-		if (!designerNode) {
-			designerNode = findNodeByPath(`${rootNode.path}/Designer.ngpf`);
-		}
-
-		// If no designer file exists, create MainWindow.ngpf
-		if (!designerNode) {
-			const designerFileId = createFile(rootId, "MainWindow.ngpf", "");
-			designerNode = nodes[designerFileId];
-		}
-
-		if (designerNode) {
-			openFile(designerNode.id);
-		}
-
-		// Try to open main.py
-		const mainPyPath = `${rootNode.path}/main.py`;
-		const mainPyNode = findNodeByPath(mainPyPath);
-		if (mainPyNode) {
-			openFile(mainPyNode.id);
-		}
-
-		return true;
-	} catch (error) {
-		console.error("Failed to import zip:", error);
-		return false;
-	}
-}
-
-/**
- * Import project from legacy .ngpf.json or .pydesign.json format
- */
-export function importProjectFromLegacyJSON(json: string): boolean {
-	try {
-		const { importProjectJSON } = useProjectStore.getState();
-		const project = importProjectJSON(json);
-
-		if (!project) {
-			return false;
-		}
-
-		// Load widgets and initialize file system
-		const { loadWidgets } = require("./stores/widgetStore").useWidgetStore.getState();
-		loadWidgets(project.widgets);
-
-		// Initialize project file system with loaded widgets
-		initializeProjectFileSystem();
-
-		return true;
-	} catch (error) {
-		console.error("Failed to import legacy JSON:", error);
-		return false;
-	}
-}
-
-/**
- * Universal import handler - auto-detects file type
- */
+/** Import a project file, detecting its type. Reports problems to the user itself. */
 export async function importProject(file: File): Promise<boolean> {
-	if (file.name.endsWith(".zip")) {
-		return await importProjectFromZip(file);
-	} else if (file.name.endsWith(".ngpf.json") || file.name.endsWith(".pydesign.json")) {
-		// Support both new .ngpf.json and legacy .pydesign.json formats
-		const reader = new FileReader();
-		return new Promise((resolve) => {
-			reader.onload = (event) => {
-				const json = event.target?.result as string;
-				const success = importProjectFromLegacyJSON(json);
-				resolve(success);
-			};
-			reader.onerror = () => resolve(false);
-			reader.readAsText(file);
-		});
-	} else {
-		toast.error("Unsupported file format. Please use .zip, .ngpf.json, or .pydesign.json files.");
+	try {
+		if (/\.zip$/i.test(file.name)) {
+			await importProjectFromZip(file);
+			return true;
+		}
+		if (/\.json$/i.test(file.name)) {
+			const project = parseJson<Project>(await file.text());
+			if (!Array.isArray(project?.widgets)) throw new Error("Not a NuGenPyForge project file.");
+			await importLegacyProject(project);
+			return true;
+		}
+		throw new Error("Please choose a .zip or .ngpf.json file.");
+	} catch (error) {
+		console.error("Failed to import project:", error);
+		toast.error(`Import failed: ${error instanceof Error ? error.message : "the file could not be read."}`);
 		return false;
 	}
 }

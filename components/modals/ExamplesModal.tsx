@@ -1,14 +1,11 @@
 "use client";
 
 import React, { useState, useMemo } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, Search, BookOpen, Layers, FileCode } from "lucide-react";
 import { projectTemplates } from "@/lib/templates";
 import { ProjectTemplate, Framework } from "@/lib/types";
-import { useWidgetStore, useProjectStore } from "@/lib/stores";
-import { useFileSystemStore } from "@/lib/stores/fileSystemStore";
-import { useCodeEditorStore } from "@/lib/stores/codeEditorStore";
-import { loadMultiFormTemplate } from "@/lib/projectInitializer";
-import { v4 as uuidv4 } from "uuid";
+import { openExample } from "@/lib/projectLifecycle";
 
 interface ExamplesModalProps {
 	isOpen: boolean;
@@ -28,14 +25,6 @@ type CategoryFilter = "all" | "single-form" | "multi-form" | "integration";
 type DifficultyFilter = "all" | "beginner" | "intermediate" | "advanced";
 
 export function ExamplesModal({ isOpen, onClose }: ExamplesModalProps) {
-	const { loadWidgets, clearAll } = useWidgetStore();
-	const {
-		updateProjectName,
-		updateCanvasSize,
-		updateFramework,
-		createNewProject,
-		saveProject,
-	} = useProjectStore();
 	const [searchQuery, setSearchQuery] = useState("");
 	const [frameworkFilter, setFrameworkFilter] = useState<Framework | "all">("all");
 	const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -66,32 +55,12 @@ export function ExamplesModal({ isOpen, onClose }: ExamplesModalProps) {
 		});
 	}, [searchQuery, frameworkFilter, categoryFilter, difficultyFilter]);
 
+	useCloseOnEscape(isOpen, onClose);
+
 	if (!isOpen) return null;
 
-	const handleSelect = (example: ProjectTemplate) => {
-		// Reset stores so the new project starts clean
-		clearAll();
-		useCodeEditorStore.getState().reset();
-		useFileSystemStore.getState().reset();
-
-		const store = useProjectStore.getState();
-		store.createNewProject();
-		store.updateProjectName(example.name);
-		store.updateFramework(example.framework);
-
-		if (example.forms && example.forms.length > 0) {
-			loadMultiFormTemplate(example);
-		} else {
-			updateCanvasSize(example.canvasSize.width, example.canvasSize.height);
-			const widgetsWithIds = example.widgets.map((w) => ({ ...w, id: uuidv4() }));
-			loadWidgets(widgetsWithIds);
-			const { initializeProjectFileSystem } = require("@/lib/projectInitializer");
-			initializeProjectFileSystem();
-		}
-
-		// Persist immediately so the example survives a restart
-		store.saveProject([]);
-
+	const handleSelect = async (example: ProjectTemplate) => {
+		await openExample(example); // saves the project that is open now
 		onClose();
 	};
 

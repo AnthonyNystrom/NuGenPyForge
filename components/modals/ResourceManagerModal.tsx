@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import {
 	X,
 	Upload,
@@ -17,13 +18,13 @@ import {
 	type Resource,
 	type ResourceType,
 } from "@/lib/stores/resourceStore";
-import { updateProjectJson } from "@/lib/projectInitializer";
 
 interface ResourceManagerModalProps {
 	onClose: () => void;
 }
 
 export function ResourceManagerModal({ onClose }: ResourceManagerModalProps) {
+	useCloseOnEscape(true, onClose);
 	const {
 		resources,
 		addResource,
@@ -56,8 +57,6 @@ export function ResourceManagerModal({ onClose }: ResourceManagerModalProps) {
 			await addResource(file, type);
 		}
 
-		// Sync resources list to project.json
-		updateProjectJson();
 
 		// Clear input so same file can be uploaded again
 		if (fileInputRef.current) {
@@ -68,8 +67,6 @@ export function ResourceManagerModal({ onClose }: ResourceManagerModalProps) {
 	const handleDelete = (id: string) => {
 		if (confirm("Are you sure you want to delete this resource?")) {
 			deleteResource(id);
-			// Sync resources list to project.json
-			updateProjectJson();
 		}
 	};
 
@@ -90,7 +87,8 @@ export function ResourceManagerModal({ onClose }: ResourceManagerModalProps) {
 
 		// Filter by search query
 		if (searchQuery.trim()) {
-			items = searchResources(searchQuery);
+			const matches = new Set(searchResources(searchQuery).map((r) => r.id));
+			items = items.filter((r) => matches.has(r.id));
 		}
 
 		return items;

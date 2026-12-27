@@ -23,8 +23,8 @@ const loginFormWidgets: Widget[] = migrateWidgetLayouts([
 		id: uuidv4(),
 		type: "label",
 		name: "title_label",
-		position: { x: 50, y: 30 },
-		size: { width: 200, height: 30 },
+		position: { x: 50, y: 24 },
+		size: { width: 200, height: 42 },
 		props: {
 			text: "Login",
 			fontSize: 24,
@@ -170,8 +170,8 @@ const settingsWidgets: Widget[] = migrateWidgetLayouts([
 		id: uuidv4(),
 		type: "label",
 		name: "title_label",
-		position: { x: 20, y: 20 },
-		size: { width: 260, height: 30 },
+		position: { x: 20, y: 16 },
+		size: { width: 260, height: 38 },
 		props: {
 			text: "Settings",
 			fontSize: 20,

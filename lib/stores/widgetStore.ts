@@ -9,19 +9,37 @@ import {
 	WidgetLayout,
 } from "@/lib/types";
 import { getWidgetDefinitions } from "@/lib/types/definitions";
+import { toPyIdentifier, usableWidgetName } from "@/lib/pythonNames";
 import { migrateWidgetLayouts } from "@/lib/migration/layoutMigration";
+import {
+	Rect,
+	alignWidgets,
+	boundsOf,
+	cloneProps,
+	distributeWidgets,
+	insertWidgets,
+	isContainerType,
+	matchSizes,
+	moveWidgets,
+	normalizeWidgets,
+	nudgeWidgets,
+	removeWidgets,
+	renameWidget,
+	restack,
+	selectionRoots,
+	setParent,
+	takenNames,
+	uniqueWidgetName,
+	withBounds,
+	withDescendants,
+	wrapInContainer,
+} from "@/lib/widgetModel";
 import { useProjectStore } from "./projectStore";
 
-const CONTAINER_TYPES = new Set([
-	"frame",
-	"labelframe",
-	"notebook",
-	"scrollframe",
-	"panedwindow",
-]);
-function isContainerType(type: string): boolean {
-	return CONTAINER_TYPES.has(type);
-}
+const FRAME_PADDING = 10;
+
+const currentDefinitions = () =>
+	getWidgetDefinitions(useProjectStore.getState().currentProject?.framework || "tkinter");
 
 interface WidgetState {
 	widgets: Widget[];
@@ -40,6 +58,10 @@ interface WidgetState {
 		updates: Partial<Omit<Widget, "id" | "type">>,
 	) => void;
 	updateWidgetProps: (id: string, props: Partial<WidgetProps>) => void;
+	/** Rename a widget and its event handlers; returns the name actually used. */
+	renameWidget: (id: string, name: string) => string;
+	/** Add ready-made widgets on top, with unique names, and select them. */
+	insertWidgets: (widgets: Widget[]) => Widget[];
 	deleteWidget: (id: string) => void;
 	deleteSelectedWidgets: () => void;
 	selectWidget: (id: string, multi?: boolean) => void;
@@ -47,10 +69,15 @@ interface WidgetState {
 	deselectAll: () => void;
 	setHoveredId: (id: string | null) => void;
 	moveWidget: (id: string, x: number, y: number) => void;
+	/** Move widgets together, keeping them inside the canvas. */
+	nudgeWidgets: (ids: string[], dx: number, dy: number, canvas: { width: number; height: number }) => void;
 	resizeWidget: (id: string, width: number, height: number) => void;
+	/** Set a widget's edges without moving what is inside it. */
+	setWidgetBounds: (id: string, bounds: Rect) => void;
 	bringToFront: (id: string) => void;
 	sendToBack: (id: string) => void;
-	duplicateWidget: (id: string) => Widget | null;
+	duplicateWidget: (id: string, offset?: { x: number; y: number }) => Widget | null;
+	duplicateWidgets: (ids: string[], offset?: { x: number; y: number }) => Widget[];
 	clearAll: () => void;
 	loadWidgets: (widgets: Widget[]) => void;
 	setWidgets: (widgets: Widget[]) => void;
@@ -59,6 +86,7 @@ interface WidgetState {
 	setWidgetParent: (id: string, parentId: string | undefined) => void;
 	toggleVisibility: (id: string) => void;
 	groupWidgets: () => void;
+	ungroupWidgets: () => void;
 	setWidgetLayoutType: (id: string, layoutType: LayoutType) => void;
 
 	// Alignment operations
@@ -96,75 +124,53 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 		y: number,
 		initialProps?: Record<string, unknown>,
 	) => {
-		// Get framework-specific widget definitions
-		const framework = useProjectStore.getState().currentProject?.framework || "tkinter";
-		const widgetDefinitions = getWidgetDefinitions(framework);
-		const definition = widgetDefinitions[type];
+		const definition = currentDefinitions()[type];
 		const widgets = get().widgets;
-		const maxZIndex =
-			widgets.length > 0 ? Math.max(...widgets.map((w) => w.zIndex)) : 0;
+		const size = definition ? definition.defaultSize : { width: 100, height: 50 };
 
-		// Generate unique name (scan existing names to avoid collisions)
-		const existingNames = new Set(widgets.map((w) => w.name));
-		let counter = widgets.filter((w) => w.type === type).length + 1;
-		let name = `${type}_${counter}`;
-		while (existingNames.has(name)) {
-			counter++;
-			name = `${type}_${counter}`;
-		}
-
-		const size = definition
-			? { ...definition.defaultSize }
-			: { width: 100, height: 50 };
-
-		const newWidget: Widget = {
-			id: uuidv4(),
-			type,
-			name,
-			position: { x, y },
-			size,
-			layout: {
-				type: "place",
-				x,
-				y,
-				width: size.width,
-				height: size.height,
+		const newWidget = withBounds(
+			{
+				id: uuidv4(),
+				type,
+				name: uniqueWidgetName(`${type}_1`, takenNames(widgets)),
+				position: { x, y },
+				size,
+				layout: { type: "place", x, y },
+				props: cloneProps({ ...definition?.defaultProps, ...initialProps }),
+				zIndex: Math.max(0, ...widgets.map((w) => w.zIndex)) + 1,
 			},
-			props: initialProps
-				? { ...(definition?.defaultProps || {}), ...initialProps }
-				: { ...(definition?.defaultProps || {}) },
-			zIndex: maxZIndex + 1,
-		};
+			{},
+		);
 
-		set((state) => ({
-			widgets: [...state.widgets, newWidget],
-			selectedIds: [newWidget.id],
-		}));
+		set({ widgets: [...widgets, newWidget], selectedIds: [newWidget.id] });
 
 		return newWidget;
 	},
 
 	updateWidget: (id: string, updates: Partial<Omit<Widget, "id" | "type">>) => {
-		set((state) => ({
-			widgets: state.widgets.map((widget) => {
-				if (widget.id !== id) return widget;
+		set((state) => {
+			const widget = state.widgets.find((w) => w.id === id);
+			if (!widget) return state;
 
-				const updated = { ...widget, ...updates };
-
-				// Sync layout with position/size if in place mode
-				if (updated.layout.type === "place") {
-					updated.layout = {
-						type: "place",
-						x: updated.position.x,
-						y: updated.position.y,
-						width: updated.size.width,
-						height: updated.size.height,
-					};
-				}
-
-				return updated;
-			}),
-		}));
+			// A place layout is another way of stating position and size.
+			const layout = updates.layout?.type === "place" ? updates.layout : undefined;
+			const target = {
+				x: updates.position?.x ?? layout?.x,
+				y: updates.position?.y ?? layout?.y,
+			};
+			const size = {
+				width: updates.size?.width ?? layout?.width,
+				height: updates.size?.height ?? layout?.height,
+			};
+			const widgets = moveWidgets(state.widgets, new Map([[id, target]]));
+			return {
+				widgets: widgets.map((w) =>
+					w.id === id
+						? withBounds({ ...w, ...updates, position: w.position, size: w.size }, size)
+						: w,
+				),
+			};
+		});
 	},
 
 	updateWidgetProps: (id: string, props: Partial<WidgetProps>) => {
@@ -177,32 +183,35 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 		}));
 	},
 
+	renameWidget: (id: string, name: string) => {
+		const { currentProject, activeFormId } = useProjectStore.getState();
+		const isMain = currentProject.forms?.find((f) => f.id === activeFormId)?.isMain !== false;
+		const usable = usableWidgetName(toPyIdentifier(name), currentProject.framework, isMain);
+		set((state) => ({ widgets: renameWidget(state.widgets, id, usable) }));
+		return get().widgets.find((w) => w.id === id)?.name ?? name;
+	},
+
+	insertWidgets: (added: Widget[]) => {
+		const result = insertWidgets(get().widgets, added);
+		set({
+			widgets: result.widgets,
+			selectedIds: selectionRoots(result.widgets, result.added.map((w) => w.id)).map((w) => w.id),
+		});
+		return result.added;
+	},
+
 	deleteWidget: (id: string) => {
 		set((state) => ({
-			// Remove widget and clear parentId of any orphaned children
-			widgets: state.widgets
-				.filter((widget) => widget.id !== id)
-				.map((widget) =>
-					widget.parentId === id ? { ...widget, parentId: undefined } : widget,
-				),
+			widgets: removeWidgets(state.widgets, [id]),
 			selectedIds: state.selectedIds.filter((selectedId) => selectedId !== id),
 		}));
 	},
 
 	deleteSelectedWidgets: () => {
-		set((state) => {
-			const deletedIds = state.selectedIds;
-			return {
-				widgets: state.widgets
-					.filter((widget) => !deletedIds.includes(widget.id))
-					.map((widget) =>
-						widget.parentId && deletedIds.includes(widget.parentId)
-							? { ...widget, parentId: undefined }
-							: widget,
-					),
-				selectedIds: [],
-			};
-		});
+		set((state) => ({
+			widgets: removeWidgets(state.widgets, state.selectedIds),
+			selectedIds: [],
+		}));
 	},
 
 	selectWidget: (id: string, multi = false) => {
@@ -232,166 +241,52 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 	},
 
 	moveWidget: (id: string, x: number, y: number) => {
-		set((state) => {
-			const widget = state.widgets.find((w) => w.id === id);
-			if (!widget) return state;
+		set((state) => ({ widgets: moveWidgets(state.widgets, new Map([[id, { x, y }]])) }));
+	},
 
-			// Calculate the delta movement
-			const deltaX = x - widget.position.x;
-			const deltaY = y - widget.position.y;
-
-			// Find all child widgets (widgets with parentId === id)
-			const childIds = state.widgets
-				.filter((w) => w.parentId === id)
-				.map((w) => w.id);
-
-			return {
-				widgets: state.widgets.map((w) => {
-					if (w.id === id) {
-						// Move the parent widget and sync layout if place mode
-						const updated = { ...w, position: { x, y } };
-						if (updated.layout.type === "place") {
-							updated.layout = {
-								...updated.layout,
-								x,
-								y,
-							};
-						}
-						return updated;
-					}
-					if (childIds.includes(w.id)) {
-						// Move children by the same delta
-						const newX = w.position.x + deltaX;
-						const newY = w.position.y + deltaY;
-						const updated = {
-							...w,
-							position: { x: newX, y: newY },
-						};
-						// Sync layout for children in place mode
-						if (updated.layout.type === "place") {
-							updated.layout = {
-								...updated.layout,
-								x: newX,
-								y: newY,
-							};
-						}
-						return updated;
-					}
-					return w;
-				}),
-			};
-		});
+	nudgeWidgets: (ids, dx, dy, canvas) => {
+		set((state) => ({ widgets: nudgeWidgets(state.widgets, ids, dx, dy, canvas) }));
 	},
 
 	resizeWidget: (id: string, width: number, height: number) => {
 		set((state) => ({
-			widgets: state.widgets.map((widget) => {
-				if (widget.id !== id) return widget;
+			widgets: state.widgets.map((w) => (w.id === id ? withBounds(w, { width, height }) : w)),
+		}));
+	},
 
-				const updated = { ...widget, size: { width, height } };
-
-				// Sync layout if in place mode
-				if (updated.layout.type === "place") {
-					updated.layout = {
-						...updated.layout,
-						width,
-						height,
-					};
-				}
-
-				return updated;
-			}),
+	setWidgetBounds: (id, bounds) => {
+		set((state) => ({
+			widgets: state.widgets.map((w) => (w.id === id ? withBounds(w, bounds) : w)),
 		}));
 	},
 
 	bringToFront: (id: string) => {
-		set((state) => {
-			const maxZIndex = state.widgets.length > 0
-				? Math.max(...state.widgets.map((w) => w.zIndex))
-				: 0;
-			return {
-				widgets: state.widgets.map((widget) =>
-					widget.id === id ? { ...widget, zIndex: maxZIndex + 1 } : widget,
-				),
-			};
-		});
+		set((state) => ({ widgets: restack(state.widgets, id, "front") }));
 	},
 
 	sendToBack: (id: string) => {
-		set((state) => {
-			const minZIndex = state.widgets.length > 0
-				? Math.min(...state.widgets.map((w) => w.zIndex))
-				: 0;
-			return {
-				widgets: state.widgets.map((widget) =>
-					widget.id === id ? { ...widget, zIndex: minZIndex - 1 } : widget,
-				),
-			};
-		});
+		set((state) => ({ widgets: restack(state.widgets, id, "back") }));
 	},
 
-	duplicateWidget: (id: string) => {
-		const state = get();
-		const widget = state.widgets.find((w) => w.id === id);
-		if (!widget) return null;
+	duplicateWidget: (id, offset) => get().duplicateWidgets([id], offset)[0] ?? null,
 
-		const widgets = state.widgets;
-		const maxZIndex = Math.max(...widgets.map((w) => w.zIndex));
-
-		// Recursive function to clone a widget and its children
-		const cloneWidget = (
-			original: Widget,
-			parentId: string | undefined,
-			offset = { x: 20, y: 20 },
-			accumulatedClones: Widget[] = [],
-		): Widget[] => {
-			// Find next available name (scan existing + already-cloned names)
-			const allWidgets = [...state.widgets, ...accumulatedClones];
-			const existingNames = new Set(allWidgets.map((w) => w.name));
-			let counter = allWidgets.filter((w) => w.type === original.type).length + 1;
-			let candidateName = `${original.type}_${counter}`;
-			while (existingNames.has(candidateName)) {
-				counter++;
-				candidateName = `${original.type}_${counter}`;
-			}
-			const newId = uuidv4();
-
-			const cloned: Widget = {
-				...original,
-				id: newId,
-				name: candidateName,
-				parentId: parentId,
-				position: parentId
-					? original.position
-					: {
-							// Only offset root clone
-							x: original.position.x + offset.x,
-							y: original.position.y + offset.y,
-						},
-				zIndex: maxZIndex + 1, // Stack on top
-			};
-
-			// Find direct children
-			const children = state.widgets.filter((w) => w.parentId === original.id);
-			let childAccumulated = [...accumulatedClones, cloned];
-			const clonedChildren: Widget[] = [];
-			for (const child of children) {
-				const result = cloneWidget(child, newId, { x: 0, y: 0 }, childAccumulated);
-				clonedChildren.push(...result);
-				childAccumulated = [...childAccumulated, ...result];
-			}
-
-			return [cloned, ...clonedChildren];
-		};
-
-		const newWidgets = cloneWidget(widget, widget.parentId);
-
-		set((state) => ({
-			widgets: [...state.widgets, ...newWidgets],
-			selectedIds: [newWidgets[0].id], // Select the root clone
-		}));
-
-		return newWidgets[0];
+	duplicateWidgets: (ids, offset = { x: 20, y: 20 }) => {
+		const { widgets } = get();
+		const originals = withDescendants(widgets, ids);
+		if (originals.length === 0) return [];
+		const newIds = new Map(originals.map((w) => [w.id, uuidv4()]));
+		const clones = originals.map((w) =>
+			withBounds(
+				{
+					...w,
+					id: newIds.get(w.id)!,
+					parentId: w.parentId && (newIds.get(w.parentId) ?? w.parentId),
+					props: cloneProps(w.props),
+				},
+				{ x: w.position.x + offset.x, y: w.position.y + offset.y },
+			),
+		);
+		return get().insertWidgets(clones);
 	},
 
 	clearAll: () => {
@@ -400,14 +295,18 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 
 	loadWidgets: (widgets: Widget[]) => {
 		// Migrate widgets to add layout field if missing
-		const migratedWidgets = migrateWidgetLayouts(widgets);
+		const migratedWidgets = normalizeWidgets(migrateWidgetLayouts(widgets));
 		set({ widgets: migratedWidgets, selectedIds: [] });
 	},
 
 	setWidgets: (widgets: Widget[]) => {
 		// Migrate widgets to add layout field if missing
-		const migratedWidgets = migrateWidgetLayouts(widgets);
-		set({ widgets: migratedWidgets });
+		const migratedWidgets = normalizeWidgets(migrateWidgetLayouts(widgets));
+		const ids = new Set(migratedWidgets.map((w) => w.id));
+		set((state) => ({
+			widgets: migratedWidgets,
+			selectedIds: state.selectedIds.filter((id) => ids.has(id)),
+		}));
 	},
 
 	getSelectedWidget: () => {
@@ -421,48 +320,24 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 			const widget = state.widgets.find((w) => w.id === id);
 			if (!widget) return state;
 
-			// Don't parent containers to other containers (for now)
-			if (isContainerType(widget.type)) return state;
+			const isInside = (frame: Widget) =>
+				widget.position.x >= frame.position.x &&
+				widget.position.y >= frame.position.y &&
+				widget.position.x + widget.size.width <= frame.position.x + frame.size.width &&
+				widget.position.y + widget.size.height <= frame.position.y + frame.size.height;
+			const area = (w: Widget) => w.size.width * w.size.height;
 
-			// Find all container widgets that could be parents
-			const frames = state.widgets.filter(
-				(w) => isContainerType(w.type) && w.id !== id,
+			// The smallest container around the widget. Containers only leave their
+			// parent: putting one into another is done in the widget tree.
+			const candidates = state.widgets.filter(
+				(w) => w.id !== id && isContainerType(w.type) && (!isContainerType(widget.type) || w.id === widget.parentId),
 			);
-
-			// Check if widget is inside any frame
-			let newParentId: string | undefined = undefined;
-			for (const frame of frames) {
-				const isInside =
-					widget.position.x >= frame.position.x &&
-					widget.position.y >= frame.position.y &&
-					widget.position.x + widget.size.width <=
-						frame.position.x + frame.size.width &&
-					widget.position.y + widget.size.height <=
-						frame.position.y + frame.size.height;
-
-				if (isInside) {
-					// Pick the smallest (most nested) frame
-					if (
-						!newParentId ||
-						frame.size.width * frame.size.height <
-							(state.widgets.find((w) => w.id === newParentId)?.size.width ||
-								Infinity) *
-								(state.widgets.find((w) => w.id === newParentId)?.size.height ||
-									Infinity)
-					) {
-						newParentId = frame.id;
-					}
-				}
-			}
+			const newParentId = candidates.filter(isInside).sort((a, b) => area(a) - area(b))[0]?.id;
 
 			// Only update if parentId changed
 			if (widget.parentId === newParentId) return state;
 
-			return {
-				widgets: state.widgets.map((w) =>
-					w.id === id ? { ...w, parentId: newParentId } : w,
-				),
-			};
+			return { widgets: setParent(state.widgets, id, newParentId) };
 		});
 	},
 
@@ -486,112 +361,52 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 				}
 			}
 
-			return {
-				widgets: state.widgets.map((w) =>
-					w.id === id ? { ...w, parentId } : w,
-				),
-			};
+			return { widgets: setParent(state.widgets, id, parentId) };
 		});
 	},
 
 	groupWidgets: () => {
-		const state = get();
-		const selectedIds = state.selectedIds;
-		if (selectedIds.length === 0) return;
+		const { widgets, selectedIds } = get();
+		const roots = selectionRoots(widgets, selectedIds);
+		if (roots.length === 0) return;
 
-		// Get framework-specific widget definitions
-		const framework = useProjectStore.getState().currentProject?.framework || "tkinter";
-		const widgetDefinitions = getWidgetDefinitions(framework);
-
-		const widgets = state.widgets;
-		const selectedWidgets = widgets.filter((w) => selectedIds.includes(w.id));
-
-		if (selectedWidgets.length === 0) return;
-
-		// Calculate bounds of selected widgets
-		const minX = Math.min(...selectedWidgets.map((w) => w.position.x));
-		const minY = Math.min(...selectedWidgets.map((w) => w.position.y));
-		const maxX = Math.max(
-			...selectedWidgets.map((w) => w.position.x + w.size.width),
-		);
-		const maxY = Math.max(
-			...selectedWidgets.map((w) => w.position.y + w.size.height),
-		);
-
-		const width = maxX - minX + 20; // Add padding
-		const height = maxY - minY + 20;
-
-		const maxZIndex =
-			widgets.length > 0 ? Math.max(...widgets.map((w) => w.zIndex)) : 0;
-		const frameCount = widgets.filter((w) => w.type === "frame").length;
-
-		// Inherit the first selected widget's parent — but NOT if any selected
-		// widget is an ancestor of that parent. Such a widget gets reparented into
-		// this frame, so nesting the frame under `inheritedParent` would create a
-		// cycle (frame → inheritedParent → … → selectedAncestor → frame). Walk the
-		// ancestor chain; if any link is in the selection, nest the frame at root.
-		const inheritedParent = selectedWidgets[0].parentId;
-		let safeParentId = inheritedParent;
-		if (inheritedParent) {
-			let cursor: Widget | undefined = widgets.find(
-				(w) => w.id === inheritedParent,
-			);
-			while (cursor) {
-				if (selectedIds.includes(cursor.id)) {
-					safeParentId = undefined;
-					break;
-				}
-				cursor = cursor.parentId
-					? widgets.find((w) => w.id === cursor!.parentId)
-					: undefined;
-			}
-		}
-
-		// Create Frame
-		const newFrameId = uuidv4();
-		const frameX = minX - 10;
-		const frameY = minY - 10;
-		const newFrame: Widget = {
-			id: newFrameId,
-			type: "frame",
-			name: `Group_${frameCount + 1}`,
-			position: { x: frameX, y: frameY },
-			size: { width, height },
-			layout: {
-				type: "place",
-				x: frameX,
-				y: frameY,
-				width,
-				height,
+		const box = boundsOf(roots);
+		const x = Math.max(0, box.x - FRAME_PADDING);
+		const y = Math.max(0, box.y - FRAME_PADDING);
+		const frame = withBounds(
+			{
+				id: uuidv4(),
+				type: "frame",
+				name: uniqueWidgetName("group_1", takenNames(widgets)),
+				position: { x, y },
+				size: { width: 0, height: 0 },
+				layout: { type: "place", x, y },
+				props: cloneProps(currentDefinitions().frame?.defaultProps ?? {}),
+				zIndex: 0,
+				// Only stay nested when everything selected shares the same container.
+				parentId: roots.every((w) => w.parentId === roots[0].parentId) ? roots[0].parentId : undefined,
 			},
-			props: { ...widgetDefinitions.frame.defaultProps },
-			zIndex: maxZIndex + 1,
-			parentId: safeParentId,
-		};
+			{ width: box.x + box.width + FRAME_PADDING - x, height: box.y + box.height + FRAME_PADDING - y },
+		);
 
-		set((state) => {
-			// Update selected widgets to be children of new frame
-			// And position them relative to the new frame
-			const updatedWidgets = state.widgets.map((w) => {
-				if (selectedIds.includes(w.id)) {
-					return {
-						...w,
-						parentId: newFrameId,
-						position: {
-							x: w.position.x - newFrame.position.x,
-							y: w.position.y - newFrame.position.y,
-						},
-						zIndex: maxZIndex + 2, // Ensure on top of frame
-					};
-				}
-				return w;
-			});
+		set({
+			widgets: wrapInContainer(widgets, selectedIds, frame),
+			selectedIds: [frame.id],
+			hoveredId: null,
+		});
+	},
 
-			return {
-				widgets: [...updatedWidgets, newFrame],
-				selectedIds: [newFrameId],
-				hoveredId: null,
-			};
+	ungroupWidgets: () => {
+		const { widgets, selectedIds } = get();
+		const isGroup = (w: Widget) =>
+			w.type === "frame" && selectedIds.includes(w.id) && widgets.some((c) => c.parentId === w.id);
+		const groups = new Set(widgets.filter(isGroup).map((w) => w.id));
+		if (groups.size === 0) return;
+		const released = widgets.filter((w) => w.parentId && groups.has(w.parentId) && !groups.has(w.id));
+		set({
+			widgets: removeWidgets(widgets, groups),
+			selectedIds: released.map((w) => w.id),
+			hoveredId: null,
 		});
 	},
 
@@ -635,292 +450,20 @@ export const useWidgetStore = create<WidgetState>((set, get) => ({
 		}));
 	},
 
-	// Alignment operations
-	alignLeft: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const minX = Math.min(...selectedWidgets.map((w) => w.position.x));
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const updated = { ...w, position: { ...w.position, x: minX } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, x: minX };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	alignRight: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const maxRight = Math.max(
-			...selectedWidgets.map((w) => w.position.x + w.size.width),
-		);
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const newX = maxRight - w.size.width;
-				const updated = { ...w, position: { ...w.position, x: newX } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, x: newX };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	alignTop: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const minY = Math.min(...selectedWidgets.map((w) => w.position.y));
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const updated = { ...w, position: { ...w.position, y: minY } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, y: minY };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	alignBottom: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const maxBottom = Math.max(
-			...selectedWidgets.map((w) => w.position.y + w.size.height),
-		);
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const newY = maxBottom - w.size.height;
-				const updated = { ...w, position: { ...w.position, y: newY } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, y: newY };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	alignCenterHorizontal: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const minX = Math.min(...selectedWidgets.map((w) => w.position.x));
-		const maxRight = Math.max(
-			...selectedWidgets.map((w) => w.position.x + w.size.width),
-		);
-		const centerX = (minX + maxRight) / 2;
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const newX = centerX - w.size.width / 2;
-				const updated = { ...w, position: { ...w.position, x: newX } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, x: newX };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	alignCenterVertical: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const minY = Math.min(...selectedWidgets.map((w) => w.position.y));
-		const maxBottom = Math.max(
-			...selectedWidgets.map((w) => w.position.y + w.size.height),
-		);
-		const centerY = (minY + maxBottom) / 2;
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const newY = centerY - w.size.height / 2;
-				const updated = { ...w, position: { ...w.position, y: newY } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, y: newY };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	distributeHorizontal: () => {
-		const state = get();
-		if (state.selectedIds.length < 3) return;
-
-		const selectedWidgets = state.widgets
-			.filter((w) => state.selectedIds.includes(w.id))
-			.sort((a, b) => a.position.x - b.position.x);
-
-		if (selectedWidgets.length < 3) return;
-
-		const minX = selectedWidgets[0].position.x;
-		const maxX =
-			selectedWidgets[selectedWidgets.length - 1].position.x +
-			selectedWidgets[selectedWidgets.length - 1].size.width;
-		const totalWidth = selectedWidgets.reduce(
-			(sum, w) => sum + w.size.width,
-			0,
-		);
-		const spacing = (maxX - minX - totalWidth) / (selectedWidgets.length - 1);
-
-		let currentX = minX;
-		const updates = new Map<string, number>();
-		selectedWidgets.forEach((w) => {
-			updates.set(w.id, currentX);
-			currentX += w.size.width + spacing;
-		});
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				const newX = updates.get(w.id);
-				if (newX === undefined) return w;
-				const updated = { ...w, position: { ...w.position, x: newX } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, x: newX };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	distributeVertical: () => {
-		const state = get();
-		if (state.selectedIds.length < 3) return;
-
-		const selectedWidgets = state.widgets
-			.filter((w) => state.selectedIds.includes(w.id))
-			.sort((a, b) => a.position.y - b.position.y);
-
-		if (selectedWidgets.length < 3) return;
-
-		const minY = selectedWidgets[0].position.y;
-		const maxY =
-			selectedWidgets[selectedWidgets.length - 1].position.y +
-			selectedWidgets[selectedWidgets.length - 1].size.height;
-		const totalHeight = selectedWidgets.reduce(
-			(sum, w) => sum + w.size.height,
-			0,
-		);
-		const spacing = (maxY - minY - totalHeight) / (selectedWidgets.length - 1);
-
-		let currentY = minY;
-		const updates = new Map<string, number>();
-		selectedWidgets.forEach((w) => {
-			updates.set(w.id, currentY);
-			currentY += w.size.height + spacing;
-		});
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				const newY = updates.get(w.id);
-				if (newY === undefined) return w;
-				const updated = { ...w, position: { ...w.position, y: newY } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, y: newY };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	matchWidth: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const firstWidget = selectedWidgets[0];
-		const width = firstWidget.size.width;
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const updated = { ...w, size: { ...w.size, width } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, width };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	matchHeight: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const firstWidget = selectedWidgets[0];
-		const height = firstWidget.size.height;
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const updated = { ...w, size: { ...w.size, height } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, height };
-				}
-				return updated;
-			}),
-		}));
-	},
-
-	matchSize: () => {
-		const state = get();
-		if (state.selectedIds.length < 2) return;
-
-		const selectedWidgets = state.widgets.filter((w) =>
-			state.selectedIds.includes(w.id),
-		);
-		const firstWidget = selectedWidgets[0];
-		const { width, height } = firstWidget.size;
-
-		set((state) => ({
-			widgets: state.widgets.map((w) => {
-				if (!state.selectedIds.includes(w.id)) return w;
-				const updated = { ...w, size: { width, height } };
-				if (updated.layout.type === "place") {
-					updated.layout = { ...updated.layout, width, height };
-				}
-				return updated;
-			}),
-		}));
-	},
+	// Alignment operations (no-ops when too few widgets are selected)
+	alignLeft: () => set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "left") })),
+	alignRight: () => set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "right") })),
+	alignTop: () => set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "top") })),
+	alignBottom: () => set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "bottom") })),
+	alignCenterHorizontal: () =>
+		set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "center-horizontal") })),
+	alignCenterVertical: () =>
+		set((s) => ({ widgets: alignWidgets(s.widgets, s.selectedIds, "center-vertical") })),
+	distributeHorizontal: () =>
+		set((s) => ({ widgets: distributeWidgets(s.widgets, s.selectedIds, "horizontal") })),
+	distributeVertical: () =>
+		set((s) => ({ widgets: distributeWidgets(s.widgets, s.selectedIds, "vertical") })),
+	matchWidth: () => set((s) => ({ widgets: matchSizes(s.widgets, s.selectedIds, "width") })),
+	matchHeight: () => set((s) => ({ widgets: matchSizes(s.widgets, s.selectedIds, "height") })),
+	matchSize: () => set((s) => ({ widgets: matchSizes(s.widgets, s.selectedIds, "both") })),
 }));

@@ -1,20 +1,22 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import {
 	Settings,
 	ChevronUp,
 	ChevronDown,
 	ChevronRight,
-	Layers,
-	Image as ImageIcon,
 	ArrowUpToLine,
 	ArrowDownToLine,
 	Zap,
 	AlertCircle,
 	SquareArrowOutUpRight,
 } from "lucide-react";
-import { useWidgetStore, useHistoryStore, useProjectStore } from "@/lib/stores";
+import { useWidgetStore, useProjectStore } from "@/lib/stores";
+import { recordHistory } from "@/lib/widgetActions";
+import { MIN_WIDGET_SIZE } from "@/lib/widgetModel";
+import { NumberField } from "@/components/ui/NumberField";
+import { toast } from "@/components/ui/Toast";
 import { useResourceStore } from "@/lib/stores/resourceStore";
 import { getWidgetDefinitions } from "@/lib/types/definitions";
 import {
@@ -23,7 +25,6 @@ import {
 	LayoutType,
 	WidgetLayout,
 } from "@/lib/types";
-import { PlaceLayoutEditor } from "./layout/PlaceLayoutEditor";
 import { GridLayoutEditor } from "./layout/GridLayoutEditor";
 import { PackLayoutEditor } from "./layout/PackLayoutEditor";
 import { EventEditorModal } from "@/components/modals/EventEditorModal";
@@ -123,7 +124,6 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 		sendToBack,
 		setWidgetLayoutType,
 	} = useWidgetStore();
-	const { push } = useHistoryStore();
 	const { currentProject } = useProjectStore();
 	const framework = currentProject?.framework || "tkinter";
 
@@ -167,9 +167,12 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 		return groups;
 	}, [definition]);
 
+	/** Record history for a field; quick successive edits of it are one undo step. */
+	const recordField = (field: string) => recordHistory(`${selectedWidget?.id}:${field}`);
+
 	const handlePropertyChange = (key: string, value: unknown) => {
 		if (!selectedWidget) return;
-		push(widgets);
+		recordField(key);
 		updateWidgetProps(selectedWidget.id, {
 			[key]: value,
 		} as Partial<WidgetProps>);
@@ -177,7 +180,7 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 
 	const handlePositionChange = (axis: "x" | "y", value: number) => {
 		if (!selectedWidget) return;
-		push(widgets);
+		recordField(`position.${axis}`);
 		updateWidget(selectedWidget.id, {
 			position: { ...selectedWidget.position, [axis]: value },
 		});
@@ -185,26 +188,21 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 
 	const handleSizeChange = (dimension: "width" | "height", value: number) => {
 		if (!selectedWidget) return;
-		push(widgets);
+		recordField(`size.${dimension}`);
 		updateWidget(selectedWidget.id, {
 			size: { ...selectedWidget.size, [dimension]: value },
 		});
 	};
 
-	const handleNameChange = (name: string) => {
-		if (!selectedWidget) return;
-		updateWidget(selectedWidget.id, { name });
-	};
-
 	const handleLayoutTypeChange = (layoutType: LayoutType) => {
 		if (!selectedWidget) return;
-		push(widgets);
+		recordHistory();
 		setWidgetLayoutType(selectedWidget.id, layoutType);
 	};
 
 	const handleLayoutChange = (layout: WidgetLayout) => {
 		if (!selectedWidget) return;
-		push(widgets);
+		recordField("layout");
 		updateWidget(selectedWidget.id, { layout });
 	};
 
@@ -259,25 +257,29 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 									</span>
 									<div className="flex gap-1">
 										<button
-											onClick={() => bringToFront(selectedWidget.id)}
+											onClick={() => {
+												recordHistory();
+												bringToFront(selectedWidget.id);
+											}}
 											title="Bring to Front (increase z-index)"
 											className="p-1.5 rounded hover:bg-python-blue/20 hover:text-python-blue transition-colors group">
 											<ArrowUpToLine className="w-4 h-4 text-foreground-muted group-hover:text-python-blue" />
 										</button>
 										<button
-											onClick={() => sendToBack(selectedWidget.id)}
+											onClick={() => {
+												recordHistory();
+												sendToBack(selectedWidget.id);
+											}}
 											title="Send to Back (decrease z-index)"
 											className="p-1.5 rounded hover:bg-python-yellow/20 hover:text-python-yellow transition-colors group">
 											<ArrowDownToLine className="w-4 h-4 text-foreground-muted group-hover:text-python-yellow" />
 										</button>
 									</div>
 								</div>
-								<input
-									type="text"
-									value={selectedWidget.name}
-									onChange={(e) => handleNameChange(e.target.value)}
-									className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"
-									placeholder="Widget name"
+								<WidgetNameField
+									key={`${selectedWidget.id}:${selectedWidget.name}`}
+									id={selectedWidget.id}
+									name={selectedWidget.name}
 								/>
 							</div>
 
@@ -298,14 +300,7 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 									<option value="pack">Pack</option>
 								</select>
 
-								{/* Layout-specific properties */}
-								{selectedWidget.layout.type === "place" && (
-									<PlaceLayoutEditor
-										layout={selectedWidget.layout}
-										onChange={handleLayoutChange}
-									/>
-								)}
-
+								{/* Layout-specific properties ("place" uses Position & Size below) */}
 								{selectedWidget.layout.type === "grid" && (
 									<GridLayoutEditor
 										layout={selectedWidget.layout}
@@ -344,14 +339,14 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 										type="number"
 										value={selectedWidget.size.width}
 										onChange={(v) => handleSizeChange("width", v as number)}
-										min={20}
+										min={Math.min(MIN_WIDGET_SIZE, selectedWidget.size.width)}
 									/>
 									<PropertyInput
 										label="H"
 										type="number"
 										value={selectedWidget.size.height}
 										onChange={(v) => handleSizeChange("height", v as number)}
-										min={20}
+										min={Math.min(MIN_WIDGET_SIZE, selectedWidget.size.height)}
 									/>
 								</div>
 							</div>
@@ -384,10 +379,10 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 											<div className="space-y-2 mt-2">
 												{props.map((prop) => {
 													const isSupported = selectedWidget
-														? isPropertySupported(framework, selectedWidget.type as any, prop.key as any)
+														? isPropertySupported(framework, selectedWidget.type, prop.key as Parameters<typeof isPropertySupported>[2])
 														: true;
 													return (
-														<div key={prop.key}>
+														<div key={`${selectedWidget.id}:${prop.key}`}>
 															<PropertyInput
 																label={prop.label}
 																type={prop.type}
@@ -446,6 +441,53 @@ export function PropertyPanel({ onPopOut }: { onPopOut?: () => void }) {
 			)}
 
 		</div>
+	);
+}
+
+/**
+ * The name becomes a Python attribute and part of the handler names, so it is
+ * applied when editing ends (blur, Enter or selecting something else) instead
+ * of on every keystroke.
+ */
+function WidgetNameField({ id, name }: { id: string; name: string }) {
+	const [draft, setDraft] = useState(name);
+	const commitRef = useRef<() => void>(() => {});
+	const committed = useRef(name);
+
+	const commit = () => {
+		const wanted = draft.trim();
+		if (wanted === committed.current) return;
+		committed.current = wanted;
+		if (!wanted || !useWidgetStore.getState().widgets.some((w) => w.id === id)) {
+			setDraft(name);
+			return;
+		}
+		recordHistory();
+		const actual = useWidgetStore.getState().renameWidget(id, wanted);
+		if (actual !== wanted) toast.info(`"${wanted}" is taken or not a valid Python name, using "${actual}".`);
+		if (actual === name) setDraft(name);
+	};
+
+	useEffect(() => {
+		commitRef.current = commit;
+	});
+	// Selecting another widget removes this field before it gets a blur event.
+	useEffect(() => () => commitRef.current(), []);
+
+	return (
+		<input
+			type="text"
+			value={draft}
+			onChange={(e) => setDraft(e.target.value)}
+			onBlur={commit}
+			onKeyDown={(e) => {
+				if (e.key === "Enter") commit();
+				if (e.key === "Escape") setDraft(name);
+			}}
+			aria-label="Widget name"
+			className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"
+			placeholder="Widget name"
+		/>
 	);
 }
 
@@ -531,7 +573,8 @@ const PropertyInput = React.memo(function PropertyInput({
 				<div className="flex gap-2">
 					<input
 						type="color"
-						value={value as string}
+						// The browser's picker only accepts #rrggbb, not "transparent" or names.
+						value={/^#[0-9a-f]{6}$/i.test(String(value)) ? (value as string) : "#ffffff"}
 						onChange={(e) => onChange(e.target.value)}
 						className="w-8 h-8 rounded cursor-pointer border border-border"
 					/>
@@ -553,10 +596,9 @@ const PropertyInput = React.memo(function PropertyInput({
 					{label}
 					{warning && <span title={warning} className="shrink-0 flex items-center"><AlertCircle className="w-3.5 h-3.5 text-yellow-500" /></span>}
 				</label>
-				<input
-					type="number"
+				<NumberField
 					value={value as number}
-					onChange={(e) => onChange(Number(e.target.value))}
+					onCommit={onChange}
 					min={min}
 					max={max}
 					className="w-full bg-surface-hover border border-border rounded px-2 py-1.5 text-sm text-foreground outline-none focus:border-python-blue"

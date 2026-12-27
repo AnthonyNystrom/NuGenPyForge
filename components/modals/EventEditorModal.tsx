@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, Sparkles } from "lucide-react";
 import { Widget, WidgetType } from "@/lib/types/widget";
 import { useWidgetStore } from "@/lib/stores/widgetStore";
@@ -15,6 +16,8 @@ import { getWidgetEventsForType as getWxWidgetEventsForType } from "@/lib/events
 import { getWidgetEventsForType as getTkinterWidgetEventsForType } from "@/lib/events/tkinter-events";
 import { getWidgetEventsForType as getPyQtWidgetEventsForType } from "@/lib/events/pyqt-events";
 import { getWidgetEventsForType as getCTkWidgetEventsForType } from "@/lib/events/customtkinter-events";
+import { getWidgetEventsForType as getKivyWidgetEventsForType } from "@/lib/events/kivy-events";
+import { recordHistory } from "@/lib/widgetActions";
 import { Framework } from "@/lib/types";
 
 interface EventEditorModalProps {
@@ -42,6 +45,9 @@ const getWidgetEvents = (framework: Framework, widgetType: WidgetType, widgetNam
 		case 'wxpython':
 			suffixes = getWxWidgetEventsForType(widgetType);
 			break;
+		case 'kivy':
+			suffixes = getKivyWidgetEventsForType(widgetType);
+			break;
 		default:
 			suffixes = getTkinterWidgetEventsForType(widgetType);
 	}
@@ -54,30 +60,33 @@ const getWidgetEvents = (framework: Framework, widgetType: WidgetType, widgetNam
 export function EventEditorModal({ widget, onClose }: EventEditorModalProps) {
 	const { updateWidget } = useWidgetStore();
 	const { currentProject } = useProjectStore();
-	const [selectedEvent, setSelectedEvent] = useState<string | null>(null);
-	const availableEvents = getWidgetEvents(currentProject.framework, widget.type, widget.name);
+	// Handlers saved under a name that is no longer offered (older versions, another
+	// framework) still end up in the code, so they have to be editable here.
+	const availableEvents = [
+		...new Set([
+			...getWidgetEvents(currentProject.framework, widget.type, widget.name),
+			...Object.keys(widget.events ?? {}),
+		]),
+	];
+	const [selectedEvent, setSelectedEvent] = useState<string | null>(availableEvents[0] ?? null);
 	const prebuiltHandlers = getHandlersForWidget(widget.type);
 
 	const [events, setEvents] = useState<Record<string, string>>(widget.events || {});
+	// Handlers that were changed are only given up with the Cancel button
+	useCloseOnEscape(JSON.stringify(events) === JSON.stringify(widget.events || {}), onClose);
 
 	const handleEditorMount = useCallback((editor: MonacoEditorNs.IStandaloneCodeEditor, monaco: Monaco) => {
 		registerHoverProvider(monaco);
 		registerCompletionsProvider(monaco);
 	}, []);
 
-	// Auto-select first event if none selected
-	useEffect(() => {
-		if (selectedEvent === null && availableEvents.length > 0) {
-			setSelectedEvent(availableEvents[0]);
-		}
-	}, [selectedEvent, availableEvents]);
-
 	const handleSave = () => {
 		// Filter out empty events
 		const filteredEvents = Object.fromEntries(
-			Object.entries(events).filter(([_, code]) => code.trim() !== ""),
+			Object.entries(events).filter(([, code]) => code.trim() !== ""),
 		);
 
+		recordHistory();
 		updateWidget(widget.id, {
 			events: Object.keys(filteredEvents).length > 0 ? filteredEvents : undefined,
 		});
@@ -278,7 +287,9 @@ export function EventEditorModal({ widget, onClose }: EventEditorModalProps) {
 
 								{/* Code editor */}
 								<div className="flex-1 overflow-hidden" style={{ minHeight: 0 }}>
+									{/* One editor per event, so undo cannot bring back another event's code */}
 									<MonacoEditorWrapper
+										key={selectedEvent}
 										value={events[selectedEvent] || ""}
 										onChange={(val) => handleEventCodeChange(selectedEvent, val)}
 										language="python"

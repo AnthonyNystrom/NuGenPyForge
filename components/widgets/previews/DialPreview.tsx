@@ -12,7 +12,7 @@ export function DialPreview({
 	const min = Number(props.from ?? 0);
 	const max = Number(props.to ?? 100);
 	const value = Number(props.value ?? 0);
-	const pct = Math.max(0, Math.min(1, (value - min) / (max - min)));
+	const pct = Math.max(0, Math.min(1, (value - min) / (max - min || 1)));
 	// Map 0–1 to angle range: -135deg to 135deg (270deg arc)
 	const angle = -135 + pct * 270;
 	const rad = (angle * Math.PI) / 180;

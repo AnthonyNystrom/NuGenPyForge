@@ -1,16 +1,12 @@
 import { create } from "zustand";
-import { nanoid } from "nanoid";
+import { v4 as uuidv4 } from "uuid";
+import { toast } from "@/components/ui/Toast";
+import { saveFileSystem, isIndexedDBAvailable } from "../fileSystemPersistence";
 import {
-	saveFileSystem,
-	loadFileSystem,
-	clearFileSystem,
-	setCurrentProjectId,
-	isIndexedDBAvailable,
-} from "../fileSystemPersistence";
-import {
-	writeFileToDisk,
+	createFolderOnDisk,
 	deleteFileFromDisk,
 	getRelativePath,
+	writeFileToDisk,
 } from "../fileSystemAccess";
 
 export interface FileNode {
@@ -64,6 +60,24 @@ interface FileSystemState {
 	loadState: (state: Partial<FileSystemState>) => void;
 }
 
+/** Files at or below a node, in a given snapshot of the tree. */
+function filesUnder(nodes: Record<string, FileNode>, id: string): FileNode[] {
+	const node = nodes[id];
+	if (!node) return [];
+	if (node.type === "file") return [node];
+	return (node.children ?? []).flatMap((childId) => filesUnder(nodes, childId));
+}
+
+/** Replay a rename or move on disk: write the files at their new paths, drop the old ones. */
+function relocateOnDisk(before: FileNode[], after: FileNode[]): void {
+	const kept = new Set(after.map((f) => getRelativePath(f.path)));
+	for (const file of after) writeFileToDisk(getRelativePath(file.path), file);
+	for (const file of before) {
+		const path = getRelativePath(file.path);
+		if (!kept.has(path)) deleteFileFromDisk(path);
+	}
+}
+
 const initialState = {
 	nodes: {},
 	rootId: null,
@@ -82,7 +96,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 		if (parentId && nodes[parentId]) {
 			const parent = nodes[parentId];
 			const existingChildId = (parent.children || []).find(
-				(childId: string) => nodes[childId]?.name === name && nodes[childId]?.type === "file"
+				(childId: string) => nodes[childId]?.name === name && nodes[childId]?.type === "file",
 			);
 			if (existingChildId) {
 				// Update existing file instead of creating duplicate
@@ -93,15 +107,18 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 						[existingChildId]: {
 							...state.nodes[existingChildId],
 							content,
+							isBinary: undefined,
+							binaryContent: undefined,
 							updatedAt: now,
 						},
 					},
 				}));
+				writeFileToDisk(getRelativePath(nodes[existingChildId].path), { content });
 				return existingChildId;
 			}
 		}
 
-		const id = nanoid();
+		const id = uuidv4();
 		const now = new Date().toISOString();
 		const parent = parentId ? nodes[parentId] : null;
 
@@ -138,14 +155,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			return { nodes: newNodes };
 		});
 
-		// Write to disk if File System Access API is available
-		if (typeof window !== "undefined") {
-			const relativePath = getRelativePath(fileNode.path);
-			writeFileToDisk(relativePath, content).catch((error) => {
-				console.error("Failed to write file to disk:", error);
-			});
-		}
-
+		writeFileToDisk(getRelativePath(fileNode.path), { content });
 		return id;
 	},
 
@@ -157,7 +167,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 		if (parentId && nodes[parentId]) {
 			const parent = nodes[parentId];
 			const existingChildId = (parent.children || []).find(
-				(childId: string) => nodes[childId]?.name === name && nodes[childId]?.type === "file"
+				(childId: string) => nodes[childId]?.name === name && nodes[childId]?.type === "file",
 			);
 			if (existingChildId) {
 				// Update existing file instead of creating duplicate
@@ -167,16 +177,19 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 						...state.nodes,
 						[existingChildId]: {
 							...state.nodes[existingChildId],
+							content: undefined,
+							isBinary: true,
 							binaryContent: dataUrl,
 							updatedAt: now,
 						},
 					},
 				}));
+				writeFileToDisk(getRelativePath(nodes[existingChildId].path), { binaryContent: dataUrl });
 				return existingChildId;
 			}
 		}
 
-		const id = nanoid();
+		const id = uuidv4();
 		const now = new Date().toISOString();
 		const parent = parentId ? nodes[parentId] : null;
 
@@ -207,6 +220,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			return { nodes: newNodes };
 		});
 
+		writeFileToDisk(getRelativePath(fileNode.path), { binaryContent: dataUrl });
 		return id;
 	},
 
@@ -226,7 +240,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			}
 		}
 
-		const id = nanoid();
+		const id = uuidv4();
 		const now = new Date().toISOString();
 		const parent = parentId ? nodes[parentId] : null;
 
@@ -260,6 +274,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			return { nodes: newNodes };
 		});
 
+		if (parentId) createFolderOnDisk(getRelativePath(folderNode.path));
 		return id;
 	},
 
@@ -269,28 +284,15 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 		if (!node) return;
 
 		const nodesToDelete = new Set<string>([id]);
-		const filesToDeleteFromDisk: string[] = [];
+		const deletedFiles = filesUnder(get().nodes, id);
 
-		// Recursively collect all children
 		const collectChildren = (nodeId: string) => {
-			const n = get().nodes[nodeId];
-			if (n?.children) {
-				n.children.forEach((childId) => {
-					nodesToDelete.add(childId);
-					collectChildren(childId);
-				});
-			}
-			// Collect file paths for disk deletion
-			if (n?.type === "file") {
-				filesToDeleteFromDisk.push(n.path);
+			for (const childId of get().nodes[nodeId]?.children ?? []) {
+				nodesToDelete.add(childId);
+				collectChildren(childId);
 			}
 		};
-
 		collectChildren(id);
-		// Add root node if it's a file
-		if (node.type === "file") {
-			filesToDeleteFromDisk.push(node.path);
-		}
 
 		set((state) => {
 			const newNodes = { ...state.nodes };
@@ -328,42 +330,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			};
 		});
 
-		// Delete files from disk if File System Access API is available
-		if (typeof window !== "undefined" && filesToDeleteFromDisk.length > 0) {
-			filesToDeleteFromDisk.forEach((filePath) => {
-				const relativePath = getRelativePath(filePath);
-				deleteFileFromDisk(relativePath).catch((error) => {
-					console.error("Failed to delete file from disk:", error);
-				});
-			});
-		}
-
-		// Cascade delete to resourceStore — remove any resources linked to deleted nodes
-		if (typeof window !== "undefined") {
-			const resourceStore = require("./resourceStore").useResourceStore;
-			const { resources } = resourceStore.getState();
-			const resourcesToRemove = resources.filter(
-				(r: { fileNodeId?: string }) => r.fileNodeId && nodesToDelete.has(r.fileNodeId),
-			);
-			if (resourcesToRemove.length > 0) {
-				resourceStore.setState({
-					resources: resources.filter(
-						(r: { fileNodeId?: string }) => !r.fileNodeId || !nodesToDelete.has(r.fileNodeId),
-					),
-				});
-				// Sync to project.json
-				queueMicrotask(() => {
-					const { updateProjectJson } = require("../projectInitializer");
-					updateProjectJson();
-				});
-			}
-
-			// Prune stale diagnostics for deleted files
-			const { useLintingStore } = require("./lintingStore");
-			const currentNodes = get().nodes;
-			const validFileIds = new Set(Object.keys(currentNodes));
-			useLintingStore.getState().pruneDeletedFiles(validFileIds);
-		}
+		for (const file of deletedFiles) deleteFileFromDisk(getRelativePath(file.path));
 
 		// Clean up empty asset folders (images/, fonts/, files/, assets/)
 		if (node.parentId) {
@@ -399,7 +366,8 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 	// Rename a node
 	renameNode: (id, newName) => {
 		const node = get().nodes[id];
-		if (!node) return;
+		if (!node || node.name === newName) return;
+		const before = filesUnder(get().nodes, id);
 
 		set((state) => {
 			const newNodes = { ...state.nodes };
@@ -438,32 +406,14 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			return { nodes: newNodes };
 		});
 
-		// If this is the root folder, sync name back to projectStore
-		if (typeof window !== "undefined") {
-			const projectStore = require("./projectStore").useProjectStore;
-			const { projectRootId, currentProject } = projectStore.getState();
-			if (id === projectRootId && currentProject.name !== newName) {
-				// Update project name without triggering reverse sync back to us
-				projectStore.setState({
-					currentProject: {
-						...currentProject,
-						name: newName,
-						updatedAt: new Date().toISOString(),
-					},
-				});
-				// Sync to project.json
-				queueMicrotask(() => {
-					const { updateProjectJson } = require("../projectInitializer");
-					updateProjectJson();
-				});
-			}
-		}
+		// Renaming the root only changes the display name, not where files live on disk.
+		if (node.parentId) relocateOnDisk(before, filesUnder(get().nodes, id));
 	},
 
 	// Update file content
 	updateFileContent: (id, content) => {
 		const node = get().nodes[id];
-		if (!node || node.type !== "file") return;
+		if (!node || node.type !== "file" || node.content === content) return;
 
 		set((state) => ({
 			nodes: {
@@ -476,13 +426,7 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 			},
 		}));
 
-		// Write to disk if File System Access API is available
-		if (typeof window !== "undefined") {
-			const relativePath = getRelativePath(node.path);
-			writeFileToDisk(relativePath, content).catch((error) => {
-				console.error("Failed to write file to disk:", error);
-			});
-		}
+		writeFileToDisk(getRelativePath(node.path), { content });
 	},
 
 	// Open a file in tabs
@@ -549,9 +493,10 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 				if (current.id === nodeId) return; // Circular reference
 				current = current.parentId
 					? get().nodes[current.parentId]
-					: (null as any);
+					: (null as unknown as FileNode);
 			}
 		}
+		const before = filesUnder(get().nodes, nodeId);
 
 		set((state) => {
 			const newNodes = { ...state.nodes };
@@ -604,6 +549,8 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 
 			return { nodes: newNodes };
 		});
+
+		relocateOnDisk(before, filesUnder(get().nodes, nodeId));
 	},
 
 	// Get full path of a node
@@ -620,7 +567,6 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 
 	// Reset to initial state (in-memory only).
 	// Per-project DBs are preserved so each project can be restored independently.
-	// Call clearFileSystem() explicitly only when permanently deleting a project.
 	reset: () => {
 		set(initialState);
 	},
@@ -631,119 +577,40 @@ export const useFileSystemStore = create<FileSystemState>((set, get) => ({
 	},
 }));
 
-// Auto-save integration with debouncing
-let saveTimeout: NodeJS.Timeout | null = null;
+// ── Auto-save ───────────────────────────────────────────────────────────────
+
+let saveTimeout: ReturnType<typeof setTimeout> | null = null;
+let saveFailed = false;
+
+/** Write the open project's files to IndexedDB now, instead of after the debounce. Returns whether that worked. */
+export async function persistFileSystem(): Promise<boolean> {
+	if (saveTimeout) clearTimeout(saveTimeout);
+	saveTimeout = null;
+
+	const { nodes, rootId, openFileIds, activeFileId } = useFileSystemStore.getState();
+	// Never store an empty tree: that is a project being closed, not a project without files.
+	if (!rootId || !nodes[rootId]) return true;
+
+	try {
+		await saveFileSystem({ nodes, rootId, openFileIds, activeFileId });
+		saveFailed = false;
+		return true;
+	} catch (error) {
+		console.error("Failed to save project files:", error);
+		if (!saveFailed) {
+			toast.error("Your changes could not be saved in this browser. Export the project to keep them.");
+		}
+		saveFailed = true;
+		return false;
+	}
+}
 
 if (typeof window !== "undefined" && isIndexedDBAvailable()) {
-	// Set the current project ID before loading so we read from the correct
-	// per-project IndexedDB (not the shared legacy DB).
-	try {
-		const stored = localStorage.getItem("nugenpyforge-project");
-		if (stored) {
-			const parsed = JSON.parse(stored);
-			const projectId = parsed?.state?.currentProject?.id as string | undefined;
-			if (projectId) {
-				setCurrentProjectId(projectId);
-			}
-		}
-	} catch {
-		// Non-critical — fall back to legacy DB if project ID unavailable
-	}
-
-	// Restore the file system from IndexedDB so recent projects can be re-opened
-	loadFileSystem().then((saved) => {
-		if (saved.rootId) {
-			useFileSystemStore.getState().loadState(saved as Partial<FileSystemState>);
-
-			// Re-rehydrate resource dataUrls now that IndexedDB nodes are available.
-			// The resourceStore's onRehydrateStorage runs before this async load
-			// completes, so dataUrls are empty at that point — fix them here.
-			const nodes = useFileSystemStore.getState().nodes;
-			// eslint-disable-next-line @typescript-eslint/no-require-imports
-			const { useResourceStore } = require("./resourceStore");
-			const resourceStore = useResourceStore.getState();
-			if (resourceStore.resources.some((r: { dataUrl: string }) => !r.dataUrl)) {
-				const restored = resourceStore.resources.map((r: { dataUrl: string; fileNodeId?: string }) => {
-					if (r.dataUrl) return r;
-					if (r.fileNodeId && nodes[r.fileNodeId]) {
-						return { ...r, dataUrl: nodes[r.fileNodeId].binaryContent || "" };
-					}
-					return r;
-				});
-				useResourceStore.setState({ resources: restored });
-			}
-		}
-	}).catch((err: unknown) =>
-		console.error("Failed to load file system on startup:", err)
-	);
-
-	// Subscribe to changes and save with debouncing
 	// Guard against duplicate subscriptions during HMR
-	if ((globalThis as any).__fsStoreUnsub) {
-		(globalThis as any).__fsStoreUnsub();
-	}
-	(globalThis as any).__fsStoreUnsub = useFileSystemStore.subscribe((state) => {
-		// Clear existing timeout
-		if (saveTimeout) {
-			clearTimeout(saveTimeout);
-		}
-
-		// Set new timeout for debounced save (500ms)
-		saveTimeout = setTimeout(() => {
-			saveFileSystem({
-				nodes: state.nodes,
-				rootId: state.rootId,
-				openFileIds: state.openFileIds,
-				activeFileId: state.activeFileId,
-			}).catch((error) => {
-				console.error("Failed to auto-save file system:", error);
-			});
-		}, 500);
-	});
-
-	// Save before page unload
-	window.addEventListener("beforeunload", () => {
-		const state = useFileSystemStore.getState();
-		// Synchronous save attempt (may not complete, but we try)
-		saveFileSystem({
-			nodes: state.nodes,
-			rootId: state.rootId,
-			openFileIds: state.openFileIds,
-			activeFileId: state.activeFileId,
-		});
-
-		// Persist project metadata + widget snapshot to recentProjects (localStorage).
-		// localStorage writes are synchronous, so this reliably completes before unload.
-		try {
-			const { useProjectStore } = require("./projectStore");
-			const { useWidgetStore } = require("./widgetStore");
-			const widgets = useWidgetStore.getState().widgets;
-			useProjectStore.getState().saveProject(widgets);
-		} catch {
-			// Non-critical — project may already be saved
-		}
-	});
-
-	// `visibilitychange`→hidden fires more reliably than `beforeunload` (incl.
-	// tab switches, mobile, app backgrounding), so flush the pending debounced
-	// save immediately rather than risk losing edits inside the 500ms window.
-	document.addEventListener("visibilitychange", () => {
-		if (document.visibilityState !== "hidden") return;
-		if (saveTimeout) {
-			clearTimeout(saveTimeout);
-			saveTimeout = null;
-		}
-		const state = useFileSystemStore.getState();
-		saveFileSystem({
-			nodes: state.nodes,
-			rootId: state.rootId,
-			openFileIds: state.openFileIds,
-			activeFileId: state.activeFileId,
-		}).catch(() => { /* non-critical */ });
-		try {
-			const { useProjectStore } = require("./projectStore");
-			const { useWidgetStore } = require("./widgetStore");
-			useProjectStore.getState().saveProject(useWidgetStore.getState().widgets);
-		} catch { /* non-critical */ }
+	const hot = globalThis as typeof globalThis & { __fsStoreUnsub?: () => void };
+	hot.__fsStoreUnsub?.();
+	hot.__fsStoreUnsub = useFileSystemStore.subscribe(() => {
+		if (saveTimeout) clearTimeout(saveTimeout);
+		saveTimeout = setTimeout(persistFileSystem, 500);
 	});
 }

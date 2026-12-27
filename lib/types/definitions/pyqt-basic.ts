@@ -561,7 +561,6 @@ export const pyqtBasicWidgets: Record<string, WidgetDefinition> = {
 		defaultSize: { width: 150, height: 24 },
 		defaultProps: {
 			text: "Checkbox",
-			variable: "",
 			command: "",
 			tristate: false,
 			bgColor: "transparent",
@@ -577,12 +576,6 @@ export const pyqtBasicWidgets: Record<string, WidgetDefinition> = {
 				label: "Label Text",
 				type: "text",
 				defaultValue: "Checkbox",
-			},
-			{
-				key: "variable",
-				label: "Variable Name",
-				type: "text",
-				defaultValue: "",
 			},
 			{
 				key: "command",

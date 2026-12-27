@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, FileCode, Upload, AlertCircle, CheckCircle2 } from "lucide-react";
-import { useWidgetStore, useProjectStore } from "@/lib/stores";
-import { Widget, Framework } from "@/lib/types/widget";
-import { v4 as uuidv4 } from "uuid";
+import { useExecutionStore, useWidgetStore, useProjectStore } from "@/lib/stores";
+import type { WidgetType } from "@/lib/types/widget";
+import { getWidgetDefinitions } from "@/lib/types/definitions";
+import { recordHistory } from "@/lib/widgetActions";
 import { toast } from "@/components/ui/Toast";
 
 interface ImportCodeModalProps {
@@ -21,7 +23,7 @@ interface ParsedWidget {
 }
 
 export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
-	const { addWidget } = useWidgetStore();
+	useCloseOnEscape(true, onClose);
 	const { currentProject } = useProjectStore();
 
 	const [code, setCode] = useState("");
@@ -29,6 +31,7 @@ export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
 	const [parseResult, setParseResult] = useState<{
 		success: boolean;
 		widgets?: ParsedWidget[];
+		unknown?: string[];
 		error?: string;
 		details?: string;
 	} | null>(null);
@@ -50,6 +53,7 @@ export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
 				body: JSON.stringify({
 					code,
 					framework,
+					pythonPath: useExecutionStore.getState().selectedEnvironment?.path,
 				}),
 			});
 
@@ -69,104 +73,70 @@ export function ImportCodeModal({ onClose }: ImportCodeModalProps) {
 	const handleImport = () => {
 		if (!parseResult?.success || !parseResult.widgets) return;
 
-		// Convert parsed widgets to our Widget interface
-		let importCount = 0;
-		const skipped: string[] = [];
+		const definitions = getWidgetDefinitions(framework);
+		const supported = parseResult.widgets.filter((w) => definitions[w.type as WidgetType]);
+		const skipped = parseResult.widgets.filter((w) => !definitions[w.type as WidgetType]);
+		const byName = new Map(supported.map((w) => [w.name, w]));
 
-		for (const parsed of parseResult.widgets) {
-			// Map widget type to our types
-			const widgetType = mapWidgetType(parsed.type);
-			if (!widgetType) {
-				// Don't silently drop — record unsupported widgets to report below.
-				skipped.push(parsed.type);
-				continue;
-			}
+		// Code places children relative to their parent; the canvas is absolute.
+		// Widgets without coordinates (pack, grid, sizers) are listed top to bottom.
+		const absolute = (w: ParsedWidget, seen = new Set<ParsedWidget>()): { x: number; y: number } => {
+			const own = w.position ?? { x: 20, y: 20 + supported.indexOf(w) * 40 };
+			const parent = w.parent ? byName.get(w.parent) : undefined;
+			if (!parent || !w.position || seen.has(w)) return own;
+			const origin = absolute(parent, seen.add(w));
+			return { x: origin.x + own.x, y: origin.y + own.y };
+		};
 
-			// Add widget using the store's addWidget method
-			const x = parsed.position?.x || 100;
-			const y = parsed.position?.y || 100;
-			const props = mapProperties(widgetType, parsed.properties);
-
-			addWidget(widgetType, x, y, props);
-			importCount++;
+		if (supported.length > 0) recordHistory();
+		const store = useWidgetStore.getState();
+		const ids = new Map<string, string>();
+		for (const parsed of supported) {
+			const type = parsed.type as WidgetType;
+			const { x, y } = absolute(parsed);
+			const { id } = store.addWidget(type, x, y, mapProperties(type, parsed.properties));
+			if (parsed.size) store.updateWidget(id, { size: parsed.size });
+			store.renameWidget(id, parsed.name);
+			ids.set(parsed.name, id);
 		}
+		for (const { name, parent } of supported) {
+			if (parent && ids.has(parent)) store.setWidgetParent(ids.get(name)!, ids.get(parent));
+		}
+		store.selectMultiple([...ids.values()]);
 
-		if (skipped.length > 0) {
-			const kinds = [...new Set(skipped)].join(", ");
+		const left = [...new Set([...skipped.map((w) => w.type), ...(parseResult.unknown ?? [])])];
+		if (left.length > 0) {
 			toast.info(
-				`Imported ${importCount} widget(s). Skipped ${skipped.length} unsupported: ${kinds}`,
+				`Imported ${supported.length} widget(s). The designer has no equivalent for: ${left.join(", ")}`,
 			);
 		} else {
-			toast.success(`Imported ${importCount} widget(s).`);
+			toast.success(`Imported ${supported.length} widget(s).`);
 		}
 		onClose();
 	};
 
-	// Map parsed widget types to our internal widget types
-	// The Python parser already normalizes class names to these internal types
-	const mapWidgetType = (
-		pythonType: string,
-	): Widget["type"] | null => {
-		const typeMap: Record<string, Widget["type"]> = {
-			button: "button",
-			label: "label",
-			entry: "entry",
-			textarea: "textarea",
-			frame: "frame",
-			labelframe: "labelframe",
-			checkbox: "checkbox",
-			radio: "radio",
-			listbox: "listbox",
-			combobox: "combobox",
-			slider: "slider",
-			progressbar: "progressbar",
-			separator: "separator",
-			notebook: "notebook",
-			spinbox: "spinbox",
-			canvas: "canvas",
-			treeview: "treeview",
-			menubar: "menubar",
-			scrollframe: "scrollframe",
-			switch: "switch",
-			toggle: "toggle",
-			table: "table",
-			image: "image",
-			webview: "webview",
-		};
-
-		return typeMap[pythonType.toLowerCase()] || null;
-	};
-
 	// Map Python properties to our widget props
 	const mapProperties = (
-		widgetType: Widget["type"],
+		widgetType: WidgetType,
 		pythonProps: Record<string, unknown>,
 	): Record<string, unknown> => {
 		const props: Record<string, unknown> = {};
+		// First source that is present wins (0 and "" are real values).
+		const map = (target: string, ...sources: string[]) => {
+			const source = sources.find((key) => pythonProps[key] !== undefined && pythonProps[key] !== null);
+			if (source) props[target] = pythonProps[source];
+		};
 
-		// Tkinter-style properties
-		if (pythonProps.text) props.text = pythonProps.text;
-		if (pythonProps.font) props.font = pythonProps.font;
-		if (pythonProps.bg) props.bgColor = pythonProps.bg;
-		if (pythonProps.fg) props.fgColor = pythonProps.fg;
-		if (pythonProps.relief) props.relief = pythonProps.relief;
-		if (pythonProps.borderwidth) props.borderWidth = pythonProps.borderwidth;
-		if (pythonProps.command) props.command = pythonProps.command;
-
-		// CustomTkinter-style properties
-		if (pythonProps.fg_color) props.bgColor = props.bgColor || pythonProps.fg_color;
-		if (pythonProps.text_color) props.fgColor = props.fgColor || pythonProps.text_color;
-		if (pythonProps.border_width) props.borderWidth = props.borderWidth || pythonProps.border_width;
-		if (pythonProps.corner_radius) props.cornerRadius = pythonProps.corner_radius;
-		if (pythonProps.placeholder_text) props.placeholder = pythonProps.placeholder_text;
-
-		// wxPython-style properties
-		if (pythonProps.label) props.text = props.text || pythonProps.label;
-
-		// Widget-specific properties
-		if (widgetType === "entry" || widgetType === "textarea") {
-			if (pythonProps.show) props.show = pythonProps.show;
-		}
+		map("text", "text", "label");
+		map("font", "font");
+		map("bgColor", "bg", "background", "fg_color");
+		map("fgColor", "fg", "foreground", "text_color");
+		map("relief", "relief");
+		map("borderWidth", "borderwidth", "bd", "border_width");
+		map("command", "command");
+		map("cornerRadius", "corner_radius");
+		map("placeholder", "placeholder_text", "hint_text", "placeholder");
+		if (widgetType === "entry" || widgetType === "textarea") map("show", "show");
 
 		return props;
 	};

@@ -1,5 +1,6 @@
 import React from "react";
 import { Widget } from "@/lib/types/widget";
+import { textOn } from "./state";
 
 export function NotebookPreview({
 	widget,
@@ -34,6 +35,7 @@ export function NotebookPreview({
 							fontSize: 11,
 							backgroundColor:
 								i === 0 ? "#ffffff" : "#f3f4f6",
+							color: textOn("#ffffff", props.fgColor),
 							borderTop:
 								i === 0
 									? "2px solid #3b82f6"

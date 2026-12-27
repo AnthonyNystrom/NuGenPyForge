@@ -1,7 +1,6 @@
 export { useWidgetStore } from "./widgetStore";
 export { useProjectStore } from "./projectStore";
 export { useHistoryStore } from "./historyStore";
-export { useCodeEditorStore } from "./codeEditorStore";
 export { useExecutionStore } from "./executionStore";
 export { useCanvasStore } from "./canvasStore";
 export { useCanvasToolsStore } from "./canvasToolsStore";

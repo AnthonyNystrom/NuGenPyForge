@@ -1,1322 +1,771 @@
 // Toga (BeeWare) code generator
-import { Widget, GeneratorOptions } from "@/lib/types";
-import { normalizeWidgetNames } from "@/lib/pythonNames";
+import type { GeneratorOptions, Widget } from "@/lib/types";
+import { region } from "@/lib/codeMerge";
+import { resolveTogaEvent, getWidgetEventsForType, TOGA_EVENT_NAMES } from "@/lib/events/toga-events";
+import { getWidgetDefinitions } from "@/lib/types/definitions";
 import { getWidgetCapability, isWidgetSupported } from "@/lib/widgetCapabilities";
-import { generateGenericParameters, escapePyString } from "./propertyFormatter";
-import type { SpecialCasesMap } from "./propertyFormatter";
+import { withReadableText } from "./backdrop";
+import { barsOf } from "./bars";
+import { commandName, handlerMethod, normalizeWidgets } from "./handlers";
+import { type Handler, handlerSection, indent } from "./sections";
+import { togaLayout, type Margin, type TogaLayout } from "./togaLayout";
+import {
+	backgroundOf,
+	dataUrlPayload,
+	docText,
+	foregroundOf,
+	hexColor,
+	isTrue,
+	list,
+	menuEntries,
+	menuItems,
+	num,
+	str,
+	strList,
+	widgetEvents,
+} from "./values";
 
-/** Coerce a (possibly string/foreign) value to a finite number, else the default —
- *  prevents `NumberInput(value=Hello)` style crashes after a framework switch. */
-const num = (v: unknown, d: number): number => {
-	const n = Number(v);
-	return Number.isFinite(n) ? n : d;
+/** Widgets that are commands of the app instead of controls in the window. */
+const COMMAND_WIDGETS = ["toolbar", "menubar"];
+
+const FONTS: Record<string, string> = {
+	Monospace: "monospace",
+	"Sans Serif": "sans-serif",
+	Serif: "serif",
+	Cursive: "cursive",
+	Fantasy: "fantasy",
 };
-import { togaEventMap } from "@/lib/events/toga-events";
+/** Size the designer shows for the platform's own font. */
+const DEFAULT_FONT_SIZE = 13;
 
-/**
- * Map PyDesigner widget types to Toga widget classes
- */
-function mapWidgetToTogaClass(widgetType: string): string {
-	const capability = getWidgetCapability("toga", widgetType as any);
-	if (capability?.className) {
-		// Strip "toga." prefix, then extract only the first component to avoid
-		// deep paths like "App.add_background_task" passing through as-is
-		const stripped = capability.className.replace("toga.", "");
-		return stripped.split(".")[0] || stripped;
-	}
+/** Menus the platform already has; a new group of the same name would be a second menu. */
+const STANDARD_GROUPS: Record<string, string> = {
+	file: "toga.Group.FILE",
+	edit: "toga.Group.EDIT",
+	view: "toga.Group.VIEW",
+	window: "toga.Group.WINDOW",
+	help: "toga.Group.HELP",
+};
 
-	// Comprehensive fallback mappings
-	const mapping: Record<string, string> = {
-		button: "Button",
-		label: "Label",
-		entry: "TextInput",
-		textarea: "MultilineTextInput",
-		checkbox: "Switch",
-		switch: "Switch",
-		slider: "Slider",
-		progressbar: "ProgressBar",
-		dropdown: "Selection",
-		combobox: "Selection",
-		listbox: "Table",  // Single column table
-		spinner: "NumberInput",
-		frame: "Box",
-		scrollframe: "ScrollContainer",
-		scrollview: "ScrollContainer",
-		notebook: "OptionContainer",
-		tabview: "OptionContainer",
-		image: "ImageView",
-		canvas: "Canvas",
-		table: "Table",
-		treeview: "Table",  // toga.Tree was removed in Toga 0.4+
-		datepicker: "DateInput",
-		timepicker: "TimeInput",
-	};
+// ── Style ────────────────────────────────────────────────────────────────────
 
-	return mapping[widgetType] || "Box";
+/** Margin arguments: the designed position plus what the padding properties add. */
+function margins({ props, type }: Widget, offset: Margin): string {
+	const usual = num(getWidgetDefinitions("toga")[type]?.defaultProps.packPadding, 5);
+	const all = num([props.packPadding, props.padding], usual);
+	const extra = [props.paddingTop, props.paddingRight, props.paddingBottom, props.paddingLeft].map(
+		(side) => num(side, all) - usual,
+	);
+	const sides = extra.map((value, i) => Math.max(0, Math.round(value + (i === 0 ? offset.top : i === 3 ? offset.left : 0))));
+	const names = ["margin_top", "margin_right", "margin_bottom", "margin_left"];
+	return sides.flatMap((side, i) => (side > 0 ? [`${names[i]}=${side}`] : [])).join(", ");
 }
 
-/**
- * Generate Toga Pack style for a widget
- * Pack is a CSS-like layout system: direction (ROW/COLUMN), padding, flex, alignment
- */
-function generatePackStyle(widget: Widget): string {
+/** Arguments of the widget's Pack style. `isFilled`: widgets of the design are placed inside it. */
+function packStyle(widget: Widget, offset: Margin, isFilled: boolean): string {
+	const { props, size, type } = widget;
 	const styles: string[] = [];
 
-	// Direction (for container widgets like Box, ScrollContainer)
-	// Use framework-specific packDirection property
-	if (["frame", "scrollview", "scrollframe"].includes(widget.type)) {
-		const direction = widget.props.packDirection || widget.props.orientation || "COLUMN";
-		if (direction === "ROW" || direction === "horizontal") {
-			styles.push("direction=ROW");
-		} else {
-			styles.push("direction=COLUMN");
-		}
+	if (type === "frame" && isFilled) styles.push("direction=COLUMN");
+	else if (type === "frame") {
+		styles.push(direction(widget));
+		const align = String(props.packAlignment ?? "start");
+		if (/^(start|center|end)$/.test(align)) styles.push(`align_items="${align}"`);
 	}
 
-	// Margin (Toga 0.5+ Pack uses margin, padding is deprecated)
-	if (widget.props.paddingTop || widget.props.paddingRight || widget.props.paddingBottom || widget.props.paddingLeft) {
-		const top = widget.props.paddingTop ?? widget.props.packPadding ?? widget.props.padding ?? 5;
-		const right = widget.props.paddingRight ?? widget.props.packPadding ?? widget.props.padding ?? 5;
-		const bottom = widget.props.paddingBottom ?? widget.props.packPadding ?? widget.props.padding ?? 5;
-		const left = widget.props.paddingLeft ?? widget.props.packPadding ?? widget.props.padding ?? 5;
-		styles.push(`margin=(${top}, ${right}, ${bottom}, ${left})`);
-	} else if (widget.props.packPadding !== undefined) {
-		styles.push(`margin=${widget.props.packPadding}`);
-	} else if (widget.props.padding !== undefined) {
-		styles.push(`margin=${widget.props.padding}`);
-	} else {
-		styles.push("margin=5");  // Default margin
-	}
+	const margin = margins(widget, offset);
+	if (margin) styles.push(margin);
 
-	// Width and height with support for min/max
-	if (widget.size?.width || widget.props.width) {
-		const width = widget.size?.width || widget.props.width;
-		styles.push(`width=${width}`);
-	}
-	if (widget.size?.height || widget.props.height) {
-		const height = widget.size?.height || widget.props.height;
-		styles.push(`height=${height}`);
-	}
+	const width = Math.round(num([size?.width, props.width], 0));
+	const height = Math.round(num([size?.height, props.height], 0));
+	if (width > 0) styles.push(`width=${width}`);
+	if (height > 0) styles.push(`height=${height}`);
+	const flex = num([props.packFlex, props.flex], 0);
+	if (flex > 0) styles.push(`flex=${flex}`);
 
-	// Note: Toga Pack does not support min_width/max_width/min_height/max_height.
-	// Use flex and explicit width/height for sizing control.
+	if (type === "label") {
+		const align = String(props.textAlignment ?? props.textAlign ?? "left").toLowerCase().replace("justified", "justify");
+		if (/^(center|right|justify)$/.test(align)) styles.push(`text_align="${align}"`);
+	}
+	const background = backgroundOf(widget);
+	const foreground = foregroundOf(widget);
+	if (background) styles.push(`background_color="${background}"`);
+	if (foreground) styles.push(`color="${foreground}"`);
 
-	// Flex for responsive sizing (0 = fixed, 1 = grow to fill)
-	// Use framework-specific packFlex property
-	if (widget.props.packFlex !== undefined) {
-		styles.push(`flex=${widget.props.packFlex}`);
-	} else if (widget.props.flex !== undefined) {
-		styles.push(`flex=${widget.props.flex}`);
-	} else if (["textarea", "table", "treeview", "canvas"].includes(widget.type)) {
-		// Default flex=1 for widgets that should expand
-		styles.push("flex=1");
-	}
-
-	// Alignment (Toga Pack `alignment` attribute).
-	// Only `center` is safe across Toga's layout directions. The cross-axis
-	// values (left/right/top/bottom) trip Toga's deprecated `alignment`→
-	// `align_items` conversion, which errors (`None`) when the value doesn't
-	// apply to the container's direction (e.g. 'left' inside a COLUMN box).
-	// Emitting only `center` guarantees the app runs.
-	if (widget.props.packAlignment || widget.props.alignment || widget.props.textAlign) {
-		const align = String(
-			widget.props.packAlignment || widget.props.alignment || widget.props.textAlign,
-		).toLowerCase();
-		if (align === "center" || align === "middle") {
-			styles.push(`alignment='center'`);
-		}
-	}
-
-	// Text alignment (for labels, buttons)
-	// Use framework-specific textAlignment property (lowercase for Toga)
-	if ((widget.props.textAlignment || widget.props.textAlign) && ["label", "button"].includes(widget.type)) {
-		// Toga text_align valid values: center, justify, left, right (lowercase).
-		const textAlignMap: Record<string, string> = {
-			left: "left",
-			center: "center",
-			right: "right",
-			justify: "justify",
-			justified: "justify",
-			start: "left",
-			end: "right",
-		};
-		const togaTextAlign = textAlignMap[String(widget.props.textAlignment || widget.props.textAlign).toLowerCase()] || "left";
-		styles.push(`text_align='${togaTextAlign}'`);
-	}
-
-	// Background color (skip "transparent" — not supported by Toga Pack)
-	if (widget.props.bgColor || widget.props.backgroundColor) {
-		const color = widget.props.bgColor || widget.props.backgroundColor;
-		if (color !== 'transparent') {
-			styles.push(`background_color='${color}'`);
-		}
-	}
-
-	// Foreground/text color (skip "transparent")
-	if (widget.props.fgColor || widget.props.foregroundColor || widget.props.textColor) {
-		const color = widget.props.fgColor || widget.props.foregroundColor || widget.props.textColor;
-		if (color !== 'transparent') {
-			styles.push(`color='${color}'`);
-		}
-	}
-
-	// Font properties
-	if (widget.props.font || widget.props.fontFamily) {
-		const fontFamily = widget.props.font || widget.props.fontFamily;
-		styles.push(`font_family='${escapePyString(String(fontFamily))}'`);
-	}
-	if (widget.props.fontSize) {
-		styles.push(`font_size=${widget.props.fontSize}`);
-	}
-	if (widget.props.fontWeight === "bold" || String(widget.props.fontWeight) === "700") {
-		styles.push("font_weight='bold'");
-	}
-	if (widget.props.fontStyle === "italic") {
-		styles.push("font_style='italic'");
-	}
-
-	// Visibility
-	if (widget.props.visible === false || widget.props.display === "none") {
-		styles.push("visibility='hidden'");
-	}
-
+	const family = FONTS[String(props.font ?? props.fontFamily)];
+	const fontSize = Math.round(num(props.fontSize, DEFAULT_FONT_SIZE));
+	if (family) styles.push(`font_family="${family}"`);
+	if (fontSize > 0 && fontSize !== DEFAULT_FONT_SIZE) styles.push(`font_size=${fontSize}`);
+	if (props.fontWeight === "bold") styles.push('font_weight="bold"');
+	if (props.fontStyle === "italic") styles.push('font_style="italic"');
+	if (String(props.visible) === "false") styles.push('visibility="hidden"');
 	return styles.join(", ");
 }
 
-/**
- * Generate specialized widget code for Toga
- */
-function generateSpecializedWidget(widget: Widget, indent: string = "        "): string[] {
-	const widgetName = widget.name || widget.id;
-	const lines: string[] = [];
-
-	switch (widget.type) {
-		case "messagebox":
-			// Generate button that triggers message dialog
-			lines.push(`${indent}# Message Dialog Button: ${widgetName}`);
-			const msgButtonText = String(widget.props.buttonText || widget.props.text || "Show Message");
-			lines.push(`${indent}self.${widgetName}_button = toga.Button(`);
-			lines.push(`${indent}    "${escapePyString(msgButtonText)}",`);
-			lines.push(`${indent}    on_press=self.${widgetName}_handler,`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-
-		case "filepicker":
-			// Generate button that triggers file picker dialog
-			lines.push(`${indent}# File Picker Button: ${widgetName}`);
-			const fileButtonText = String(widget.props.buttonText || widget.props.text || "Browse...");
-			lines.push(`${indent}self.${widgetName}_button = toga.Button(`);
-			lines.push(`${indent}    "${escapePyString(fileButtonText)}",`);
-			lines.push(`${indent}    on_press=self.${widgetName}_handler,`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-
-		case "colorpicker":
-			// Toga doesn't have native color picker - use TextInput workaround
-			lines.push(`${indent}# Color Picker (TextInput workaround): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.TextInput(`);
-			lines.push(`${indent}    placeholder="Enter hex color (e.g., #FF0000)",`);
-			lines.push(`${indent}    value="${escapePyString(String(widget.props.initialColor || "#000000"))}",`);
-			lines.push(`${indent}    on_change=self.${widgetName}_handler,`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-
-		case "hyperlink":
-			// Toga doesn't have native hyperlink - use Button workaround
-			lines.push(`${indent}# Hyperlink (Button workaround): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.Button(`);
-			lines.push(`${indent}    "${escapePyString(widget.props.text || "Click here")}",`);
-			lines.push(`${indent}    on_press=lambda widget: self.${widgetName}_handler(widget),`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			lines.push(`${indent}# Note: Handler should open URL with webbrowser.open("${escapePyString(widget.props.url || "https://example.com")}")`);
-			break;
-
-		case "led":
-			// Toga LED indicator using Canvas
-			lines.push(`${indent}# LED Indicator (Canvas): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.Canvas(`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			lines.push(`${indent}# Draw LED circle based on state: ${widget.props.state || false}`);
-			lines.push(`${indent}# Color when on: ${widget.props.onColor || "#00FF00"}, off: ${widget.props.offColor || "#808080"}`);
-			break;
-
-		case "chart":
-			// Toga chart using Canvas + matplotlib
-			lines.push(`${indent}# Chart (Canvas + matplotlib): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.Canvas(`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			lines.push(`${indent}# Chart type: ${widget.props.chartType || "line"}, title: "${widget.props.title || "Chart Title"}"`);
-			lines.push(`${indent}# Note: Use matplotlib to render chart to canvas`);
-			break;
-
-		case "timer":
-			// Generate timer control button
-			lines.push(`${indent}# Timer Control: ${widgetName}`);
-			const timerButtonText = String(widget.props.buttonText || widget.props.text || "Start Timer");
-			const timerInterval = widget.props.interval || 1000;
-			lines.push(`${indent}self.${widgetName}_button = toga.Button(`);
-			lines.push(`${indent}    "${escapePyString(timerButtonText)}",`);
-			lines.push(`${indent}    on_press=self.${widgetName}_start,`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			lines.push(`${indent}self.${widgetName}_interval = ${timerInterval / 1000}  # seconds`);
-			lines.push(`${indent}self.${widgetName}_running = ${widget.props.enabled === true ? "True" : "False"}`);
-			break;
-
-		case "separator":
-			const orientation = widget.props.orientation || "horizontal";
-			lines.push(`${indent}# Separator (Divider): ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.Divider(`);
-			lines.push(`${indent}    direction=toga.Divider.${orientation === "horizontal" ? "HORIZONTAL" : "VERTICAL"},`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-
-		case "webview": {
-			// Toga WebView only accepts http(s) URLs — fall back to a valid one
-			// if the configured value isn't a proper URL.
-			const rawUrl = String(widget.props.url ?? "");
-			const wvUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : "https://www.example.com";
-			lines.push(`${indent}# WebView: ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.WebView(`);
-			lines.push(`${indent}    url="${escapePyString(wvUrl)}",`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-		}
-
-		case "toolbar": {
-			// Toga toolbar uses toga.Command objects added to self.commands
-			const toolbarItemsStr = (widget.props.toolbarItems as string) || "New,Open,Save";
-			const toolbarItems = toolbarItemsStr.split(",").map((s: string) => s.trim()).filter((s: string) => s && s !== "|");
-			lines.push(`${indent}# Toolbar: ${widgetName} (Toga uses app commands for toolbar)`);
-			toolbarItems.forEach((item: string) => {
-				const cmdVar = `${widgetName}_cmd_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-				lines.push(`${indent}self.${cmdVar} = toga.Command(`);
-				lines.push(`${indent}    action=self.on_${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")},`);
-				lines.push(`${indent}    text="${escapePyString(item)}",`);
-				lines.push(`${indent})`);
-			});
-			if (toolbarItems.length > 0) {
-				const cmdVars = toolbarItems.map((item: string) =>
-					`self.${widgetName}_cmd_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`
-				).join(", ");
-				lines.push(`${indent}self.commands.add(${cmdVars})`);
-			}
-			break;
-		}
-
-		case "menubar": {
-			// Toga menubar: create groups with multiple placeholder commands each
-			const menuStr = (widget.props.menus as string) || "File,Edit,Help";
-			const menus = menuStr.split(",").map((s: string) => s.trim()).filter(Boolean);
-			// Common item names per menu group
-			const MENU_ITEMS: Record<string, string[]> = {
-				file: ["New", "Open", "Save"],
-				edit: ["Cut", "Copy", "Paste"],
-				view: ["Zoom In", "Zoom Out"],
-				help: ["About"],
-			};
-			lines.push(`${indent}# Menubar: ${widgetName} (Toga uses command groups for menus)`);
-			menus.forEach((menu: string) => {
-				const groupVar = `${widgetName}_group_${menu.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-				const menuKey = menu.toLowerCase();
-				const items = MENU_ITEMS[menuKey] || [`${menu} 1`, `${menu} 2`];
-				lines.push(`${indent}self.${groupVar} = toga.Group("${escapePyString(menu)}")`);
-				items.forEach((itemName: string) => {
-					const safeItem = itemName.toLowerCase().replace(/[^a-z0-9]/g, "_");
-					const cmdVar = `${widgetName}_cmd_${safeItem}`;
-					lines.push(`${indent}self.${cmdVar} = toga.Command(`);
-					lines.push(`${indent}    action=self.on_${widgetName}_${safeItem},`);
-					lines.push(`${indent}    text="${escapePyString(itemName)}",`);
-					lines.push(`${indent}    group=self.${groupVar},`);
-					lines.push(`${indent})`);
-					lines.push(`${indent}self.commands.add(self.${cmdVar})`);
-				});
-			});
-			break;
-		}
-
-		case "statusbar":
-			// Toga has no native statusbar - use a Label at the bottom
-			lines.push(`${indent}# Status Bar: ${widgetName} (implemented as a Label in Toga)`);
-			lines.push(`${indent}self.${widgetName} = toga.Label(`);
-			lines.push(`${indent}    "${escapePyString((widget.props.sections as string || "Ready").split(",")[0].trim())}",`);
-			lines.push(`${indent}    style=Pack(margin=2)`);
-			lines.push(`${indent})`);
-			break;
-
-		case "table": {
-			// Toga Table with required headings
-			const tableColumnsStr = (widget.props.columns as string) || "Name,Value";
-			const tableHeadings = tableColumnsStr.split(",").map((s: string) => s.trim()).filter(Boolean);
-			const headingsList = tableHeadings.map((h: string) => `"${escapePyString(h)}"`).join(", ");
-			lines.push(`${indent}# Table: ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.Table(`);
-			lines.push(`${indent}    headings=[${headingsList}],`);
-			lines.push(`${indent}    data=[],`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			break;
-		}
-
-		case "activityindicator":
-			lines.push(`${indent}# Activity Indicator: ${widgetName}`);
-			lines.push(`${indent}self.${widgetName} = toga.ActivityIndicator(`);
-			lines.push(`${indent}    style=Pack(${generatePackStyle(widget)})`);
-			lines.push(`${indent})`);
-			if (widget.props.running !== false) {
-				lines.push(`${indent}self.${widgetName}.start()`);
-			}
-			break;
-
-		case "doublespinbox": {
-			const dsbMin = num(widget.props.from, 0);
-			const dsbMax = num(widget.props.to, 100);
-			const dsbVal = num(widget.props.value, 0);
-			const dsbStep = num(widget.props.singleStep, 0.1);
-			lines.push(`${indent}self.${widgetName} = toga.NumberInput(min=${dsbMin}, max=${dsbMax}, step=${dsbStep}, value=${dsbVal})`);
-			lines.push(`${indent}main_box.add(self.${widgetName})`);
-			break;
-		}
-
-		case "passwordinput": {
-			const passPlaceholder = String(widget.props.placeholder || "Enter password...");
-			lines.push(`${indent}self.${widgetName} = toga.PasswordInput(placeholder="${escapePyString(passPlaceholder)}")`);
-			lines.push(`${indent}main_box.add(self.${widgetName})`);
-			break;
-		}
-
-		case "detailedlist": {
-			const itemCount = Number(widget.props.itemCount ?? 3);
-			const items = Array.from({ length: itemCount }, (_: unknown, i: number) => `{"title": "Item ${i + 1}", "subtitle": "Subtitle ${i + 1}", "icon": None}`);
-			lines.push(`${indent}self.${widgetName} = toga.DetailedList(`);
-			lines.push(`${indent}    data=[`);
-			for (const item of items) {
-				lines.push(`${indent}        ${item},`);
-			}
-			lines.push(`${indent}    ]`);
-			lines.push(`${indent})`);
-			lines.push(`${indent}main_box.add(self.${widgetName})`);
-			break;
-		}
-
-		default:
-			return [`${indent}# WARNING: Widget type '${widget.type}' is not supported by Toga`];
-	}
-
-	return lines;
+function direction({ props }: Widget): string {
+	return `direction=${/^(row|horizontal)$/i.test(String(props.packDirection ?? props.orientation)) ? "ROW" : "COLUMN"}`;
 }
 
-/**
- * Generate widget-specific parameters for Toga widgets
- *
- * NEW APPROACH: Uses generic property reflection to automatically include ALL properties.
- * Only widgets with truly special requirements need explicit handling (event handlers,
- * positional parameters, complex transformations).
- */
-function generateWidgetParams(widget: Widget): string[] {
-	const params: string[] = [];
-	const paramParts: string[] = [];
+// ── Widgets ──────────────────────────────────────────────────────────────────
 
-	// Define special cases - properties that need custom handling and should be
-	// excluded from generic parameter generation
-	const specialCases: SpecialCasesMap = {
-		button: ['text', 'icon', 'command'], // text is positional, icon handled below, command is tkinter-only
-		label: ['text', 'textAlignment', 'align', 'anchor'], // text is positional; alignment via Pack style; anchor is tkinter-only
-		checkbox: ['text', 'checked', 'variable'], // text is positional, checked → value, variable is tkinter-only
-		switch: ['text', 'checked', 'variable'], // same; toggle widget uses this too
-		toggle: ['text', 'checked', 'variable'],
-		slider: ['orient', 'orientation'], // toga.Slider has no orient param (always horizontal)
-		spinbox: ['increment', 'from', 'to'], // increment→step; from/to→min/max handled below
-		progressbar: ['mode', 'maximum'], // mode is tkinter-only; maximum→max handled below
-		combobox: ['values', 'state'], // values needs special 'items' mapping; state is tkinter-only
-		listbox: ['values', 'columns', 'selectMode', 'selectmode', 'headings', 'multiple_select', 'items'], // Table-specific handling
-		treeview: ['columns', 'data', 'headings', 'multiple_select', 'heading'], // Table-specific handling; heading=True is not a toga.Tree param
-		image: ['image', 'src', 'imageSrc'], // Custom property mapping
-		canvas: ['canvasBgColor'], // canvasBgColor is tkinter-only; canvas background set via style
-		panedwindow: ['orient', 'sashWidth', 'orientation'], // handled below with toga.SplitContainer.HORIZONTAL
-		datepicker: ['dateFormat'], // toga.DateInput has no dateFormat param
-		timepicker: ['dateFormat'], // toga.TimeInput has no dateFormat param
-		entry: [], // All properties can be generic now!
-		textarea: ['wrap'], // wrap is tkinter-only (toga.MultilineTextInput has no wrap param)
-		webview: [], // All properties can be generic now!
-		activityindicator: [], // All properties can be generic now!
-		notebook: [], // Tabs handled separately
-		frame: [],
-		scrollframe: [],
-	};
+/** A call on one line, or with one argument per line when it is long. */
+function call(prefix: string, args: (string | false | null | undefined)[]): string[] {
+	const used = args.filter(Boolean) as string[];
+	const line = `${prefix}(${used.join(", ")})`;
+	return line.length <= 90 ? [line] : [`${prefix}(`, ...used.map((arg) => `    ${arg},`), ")"];
+}
 
-	// Handle special cases FIRST (positional params, event handlers, custom mappings)
-	switch (widget.type) {
-		case "button": {
-			// Text is positional parameter in Toga
-			if (widget.props.text) {
-				params.push(`"${escapePyString(widget.props.text)}"`);
-			}
-			// Wire on_press: prefer explicit command prop, then check if custom
-			// events provide an on_press handler, and fall back to default.
-			const hasOnPressEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-				const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-				return cb === 'on_press';
-			});
-			const hasCommand = widget.props.command && String(widget.props.command).trim();
-			const hasAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasCommand) {
-				// Explicit command → wire directly to that method name
-				paramParts.push(`on_press=self.${widget.props.command}`);
-			} else if (!hasOnPressEvent && hasAnyEvent) {
-				paramParts.push(`on_press=self.${widget.name || widget.id}_handler`);
-			}
-			// Icon handled specially
-			if (widget.props.icon) {
-				paramParts.push(`icon='${widget.props.icon}'`);
-			}
-			break;
-		}
+/** `min=…, max=…, value=…` with the value inside the range. */
+function range(min: number, max: number, value: number): string[] {
+	const top = Math.max(min, max);
+	return [`min=${min}`, `max=${top}`, `value=${Math.min(top, Math.max(min, value))}`];
+}
 
+function dateArg(name: string, value: unknown): string | null {
+	const match = String(value ?? "").match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+	if (!match) return null;
+	const [year, month, day] = match.slice(1).map(Number);
+	const date = new Date(Date.UTC(year, month - 1, day));
+	const exists = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+	return exists ? `${name}=datetime.date(${year}, ${month}, ${day})` : null;
+}
+
+/** "Email, MinLength(3)" → the validators of toga.validators; anything else is left out. */
+function validatorsArg(value: unknown): string | null {
+	const calls = list(value).flatMap((entry) => {
+		const match = entry.match(/^(Email|Integer|Number|Contains(?:Uppercase|Lowercase|Digit|Special))(?:\(\))?$/);
+		if (match) return [`validators.${match[1]}()`];
+		return /^(MinLength|MaxLength)\(\d+\)$/.test(entry) ? [`validators.${entry}`] : [];
+	});
+	return calls.length > 0 ? `validators=[${calls.join(", ")}]` : null;
+}
+
+/** Widgets that are a button which opens or starts them. */
+const BEHIND_BUTTON = ["messagebox", "filepicker", "timer"];
+const attributeOf = ({ name, type }: Widget) => `self.${name}${BEHIND_BUTTON.includes(type) ? "_button" : ""}`;
+
+/** Lines that create the widget. `callbacks` are its `on_…=` arguments. */
+function createWidget(widget: Widget, callbacks: string[], layout: TogaLayout): string[] {
+	const { name, props, type } = widget;
+	const self = `self.${name}`;
+	const isFilled = layout.filled.has(widget.id);
+	const style = `style=Pack(${packStyle(widget, layout.margins.get(widget.id) ?? { top: 0, left: 0 }, isFilled)})`;
+	const make = (className: string, ...args: (string | false | null | undefined)[]) =>
+		call(`${self} = toga.${className}`, [...args, ...callbacks, style]);
+	const placeholder = props.placeholder ? `placeholder=${str(props.placeholder)}` : null;
+	const readonly = isTrue(props.readonly) && "readonly=True";
+	const disabled = String(props.enabled) === "false" ? [`${self}.enabled = False`] : [];
+
+	switch (type) {
+		case "button":
+			return [...make("Button", str(props.text)), ...disabled];
 		case "label":
-			// Text is positional parameter
-			if (widget.props.text) {
-				params.push(`"${escapePyString(widget.props.text)}"`);
-			}
-			break;
-
+			return [...make("Label", str(props.text))];
+		case "statusbar":
+			return ["# Toga has no status bar, so this is a label", ...make("Label", str(list(props.sections, "Ready").join("   |   ")))];
 		case "checkbox":
 		case "switch":
-		case "toggle": {
-			// Text is positional parameter
-			if (widget.props.text) {
-				params.push(`"${escapePyString(widget.props.text)}"`);
-			}
-			// checked → value mapping for Toga
-			if (widget.props.checked !== undefined) {
-				paramParts.push(`value=${widget.props.checked ? 'True' : 'False'}`);
-			}
-			// Only wire on_change if user has defined events or an explicit command
-			const hasCbCommand = widget.props.command && String(widget.props.command).trim();
-			const hasCbAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasCbCommand || hasCbAnyEvent) {
-				const hasOnChangeEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_change';
-				});
-				if (!hasOnChangeEvent) {
-					paramParts.push(`on_change=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
+		case "toggle":
+			return [
+				...make("Switch", str(props.text), (isTrue(props.value) || isTrue(props.checked)) && "value=True"),
+				...disabled,
+			];
+
+		case "entry":
+		case "passwordinput": {
+			const isPassword = type === "passwordinput" || Boolean(props.show);
+			const value = props.value ?? props.text;
+			return [
+				...make(
+					isPassword ? "PasswordInput" : "TextInput",
+					value ? `value=${str(value)}` : null,
+					placeholder,
+					readonly,
+					validatorsArg(props.validators),
+				),
+				...disabled,
+			];
+		}
+		case "textarea": {
+			const value = props.value ?? props.text;
+			return [
+				...make("MultilineTextInput", value ? `value=${str(value)}` : null, placeholder, readonly),
+				...disabled,
+			];
 		}
 
 		case "slider": {
-			// Only wire on_change if user has defined events or an explicit command
-			const hasSliderCommand = widget.props.command && String(widget.props.command).trim();
-			const hasSliderAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasSliderCommand || hasSliderAnyEvent) {
-				const hasSliderChangeEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_change';
-				});
-				if (!hasSliderChangeEvent) {
-					paramParts.push(`on_change=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
+			const ticks = Math.round(num(props.tick_count, 0));
+			return [
+				...make(
+					"Slider",
+					...range(num([props.min, props.from], 0), num([props.max, props.to], 100), num(props.value, 0)),
+					ticks >= 2 && `tick_count=${ticks}`,
+				),
+				...disabled,
+			];
+		}
+		case "spinbox":
+		case "doublespinbox": {
+			const step = num([props.step, props.singleStep, props.increment], type === "spinbox" ? 1 : 0.1);
+			return [
+				...make(
+					"NumberInput",
+					step > 0 && `step=${step}`,
+					...range(num([props.min, props.from], 0), num([props.max, props.to], 100), num(props.value, 0)),
+					readonly,
+				),
+				...disabled,
+			];
+		}
+		case "progressbar": {
+			const max = num([props.max, props.maximum], 100);
+			const value = Math.max(0, Math.min(max, num(props.value, 0)));
+			return [...make("ProgressBar", max > 0 && `max=${max}`, `value=${value}`, isTrue(props.running) && "running=True")];
 		}
 
-		case "spinbox": {
-			// Map tkinter-style props to toga.NumberInput params
-			if (widget.props.increment !== undefined) {
-				paramParts.push(`step=${num(widget.props.increment, 1)}`);
-			}
-			if (widget.props.from !== undefined) {
-				paramParts.push(`min=${num(widget.props.from, 0)}`);
-			}
-			if (widget.props.to !== undefined) {
-				paramParts.push(`max=${num(widget.props.to, 100)}`);
-			}
-			// Only wire on_change if user has defined events or an explicit command
-			const hasSpinCommand = widget.props.command && String(widget.props.command).trim();
-			const hasSpinAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasSpinCommand || hasSpinAnyEvent) {
-				const hasSpinChangeEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_change';
-				});
-				if (!hasSpinChangeEvent) {
-					paramParts.push(`on_change=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
-		}
-
-		case "progressbar":
-			// Map maximum→max; mode is tkinter-only (toga uses running=True for indeterminate)
-			if (widget.props.maximum !== undefined) {
-				paramParts.push(`max=${num(widget.props.maximum, 100)}`);
-			}
-			break;
-
-		case "combobox": {
-			// values → items mapping for Toga Selection widget
-			if (widget.props.values && Array.isArray(widget.props.values)) {
-				paramParts.push(`items=${JSON.stringify(widget.props.values)}`);
-			}
-			// Only wire on_change if user has defined events or an explicit command
-			const hasComboCommand = widget.props.command && String(widget.props.command).trim();
-			const hasComboAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasComboCommand || hasComboAnyEvent) {
-				const hasComboChangeEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_change';
-				});
-				if (!hasComboChangeEvent) {
-					paramParts.push(`on_change=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
-		}
-
-		case "listbox": {
-			// For listbox, use toga.Table with single column
-			// Use widget.props.headings if available, otherwise default to ['Items']
-			const lbHeadings: string[] = Array.isArray(widget.props.headings)
-				? (widget.props.headings as string[])
-				: ['Items'];
-			paramParts.push(`headings=${JSON.stringify(lbHeadings)}`);
-			// Items / data
-			const lbItems = widget.props.items || widget.props.values;
-			if (lbItems && Array.isArray(lbItems)) {
-				paramParts.push(`data=${JSON.stringify((lbItems as any[]).map((v: any) => [v]))}`);
-			}
-			// multiple_select (only pass if true; false is the default)
-			if (widget.props.multiple_select === true) {
-				paramParts.push(`multiple_select=True`);
-			}
-			// Only wire on_select if user has defined events or an explicit command
-			const hasLbCommand = widget.props.command && String(widget.props.command).trim();
-			const hasLbAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasLbCommand || hasLbAnyEvent) {
-				const hasLbSelectEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_select';
-				});
-				if (!hasLbSelectEvent) {
-					paramParts.push(`on_select=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
-		}
-
+		case "combobox":
+			return [
+				...make("Selection", `items=${strList(list(props.values ?? props.items, "Option 1,Option 2,Option 3"))}`),
+				...disabled,
+			];
+		case "listbox":
+		case "table":
 		case "treeview": {
-			// Use headings prop (array) or columns prop (string or array)
-			let tvHeadings: string[];
-			if (Array.isArray(widget.props.headings)) {
-				tvHeadings = widget.props.headings as string[];
-			} else if (typeof widget.props.headings === 'string' && widget.props.headings) {
-				tvHeadings = (widget.props.headings as string).split(',').map((s: string) => s.trim());
-			} else if (Array.isArray(widget.props.columns)) {
-				tvHeadings = widget.props.columns as string[];
-			} else if (typeof widget.props.columns === 'string' && widget.props.columns) {
-				tvHeadings = (widget.props.columns as string).split(',').map((s: string) => s.trim());
-			} else {
-				tvHeadings = ['Name', 'Value'];
-			}
-			paramParts.push(`headings=${JSON.stringify(tvHeadings)}`);
-			// multiple_select (only pass if true; false is the default)
-			if (widget.props.multiple_select === true) {
-				paramParts.push(`multiple_select=True`);
-			}
-			// Only wire on_select if user has defined events or an explicit command
-			const hasTvCommand = widget.props.command && String(widget.props.command).trim();
-			const hasTvAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasTvCommand || hasTvAnyEvent) {
-				const hasTvSelectEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_select';
-				});
-				if (!hasTvSelectEvent) {
-					paramParts.push(`on_select=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
+			const fallback = type === "listbox" ? "Item" : "Name,Value";
+			const headings = list(props.headings ?? props.columns, fallback);
+			const rows = type === "listbox" ? list(props.items ?? props.values) : [];
+			return [
+				...make(
+					"Table",
+					strList(type === "listbox" ? headings.slice(0, 1) : headings),
+					`data=[${rows.map((row) => `(${str(row)},)`).join(", ")}]`,
+					isTrue(props.multiple_select) && "multiple_select=True",
+				),
+			];
 		}
-
-		case "image":
-			// Handle multiple image property names — toga.ImageView expects a toga.Image object
-			if (widget.props.imageSrc || widget.props.image || widget.props.src) {
-				const imgPath = widget.props.imageSrc || widget.props.image || widget.props.src;
-				paramParts.push(`image=toga.Image('${escapePyString(String(imgPath))}')`);
-			}
-			break;
-
-		case "canvas":
-			// Canvas event handlers
-			paramParts.push(`on_press=self.${widget.name || widget.id}_press`);
-			paramParts.push(`on_drag=self.${widget.name || widget.id}_drag`);
-			break;
+		case "detailedlist": {
+			const count = Math.max(0, Math.min(200, Math.round(num(props.itemCount, 3))));
+			const rows = Array.from({ length: count }, (_, i) => `    {"title": "Item ${i + 1}", "subtitle": "Subtitle ${i + 1}", "icon": None},`);
+			return [`${name}_data = [`, ...rows, "]", ...make("DetailedList", `data=${name}_data`)];
+		}
 
 		case "datepicker":
-		case "timepicker": {
-			// Only wire on_change if user has defined events or an explicit command
-			const hasDtCommand = widget.props.command && String(widget.props.command).trim();
-			const hasDtAnyEvent = widget.events && Object.keys(widget.events).length > 0;
-			if (hasDtCommand || hasDtAnyEvent) {
-				const hasDtChangeEvent = widget.events && Object.keys(widget.events).some((e: string) => {
-					const cb = getTogaCallbackForHandler(e, widget.name || widget.id);
-					return cb === 'on_change';
-				});
-				if (!hasDtChangeEvent) {
-					paramParts.push(`on_change=self.${widget.name || widget.id}_handler`);
-				}
-			}
-			break;
+			return [...make("DateInput", dateArg("min", props.minDate), dateArg("max", props.maxDate)), ...disabled];
+		case "timepicker":
+			return [
+				"try:",
+				...make("TimeInput").map((line) => `    ${line}`),
+				"except NotImplementedError:  # Toga has no time picker on Linux",
+				...make("TextInput", 'placeholder="HH:MM"').map((line) => `    ${line}`),
+				...disabled,
+			];
+		case "colorpicker":
+			return [
+				"# Toga has no color picker, so the color is typed as a hex code",
+				...make("TextInput", `value="${hexColor(props.initialColor) ?? "#000000"}"`, 'placeholder="#rrggbb"'),
+				...disabled,
+			];
+		case "hyperlink":
+			return ["# Toga has no link widget, so a button opens the page", ...make("Button", str(props.text || "Click here"))];
+
+		case "messagebox":
+		case "filepicker": {
+			const text = props.buttonText || props.text || (type === "messagebox" ? "Show Message" : "Browse...");
+			return [
+				...call(`${self}_button = toga.Button`, [str(text), `on_press=${self}_handler`, style]),
+			];
+		}
+		case "timer": {
+			const runs = isTrue(props.enabled);
+			return [
+				...call(`${self}_button = toga.Button`, ['"Start Timer"', `on_press=${self}_start`, style]),
+				`${self}_interval = ${Math.max(1, num(props.interval, 1000)) / 1000}  # seconds`,
+				`${self}_running = False`,
+				...(runs ? [`${self}_start(${self}_button)`] : []),
+			];
 		}
 
-		case "notebook":
-			// Tab widgets are handled separately with addTab logic
-			break;
+		case "image": {
+			const source = String(props.imageSrc || props.image || props.src || "");
+			const data = dataUrlPayload(source);
+			return [
+				...make("ImageView"),
+				...(source
+					? [
+							"try:",
+							`    ${self}.image = toga.Image(${data ? `base64.b64decode("${data}")` : str(source)})`,
+							"except Exception as e:",
+							'    print(f"Could not load image: {e}")',
+						]
+					: []),
+			];
+		}
+		case "canvas":
+			return [...make("Canvas")];
+		case "led": {
+			const width = num(widget.size?.width, 30);
+			const height = num(widget.size?.height, 30);
+			const color = isTrue(props.state) ? (hexColor(props.onColor) ?? "#00ff00") : (hexColor(props.offColor) ?? "#808080");
+			return [
+				...make("Canvas"),
+				`led = ${self} if hasattr(${self}, "arc") else ${self}.context  # Toga 0.6 draws on the canvas itself`,
+				"led.begin_path()",
+				`led.arc(x=${width / 2}, y=${height / 2}, radius=${Math.max(1, Math.min(width, height) / 2 - 2)})`,
+				`led.fill(color="${color}")`,
+			];
+		}
 
 		case "frame":
+			return [...make("Box")];
 		case "scrollframe":
-			// Container widgets - all properties are generic
-			break;
-
-		case "panedwindow": {
-			// toga.SplitContainer uses direction= enum, not orient= string
-			const orientVal = (widget.props.orient as string) || (widget.props.orientation as string) || "horizontal";
-			const dirConst = orientVal === "horizontal" ? "HORIZONTAL" : "VERTICAL";
-			paramParts.push(`direction=toga.SplitContainer.${dirConst}`);
-			paramParts.push(`content=[toga.Box(), toga.Box()]`);
-			break;
+			return [
+				...call(`${self}_content = toga.Box`, [`style=Pack(${isFilled ? "direction=COLUMN" : direction(widget)})`]),
+				...make(
+					"ScrollContainer",
+					`horizontal=${String(props.horizontal) === "false" ? "False" : "True"}`,
+					`vertical=${String(props.vertical) === "false" ? "False" : "True"}`,
+					`content=${self}_content`,
+				),
+			];
+		case "notebook": {
+			const tabs = list(props.tabs, "Tab 1,Tab 2,Tab 3");
+			return [
+				...tabs.map((_, i) => `${self}_tab${i + 1} = toga.Box(style=Pack(direction=COLUMN))`),
+				...make("OptionContainer", `content=[${tabs.map((tab, i) => `(${str(tab)}, ${self}_tab${i + 1})`).join(", ")}]`),
+			];
 		}
-	}
+		case "panedwindow":
+			return [
+				`${self}_pane1 = toga.Box(style=Pack(direction=COLUMN))`,
+				`${self}_pane2 = toga.Box(style=Pack(direction=COLUMN))`,
+				...make("SplitContainer", `direction=toga.SplitContainer.${axis(widget)}`, `content=[${self}_pane1, ${self}_pane2]`),
+			];
+		case "separator":
+			return [...make("Divider", `direction=toga.Divider.${axis(widget)}`)];
 
-	// AUTOMATIC PROPERTY INCLUSION: Add ALL remaining properties that weren't handled above
-	// This is the key innovation - properties work automatically without explicit coding
-	const genericParams = generateGenericParameters(widget, 'toga', specialCases);
-	paramParts.push(...genericParams);
+		case "webview": {
+			const url = String(props.url ?? "");
+			return [...make("WebView", `url=${str(/^https?:\/\/\S/i.test(url) ? url : "https://www.example.com")}`)];
+		}
+		case "activityindicator":
+			return [...make("ActivityIndicator", String(props.running) !== "false" && "running=True")];
 
-	// Style parameter (always add)
-	paramParts.push(`style=Pack(${generatePackStyle(widget)})`);
-
-	// Combine positional and named parameters
-	if (params.length > 0 && paramParts.length > 0) {
-		return [params.join(", "), paramParts.join(", ")];
-	} else if (params.length > 0) {
-		return [params.join(", ")];
-	} else {
-		return [paramParts.join(", ")];
+		case "toolbar":
+			return toolbarLines(widget);
+		case "menubar":
+			return menubarLines(widget);
+		default:
+			return [...make("Box")];
 	}
 }
 
-/**
- * Look up the correct Toga callback attribute for a handler name.
- * Returns null if the event is not bindable (N/A, Custom, etc.).
- */
-function getTogaCallbackForHandler(
-	handlerName: string,
-	widgetName: string
-): string | null {
-	const suffix = handlerName.replace(`on_${widgetName}_`, '');
-	const key = `on_${suffix}`;
-	const entry = togaEventMap[key];
-	if (!entry) return null;
-	// Skip non-bindable callbacks
-	if (entry.callback.startsWith("N/A") || entry.callback.startsWith("Custom") || entry.callback.includes(" ")) {
-		return null;
-	}
-	return entry.callback;
+function axis({ props }: Widget): string {
+	return /^v/i.test(String(props.direction ?? props.orientation ?? props.orient)) ? "VERTICAL" : "HORIZONTAL";
 }
 
-/**
- * Generate Toga code
- */
-export function generateTogaCode(
-	widgets: Widget[],
-	options: GeneratorOptions
-): string {
-	widgets = normalizeWidgetNames(widgets);
-	const lines: string[] = [];
+// ── Menus and toolbars ───────────────────────────────────────────────────────
 
-	// Header comment
-	lines.push('"""');
-	lines.push(`${options.windowTitle}`);
-	lines.push("");
-	lines.push("Toga (BeeWare) Application");
-	lines.push("Install: pip install toga");
-	lines.push('"""');
-	lines.push("# ruff: noqa: F401, E402");
-	lines.push("");
+/** Toolbar buttons; `section` counts the separators in front of a button. */
+function toolbarButtons({ props }: Widget) {
+	const entries = list(props.items ?? props.toolbarItems, "New,Open,Save");
+	const buttons = menuItems(entries.filter((entry) => entry !== "|"));
+	let section = 0;
+	const sections = entries.flatMap((entry) => (entry === "|" ? (section++, []) : [section]));
+	return buttons.map((button, i) => ({ ...button, section: sections[i] }));
+}
 
-	// Imports
-	lines.push("import toga");
-	lines.push("from toga.style import Pack");
-	lines.push("from toga.style.pack import COLUMN, ROW");
-	if (widgets.some(w => w.type === "hyperlink") ||
-		widgets.some(w => w.events && Object.values(w.events).some(code => code && code.includes("webbrowser")))) {
-		lines.push("import webbrowser");
-	}
-	lines.push("");
-	lines.push("");
+function menusOf({ props }: Widget) {
+	const menus = menuItems(list(props.menus, "File,Edit,Help"));
+	const entries = menuItems(menus.flatMap(({ label }) => menuEntries(label)));
+	let next = 0;
+	return menus.map((menu) => ({ ...menu, entries: menuEntries(menu.label).map(() => entries[next++]) }));
+}
 
-	// Add cross-form imports
-	if (options.siblingForms && options.siblingForms.length > 0) {
-		lines.push("# Other forms in this project");
-		for (const form of options.siblingForms) {
-			const moduleName = form.pyFileName.replace(/\.py$/, "");
-			lines.push(`from ${moduleName} import ${form.className}`);
-		}
-		lines.push("");
-	}
+/** The user's handler for all items, or a method per item. */
+function itemHandler(widget: Widget, key: string): string {
+	const own = attachedEvents(widget).find(({ target }) => target === "item_press");
+	return `self.${own ? own.handler : `on_${widget.name}_${key}`}`;
+}
 
-	// Main app class — main forms extend toga.App; secondary forms are
-	// plain classes that create a toga.Window owned by the parent app.
-	if (options.isMainForm === false) {
-		lines.push(`# Secondary form — call from your main form like:`);
-		lines.push(`#     dialog = ${options.className}(self)   # 'self' is your main toga.App`);
-		lines.push("");
-		lines.push(`class ${options.className}:`);
-		lines.push("    def __init__(self, parent_app):");
-		lines.push(`        """Build a secondary toga.Window owned by parent_app."""`);
-		lines.push("        self.parent_app = parent_app");
-		lines.push(`        self.window = toga.Window(title="${escapePyString(options.windowTitle)}")`);
-		lines.push("        ");
-		lines.push("        # Create main container");
-		lines.push("        main_box = toga.Box(style=Pack(direction=COLUMN))");
-		lines.push("        ");
-		lines.push("        # @NgPyForge:widget-begin");
-	} else {
-		lines.push(`class ${options.className}(toga.App):`);
-		lines.push("    def startup(self):");
-		lines.push(`        """Create and show the main window."""`);
-		lines.push("        ");
+function toolbarLines(widget: Widget): string[] {
+	const names = toolbarButtons(widget).map(({ key }) => `self.${widget.name}_cmd_${key}`);
+	return [
+		...toolbarButtons(widget).flatMap(({ label, key, section }, i) =>
+			call(`${names[i]} = toga.Command`, [
+				itemHandler(widget, key),
+				`text=${str(label)}`,
+				section > 0 && `section=${section}`,
+				`order=${i}`,
+			]),
+		),
+		...call("self.main_window.toolbar.add", names),
+	];
+}
 
-		// Create main box container
-		lines.push("        # Create main container");
-		lines.push("        main_box = toga.Box(style=Pack(direction=COLUMN))");
-		lines.push("        ");
-		lines.push("        # @NgPyForge:widget-begin");
-	}
-
-	// Generate widgets
-	if (widgets.length > 0) {
-		lines.push("        # Create widgets");
-		lines.push("");
-
-		for (const widget of widgets) {
-			const widgetName = widget.name || widget.id;
-
-			// Check if widget is supported in Toga
-			if (!isWidgetSupported("toga", widget.type as any)) {
-				lines.push(`        # Warning: ${widget.type} is not supported in Toga`);
-				const capability = getWidgetCapability("toga", widget.type as any);
-				if (capability?.alternativeWidget) {
-					lines.push(`        # Alternative: ${capability.alternativeWidget}`);
-				}
-				lines.push("");
-				continue;
-			}
-
-			// Skip widgets that require App context when on a secondary form
-			const appOnlyWidgets = ["toolbar", "menubar", "timer"];
-			if (options.isMainForm === false && appOnlyWidgets.includes(widget.type)) {
-				lines.push(`        # ${widget.type} is not supported on secondary forms (requires toga.App)`);
-				lines.push("");
-				continue;
-			}
-
-			// Handle specialized widgets
-			const specializedWidgets = ["messagebox", "filepicker", "colorpicker", "hyperlink", "led", "chart", "timer", "toolbar", "menubar", "statusbar", "separator", "activityindicator", "webview", "table", "doublespinbox", "passwordinput", "detailedlist"];
-			if (specializedWidgets.includes(widget.type)) {
-				const specializedLines = generateSpecializedWidget(widget, "        ");
-				lines.push(...specializedLines);
-
-				// Add to main_box - some specialized widgets generate actual UI elements
-				// toolbar/menubar use self.commands.add() (already in generated code, no main_box add)
-				if (["messagebox", "filepicker", "timer"].includes(widget.type)) {
-					lines.push(`        main_box.add(self.${widgetName}_button)`);
-				} else if (["colorpicker", "hyperlink", "led", "chart", "statusbar", "separator", "activityindicator", "webview", "table"].includes(widget.type)) {
-					lines.push(`        main_box.add(self.${widgetName})`);
-				}
-				// toolbar and menubar: no main_box.add() - they use self.commands.add()
-				lines.push("");
-				continue;
-			}
-
-			const togaClass = mapWidgetToTogaClass(widget.type);
-			const paramsList = generateWidgetParams(widget);
-			const fullParams = paramsList.join(", ");
-
-			// Container widgets (Frame, ScrollView, TabView) - special handling
-			if (["frame", "scrollview", "scrollframe"].includes(widget.type)) {
-				lines.push(`        # Container: ${widgetName}`);
-				lines.push(`        self.${widgetName} = toga.${togaClass}(${fullParams})`);
-				lines.push(`        # Add child widgets to self.${widgetName} here`);
-				lines.push(`        main_box.add(self.${widgetName})`);
-			} else if (["tabview", "notebook"].includes(widget.type)) {
-				lines.push(`        # Tab Container: ${widgetName}`);
-				lines.push(`        self.${widgetName} = toga.${togaClass}(${fullParams})`);
-				lines.push(`        # Add tabs with: self.${widgetName}.content.append('Tab Name', content_box)`);
-				lines.push(`        main_box.add(self.${widgetName})`);
-			} else if (widget.type === "image") {
-				lines.push(`        # Image: ${widgetName}`);
-				if (widget.props.image || widget.props.src) {
-					const imgPath = widget.props.image || widget.props.src;
-					lines.push(`        try:`);
-					lines.push(`            self.${widgetName}_img = toga.Image('${escapePyString(String(imgPath))}')`);
-					lines.push(`            self.${widgetName} = toga.${togaClass}(self.${widgetName}_img, ${fullParams})`);
-					lines.push(`            main_box.add(self.${widgetName})`);
-					lines.push(`        except Exception as e:`);
-					lines.push(`            print(f"Error loading image: {e}")`);
-				} else {
-					lines.push(`        # No image source specified for ${widgetName}`);
-				}
-			} else {
-				// Regular widget
-				lines.push(`        self.${widgetName} = toga.${togaClass}(${fullParams})`);
-
-				// Set additional properties not in constructor
-				if (widget.props.enabled === false) {
-					lines.push(`        self.${widgetName}.enabled = False`);
-				}
-
-				// Assign event handlers from widget.events using event map lookup
-				if (widget.events) {
-					// Default callback names per widget type for fallback
-					const defaultCallbacks: Record<string, string> = {
-						button: "on_press", toggle: "on_press",
-						checkbox: "on_change", switch: "on_change",
-						slider: "on_change", spinbox: "on_change",
-						combobox: "on_change", entry: "on_change",
-						textarea: "on_change", datepicker: "on_change",
-						timepicker: "on_change", listbox: "on_select",
-						treeview: "on_select",
-					};
-					Object.keys(widget.events).forEach((handlerName: string) => {
-						const callback = getTogaCallbackForHandler(handlerName, widgetName);
-						if (callback) {
-							lines.push(`        self.${widgetName}.${callback} = self.${handlerName}`);
-						} else {
-							// Fallback: use widget type's default callback
-							const fallback = defaultCallbacks[widget.type];
-							if (fallback) {
-								lines.push(`        self.${widgetName}.${fallback} = self.${handlerName}`);
-							}
-						}
-					});
-				}
-
-				lines.push(`        main_box.add(self.${widgetName})`);
-			}
-			lines.push("");
-		}
-	} else {
-		lines.push("        # No widgets added yet");
-		lines.push("        label = toga.Label('Hello, Toga!', style=Pack(margin=10))");
-		lines.push("        main_box.add(label)");
-		lines.push("");
-	}
-
-	if (options.isMainForm === false) {
-		// Secondary form: attach the box to the secondary window and show it
-		// via the parent app's window registry.
-		lines.push("        self.window.content = main_box");
-		lines.push("        parent_app.windows.add(self.window)");
-		lines.push("        self.window.show()");
-		lines.push("        ");
-		lines.push("        # @NgPyForge:widget-end");
-	} else {
-		// Main form: create the toga.MainWindow
-		lines.push("        # Create and show main window");
-		lines.push("        self.main_window = toga.MainWindow(title=self.formal_name)");
-		// Add toolbar commands to window toolbar (must be after main_window creation)
-		const toolbarWidgets = widgets.filter(w => w.type === "toolbar");
-		for (const tbWidget of toolbarWidgets) {
-			const tbName = tbWidget.name || tbWidget.id;
-			const tbItemsStr = (tbWidget.props.toolbarItems as string) || "New,Open,Save";
-			const tbItems = tbItemsStr.split(",").map((s: string) => s.trim()).filter((s: string) => s && s !== "|");
-			if (tbItems.length > 0) {
-				const tbCmdVars = tbItems.map((item: string) =>
-					`self.${tbName}_cmd_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`
-				).join(", ");
-				lines.push(`        self.main_window.toolbar.add(${tbCmdVars})`);
-			}
-		}
-		lines.push("        self.main_window.content = main_box");
-		lines.push("        self.main_window.show()");
-		lines.push("        ");
-
-		lines.push("        # @NgPyForge:widget-end");
-	}
-
-	// MARKER: everything from here on is in the "user zone" — preserved on widget sync
-	lines.push("    # @NgPyForge:user-section");
-
-	// Event handlers
-	const interactiveWidgets = widgets.filter(w =>
-		["button", "checkbox", "switch", "toggle", "slider", "spinbox", "combobox",
-		 "listbox", "treeview", "canvas", "datepicker", "timepicker",
-		 "colorpicker", "hyperlink", "messagebox", "filepicker", "timer",
-		 "toolbar", "menubar"].includes(w.type)
-	);
-
-	if (interactiveWidgets.length > 0) {
-		lines.push("");
-		lines.push("    # Event handlers");
-		for (const widget of interactiveWidgets) {
-			const widgetName = widget.name || widget.id;
-
-			// Skip default event handlers if widget has custom events
-			if (widget.events && Object.keys(widget.events).length > 0) {
-				continue;
-			}
-
-			// For basic interactive widgets, only generate stubs if the user
-			// has defined an explicit command prop. A fresh widget with no
-			// events and no command should NOT get auto-generated handler stubs.
-			const hasCommand = widget.props.command && String(widget.props.command).trim();
-			const basicTypes = ["button", "checkbox", "switch", "toggle", "slider", "spinbox",
-				"combobox", "listbox", "treeview", "datepicker", "timepicker"];
-			if (basicTypes.includes(widget.type) && !hasCommand) {
-				continue;
-			}
-
-			switch (widget.type) {
-				case "button": {
-					const btnHandlerName = widget.props.command
-						? String(widget.props.command)
-						: `${widgetName}_handler`;
-					lines.push(`    def ${btnHandlerName}(self, widget):`);
-					lines.push(`        """Handle ${widgetName} button press"""`);
-					lines.push(`        print("${widgetName} clicked")`);
-					lines.push("");
-					break;
-				}
-
-				case "checkbox":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} toggle"""`);
-					lines.push(`        print(f"${widgetName} is now: {self.${widgetName}.value}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "switch":
-				case "toggle":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} toggle"""`);
-					lines.push(`        print(f"${widgetName} is now: {self.${widgetName}.value}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "spinbox":
-				case "slider":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} value change"""`);
-					lines.push(`        print(f"${widgetName} value: {self.${widgetName}.value}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "combobox":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} selection change"""`);
-					lines.push(`        print(f"${widgetName} selected: {self.${widgetName}.value}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "listbox":
-				case "treeview":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} selection"""`);
-					lines.push(`        if self.${widgetName}.selection:`);
-					lines.push(`            print(f"${widgetName} selected: {self.${widgetName}.selection}")`);
-					if (widget.props.command) {
-						lines.push(`            pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "canvas":
-					lines.push(`    def ${widgetName}_press(self, widget, x, y):`);
-					lines.push(`        """Handle ${widgetName} press event"""`);
-					lines.push(`        print(f"Canvas pressed at ({x}, {y})")`);
-					lines.push("");
-					lines.push(`    def ${widgetName}_drag(self, widget, x, y):`);
-					lines.push(`        """Handle ${widgetName} drag event"""`);
-					lines.push(`        print(f"Canvas drag at ({x}, {y})")`);
-					lines.push("");
-					break;
-
-				case "datepicker":
-				case "timepicker":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} change"""`);
-					lines.push(`        print(f"${widgetName} value: {self.${widgetName}.value}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "colorpicker":
-					lines.push(`    def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} color change"""`);
-					lines.push(`        color = self.${widgetName}.value`);
-					lines.push(`        # Validate hex color format`);
-					lines.push(`        if color.startswith('#') and len(color) == 7:`);
-					lines.push(`            print(f"${widgetName} color: {color}")`);
-					lines.push(`        else:`);
-					lines.push(`            print(f"Invalid color format: {color}")`);
-					if (widget.props.command) {
-						lines.push(`            pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "hyperlink":
-					lines.push(`    def ${widgetName}_handler(self, widget):`);
-					lines.push(`        """Handle ${widgetName} click - open URL"""`);
-					lines.push(`        import webbrowser`);
-					lines.push(`        url = "${escapePyString(widget.props.url || "https://example.com")}"`);
-					lines.push(`        webbrowser.open(url)`);
-					lines.push(`        print(f"Opening: {url}")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "messagebox": {
-					// Toga 0.4+: async handlers + await window.dialog(toga.XxxDialog(...))
-					lines.push(`    async def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} message dialog"""`);
-					const dialogType = String(widget.props.dialogType || widget.props.messageType || "info");
-					const dialogClassMap: Record<string, string> = {
-						info: "InfoDialog",
-						error: "ErrorDialog",
-						question: "QuestionDialog",
-						confirm: "ConfirmDialog",
-						warning: "InfoDialog",
-					};
-					const dialogClass = dialogClassMap[dialogType] || "InfoDialog";
-					const dialogTitle = String(widget.props.title || widget.props.messageTitle || "Message");
-					const dialogMessage = String(widget.props.message || widget.props.messageText || "Your message here");
-					const togaWindow = options.isMainForm === false ? "self.window" : "self.main_window";
-					lines.push(`        await ${togaWindow}.dialog(toga.${dialogClass}("${escapePyString(dialogTitle)}", "${escapePyString(dialogMessage)}"))`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-				}
-
-				case "filepicker": {
-					// Toga 0.4+: async handlers + await window.dialog(toga.XxxDialog(...))
-					lines.push(`    async def ${widgetName}_handler(self, widget, **kwargs):`);
-					lines.push(`        """Handle ${widgetName} file picker dialog"""`);
-					const pickerType = String(widget.props.pickerType || widget.props.filetype || "open");
-					const pickerClassMap: Record<string, string> = {
-						open: "OpenFileDialog",
-						file: "OpenFileDialog",
-						save: "SaveFileDialog",
-						folder: "SelectFolderDialog",
-						directory: "SelectFolderDialog",
-					};
-					const pickerClass = pickerClassMap[pickerType] || "OpenFileDialog";
-					const pickerTitle = String(widget.props.title || "Select File");
-					const togaWindow = options.isMainForm === false ? "self.window" : "self.main_window";
-					lines.push(`        file_path = await ${togaWindow}.dialog(toga.${pickerClass}("${escapePyString(pickerTitle)}"))`);
-					lines.push(`        if file_path:`);
-					lines.push(`            print(f"Selected: {file_path}")`);
-					if (widget.props.command) {
-						lines.push(`            pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-				}
-
-				case "timer":
-					lines.push(`    def ${widgetName}_start(self, widget):`);
-					lines.push(`        """Start/stop ${widgetName} timer"""`);
-					lines.push(`        if not self.${widgetName}_running:`);
-					lines.push(`            self.${widgetName}_running = True`);
-					lines.push(`            self.${widgetName}_button.text = "Stop Timer"`);
-					lines.push(`            self.add_background_task(self.${widgetName}_task)`);
-					lines.push(`        else:`);
-					lines.push(`            self.${widgetName}_running = False`);
-					lines.push(`            self.${widgetName}_button.text = "Start Timer"`);
-					lines.push("");
-					lines.push(`    async def ${widgetName}_task(self, widget):`);
-					lines.push(`        """Timer background task for ${widgetName}"""`);
-					lines.push(`        import asyncio`);
-					lines.push(`        while self.${widgetName}_running:`);
-					lines.push(`            await asyncio.sleep(self.${widgetName}_interval)`);
-					lines.push(`            if self.${widgetName}_running:`);
-					lines.push(`                await self.${widgetName}_handler()`);
-					lines.push("");
-					lines.push(`    async def ${widgetName}_handler(self):`);
-					lines.push(`        """Timer tick handler for ${widgetName}"""`);
-					lines.push(`        print("Timer tick")`);
-					if (widget.props.command) {
-						lines.push(`        pass  # TODO: ${widget.props.command}()`);
-					}
-					lines.push("");
-					break;
-
-				case "toolbar": {
-					// Generate handler methods for each toolbar item
-					const toolbarItemsStr2 = (widget.props.toolbarItems as string) || "New,Open,Save";
-					const toolbarItems2 = toolbarItemsStr2.split(",").map((s: string) => s.trim()).filter((s: string) => s && s !== "|");
-					toolbarItems2.forEach((item: string) => {
-						const handlerName = `on_${widgetName}_${item.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-						lines.push(`    def ${handlerName}(self, widget, **kwargs):`);
-						lines.push(`        """Handle ${widgetName} toolbar '${escapePyString(item)}' command"""`);
-						lines.push(`        print("Toolbar '${escapePyString(item)}' clicked")`);
-						lines.push("");
-					});
-					break;
-				}
-
-				case "menubar": {
-					// Generate handler methods for each menu item within each group
-					const menuStr2 = (widget.props.menus as string) || "File,Edit,Help";
-					const menus2 = menuStr2.split(",").map((s: string) => s.trim()).filter(Boolean);
-					const MENU_ITEMS2: Record<string, string[]> = {
-						file: ["New", "Open", "Save"],
-						edit: ["Cut", "Copy", "Paste"],
-						view: ["Zoom In", "Zoom Out"],
-						help: ["About"],
-					};
-					menus2.forEach((menu: string) => {
-						const menuKey2 = menu.toLowerCase();
-						const items2 = MENU_ITEMS2[menuKey2] || [`${menu} 1`, `${menu} 2`];
-						items2.forEach((itemName: string) => {
-							const safeItem2 = itemName.toLowerCase().replace(/[^a-z0-9]/g, "_");
-							const handlerName2 = `on_${widgetName}_${safeItem2}`;
-							lines.push(`    def ${handlerName2}(self, widget, **kwargs):`);
-							lines.push(`        """Handle ${widgetName} menu '${escapePyString(itemName)}' command"""`);
-							lines.push(`        print("Menu '${escapePyString(itemName)}' selected")`);
-							lines.push("");
-						});
-					});
-					break;
-				}
-			}
-		}
-	}
-
-	// Generate stubs for widget.events handlers not already covered by interactiveWidgets
-	const togaEventHandlers = new Map<string, string>();
-	widgets.forEach((widget: Widget) => {
-		if (widget.events) {
-			Object.keys(widget.events).forEach((handlerName: string) => {
-				const handlerCode = widget.events![handlerName];
-				togaEventHandlers.set(handlerName, handlerCode);
-			});
-		}
+function menubarLines(widget: Widget): string[] {
+	const names: string[] = [];
+	const lines = menusOf(widget).flatMap(({ label, key, entries }, m) => {
+		const group = `self.${widget.name}_group_${key}`;
+		return [
+			`${group} = ${STANDARD_GROUPS[label.toLowerCase()] ?? `toga.Group(${str(label)}, order=${m})`}`,
+			...entries.flatMap((entry, i) => {
+				const command = `self.${widget.name}_cmd_${entry.key}`;
+				names.push(command);
+				return call(`${command} = toga.Command`, [
+					itemHandler(widget, entry.key),
+					`text=${str(entry.label)}`,
+					`group=${group}`,
+					`order=${i}`,
+				]);
+			}),
+		];
 	});
-	if (togaEventHandlers.size > 0) {
-		lines.push("");
-		lines.push("    # Custom event handlers from widget.events");
-		togaEventHandlers.forEach((handlerCode: string, handlerName: string) => {
-			// Insert the actual handler code from widget.events
-			// The code is already formatted with proper indentation
-			if (handlerCode && handlerCode.trim()) {
-				// Detect whether the stored code already includes a `def` line
-				// (prebuilt handlers do; user-typed body-only code does not).
-				const hasDefLine = /^\s*(async\s+)?def\s+\w+\s*\(/m.test(handlerCode);
+	return [...lines, ...call("self.commands.add", names)];
+}
 
-				if (hasDefLine) {
-					// Split into lines and ensure proper indentation (4 spaces for class methods)
-					const codeLines = handlerCode.split('\n');
-					// Ensure Toga handler has correct (self, widget, **kwargs) signature
-					if (codeLines[0] && /^\s*(?:async\s+)?def\s+\w+\(self\)\s*:/.test(codeLines[0])) {
-						codeLines[0] = codeLines[0].replace(/\(self\)\s*:/, '(self, widget, **kwargs):');
-					}
-					codeLines.forEach((line: string) => {
-						// Add base indentation if line is not empty
-						if (line.trim()) {
-							lines.push(`    ${line}`);
-						} else {
-							lines.push('');
-						}
-					});
-				} else {
-					// Body only — wrap in a `def` and indent the body 8 spaces (method body level)
-					lines.push(`    def ${handlerName}(self, widget, **kwargs):`);
-					const codeLines = handlerCode.split('\n');
-					const nonEmpty = codeLines.filter((l: string) => l.trim()).length > 0;
-					if (nonEmpty) {
-						codeLines.forEach((line: string) => {
-							if (line.trim()) {
-								lines.push(`        ${line}`);
-							} else {
-								lines.push('');
-							}
-						});
-					} else {
-						lines.push(`        pass`);
-					}
-				}
-			} else {
-				// Fallback to empty stub if no code provided
-				lines.push(`    def ${handlerName}(self, widget, **kwargs):`);
-				lines.push(`        """Handle ${handlerName} event"""`);
-				lines.push(`        pass`);
+// ── Events ───────────────────────────────────────────────────────────────────
+
+/** The user's handlers with the Toga event each one is for (null: no such event). */
+function attachedEvents(widget: Widget) {
+	return widgetEvents(widget, TOGA_EVENT_NAMES).map(({ handler, code, event }) => ({
+		handler,
+		code,
+		event,
+		target: event === null ? (getWidgetEventsForType(widget.type)[0] ?? null) : resolveTogaEvent(widget.type, event),
+	}));
+}
+
+function paramsFor(widget: Widget, event: string | null): string {
+	if (widget.type === "messagebox") return "self, result";
+	if (widget.type === "filepicker") return "self, path";
+	if (widget.type === "canvas") return event === "resize" ? "self, widget, width, height, **kwargs" : "self, widget, x, y, **kwargs";
+	return "self, widget, **kwargs";
+}
+
+function method(name: string, body: string[], params = "self, widget, **kwargs", isAsync = false): Handler {
+	return { name, lines: [`    ${isAsync ? "async " : ""}def ${name}(${params}):`, ...body.map((line) => `        ${line}`)] };
+}
+
+/** Types whose main callback can be set with the `command` property. */
+const COMMAND_TYPES = [
+	"button", "checkbox", "switch", "toggle", "slider", "spinbox", "combobox", "listbox", "treeview",
+	"datepicker", "timepicker", "colorpicker", "hyperlink",
+];
+
+function reportBody(widget: Widget): string {
+	if (widget.type === "button") return `print("${widget.name} clicked")`;
+	return `print(f"${widget.name}: {widget.${/^(listbox|treeview)$/.test(widget.type) ? "selection" : "value"}}")`;
+}
+
+interface Wiring {
+	callbacks: string[];
+	comments: string[];
+	defaults: Handler[];
+	custom: Handler[];
+}
+
+function wireEvents(widget: Widget, isMain: boolean): Wiring {
+	const { name, props, type } = widget;
+	const wiring: Wiring = { callbacks: [], comments: [], defaults: [], custom: [] };
+	const calledByCode = [...COMMAND_WIDGETS, "timer", "messagebox", "filepicker"].includes(type);
+	const attached = new Map<string, Handler>();
+
+	for (const { handler, code, event, target } of attachedEvents(widget)) {
+		const takesFewer = type === "canvas" && /^\s*(async\s+)?def\s/m.test(code);
+		const params = takesFewer ? "self, widget, *args, **kwargs" : paramsFor(widget, target);
+		const lines = handlerMethod(handler, code, { params, allowAsync: true });
+		wiring.custom.push({ name: handler, lines });
+		if (!target) {
+			wiring.comments.push(`# ${handler} is not connected: this widget has no "${event}" event`);
+		} else if (attached.has(target)) {
+			wiring.comments.push(`# ${handler} is not connected: ${attached.get(target)!.name} already handles "${target}"`);
+		} else {
+			attached.set(target, { name: handler, lines });
+			const callback = type === "webview" ? "on_webview_load" : `on_${target}`;
+			if (!calledByCode) wiring.callbacks.push(`${callback}=self.${handler}`);
+		}
+	}
+
+	const main = getWidgetEventsForType(type)[0];
+	const own = attached.get(main);
+	const command = COMMAND_TYPES.includes(type) ? commandName(props.command) : "";
+	if (command && !own) {
+		wiring.callbacks.unshift(`on_${main}=self.${command}`);
+		wiring.defaults.push(method(command, [reportBody(widget)]));
+		return wiring;
+	}
+
+	/** Statement that calls the user's handler. */
+	const callOwn = (argument: string) => {
+		const isAsync = own!.lines.some((line) => line.startsWith(`    async def ${own!.name}(`));
+		return `${isAsync ? "await " : ""}self.${own!.name}(${argument})`;
+	};
+	const window = isMain ? "self.main_window" : "self.window";
+
+	switch (type) {
+		case "canvas":
+			if (attached.size === 0) {
+				wiring.callbacks.push(`on_press=self.${name}_press`);
+				wiring.defaults.push(method(`${name}_press`, ['print(f"Canvas pressed at ({x}, {y})")'], paramsFor(widget, "press")));
 			}
-			lines.push("");
-		});
+			break;
+		case "colorpicker":
+			if (own) break;
+			wiring.callbacks.push(`on_change=self.${name}_handler`);
+			wiring.defaults.push(
+				method(`${name}_handler`, ['if widget.value.startswith("#") and len(widget.value) == 7:', `    print(f"${name}: {widget.value}")`]),
+			);
+			break;
+		case "hyperlink":
+			if (own) break;
+			wiring.callbacks.push(`on_press=self.${name}_handler`);
+			wiring.defaults.push(method(`${name}_handler`, [`webbrowser.open(${str(props.url || "https://example.com")})`]));
+			break;
+		case "messagebox": {
+			const kind = String(props.dialogType || props.messageType || "info");
+			const dialog = { error: "Error", question: "Question", confirm: "Confirm" }[kind] ?? "Info";
+			const message = `toga.${dialog}Dialog(${str(props.title || "Message")}, ${str(props.message || "Your message here")})`;
+			wiring.defaults.push(
+				method(
+					`${name}_handler`,
+					own ? [`result = await ${window}.dialog(${message})`, callOwn("result")] : [`await ${window}.dialog(${message})`],
+					undefined,
+					true,
+				),
+			);
+			break;
+		}
+		case "filepicker":
+			wiring.defaults.push(
+				method(
+					`${name}_handler`,
+					[
+						`path = await ${window}.dialog(${fileDialog(widget)})`,
+						"if path:",
+						`    ${own ? callOwn("path") : 'print(f"Selected: {path}")'}`,
+					],
+					undefined,
+					true,
+				),
+			);
+			break;
+		case "timer":
+			wiring.defaults.push(
+				method(
+					`${name}_start`,
+					[
+						`"""Start or stop ${name}"""`,
+						`self.${name}_running = not self.${name}_running`,
+						`self.${name}_button.text = "Stop Timer" if self.${name}_running else "Start Timer"`,
+						`if self.${name}_running:`,
+						`    self.${name}_task = ${isMain ? "self" : "self.parent_app"}.loop.create_task(self.${name}_run())`,
+						"else:",
+						`    self.${name}_task.cancel()`,
+					],
+				),
+				method(
+					`${name}_run`,
+					[
+						"while True:",
+						`    await asyncio.sleep(self.${name}_interval)`,
+						`    ${own ? callOwn(`self.${name}_button`) : `self.${name}_handler(self.${name}_button)`}`,
+					],
+					"self",
+					true,
+				),
+				...(own ? [] : [method(`${name}_handler`, [`"""Called every ${name} interval"""`, 'print("Timer tick")'])]),
+			);
+			break;
+		case "toolbar":
+			if (own) break;
+			for (const { label, key } of toolbarButtons(widget)) {
+				wiring.defaults.push(method(`on_${name}_${key}`, [`"""${docText(label)} in ${name}"""`, `print(${str(`${name}: ${label}`)})`]));
+			}
+			break;
+		case "menubar":
+			if (own) break;
+			for (const menu of menusOf(widget)) {
+				for (const { label, key } of menu.entries) {
+					wiring.defaults.push(
+						method(`on_${name}_${key}`, [`"""${docText(label)} in the ${docText(menu.label)} menu"""`, `print(${str(`${menu.label}: ${label}`)})`]),
+					);
+				}
+			}
+			break;
+	}
+	return wiring;
+}
+
+function fileDialog({ props }: Widget): string {
+	const kind = String(props.pickerType || props.filetype || "open");
+	const types = list(props.fileTypes).map((type) => type.replace(/^\*?\./, "")).filter((type) => /^\w+$/.test(type));
+	const fileTypes = types.length > 0 ? `, file_types=${strList(types)}` : "";
+	const multiple = isTrue(props.multiselect) ? ", multiple_select=True" : "";
+	if (/folder|directory/.test(kind)) return `toga.SelectFolderDialog(${str(props.title || "Select Folder")}${multiple})`;
+	if (kind === "save") {
+		return `toga.SaveFileDialog(${str(props.title || "Save File")}, suggested_filename="untitled${types[0] ? `.${types[0]}` : ""}"${fileTypes})`;
+	}
+	return `toga.OpenFileDialog(${str(props.title || "Select File")}${fileTypes}${multiple})`;
+}
+
+// ── The form ─────────────────────────────────────────────────────────────────
+
+function importLines(widgets: Widget[], body: string[]): string[] {
+	const uses = (type: string) => widgets.some((w) => w.type === type);
+	const code = widgets.flatMap((w) => Object.values(w.events ?? {})).join("\n");
+	const has = (text: string) => body.some((line) => line.includes(text));
+	const standard = [
+		...(uses("timer") || /\basyncio\b/.test(code) ? ["import asyncio"] : []),
+		...(has("base64.b64decode(") ? ["import base64"] : []),
+		...(has("datetime.date(") ? ["import datetime"] : []),
+		...(uses("hyperlink") || /\bwebbrowser\b/.test(code) ? ["import webbrowser"] : []),
+	];
+	return [
+		...standard,
+		...(standard.length > 0 ? [""] : []),
+		"import toga",
+		...(has("validators=[") ? ["from toga import validators"] : []),
+		"from toga.platform import current_platform",
+		"from toga.style import Pack",
+		"from toga.style.pack import COLUMN, ROW",
+	];
+}
+
+export function generateTogaCode(allWidgets: Widget[], options: GeneratorOptions): string {
+	const isMain = options.isMainForm !== false;
+	const { widgets, ground } = withReadableText(normalizeWidgets(allWidgets, "toga", options), "#000000");
+	const size = `(${options.windowSize.width}, ${options.windowSize.height})`;
+	const body: string[] = ground ? [`main_box.style.background_color = "${ground}"`, ""] : [];
+	const defaults: Handler[] = [];
+	const custom: Handler[] = [];
+	const visible = widgets.filter((w) => isWidgetSupported("toga", w.type) && !COMMAND_WIDGETS.includes(w.type));
+	const layout = togaLayout(visible, attributeOf, barsOf(isMain ? widgets : [], false).top);
+
+	for (const widget of widgets) {
+		const wiring = wireEvents(widget, isMain);
+		custom.push(...wiring.custom);
+		if (!isWidgetSupported("toga", widget.type)) {
+			body.push(`# Warning: ${widget.type} is not supported in Toga`);
+			const alternative = getWidgetCapability("toga", widget.type)?.alternativeWidget;
+			if (alternative) body.push(`# Alternative: ${alternative}`);
+			body.push("");
+			continue;
+		}
+		if (!isMain && COMMAND_WIDGETS.includes(widget.type)) {
+			body.push(`# ${widget.type} is not supported on secondary forms (requires toga.App)`, "");
+			continue;
+		}
+		defaults.push(...wiring.defaults);
+		body.push(...wiring.comments, ...createWidget(widget, wiring.callbacks, layout), "");
+	}
+	if (layout.lines.length > 0) body.push("# Arrange the widgets in rows and columns", ...layout.lines, "");
+	if (widgets.length === 0) {
+		body.push('label = toga.Label("Hello, Toga!", style=Pack(margin=10))', "main_box.add(label)", "");
 	}
 
-	// Main entry point
-	lines.push("");
-	lines.push("");
-	if (options.isMainForm === false) {
-		// Standalone preview wrapper for secondary forms.
-		// Creates a tiny toga.App that immediately opens the secondary form
-		// so the user can preview/test it without writing a main app.
-		lines.push(`class _PreviewApp(toga.App):`);
-		lines.push("    def startup(self):");
-		lines.push("        # Create a hidden main window so the app stays alive");
-		lines.push("        self.main_window = toga.MainWindow(title=self.formal_name)");
-		lines.push("        self.main_window.content = toga.Box()");
-		lines.push("        self.main_window.show()");
-		lines.push(`        # Open the secondary form`);
-		lines.push(`        self._dialog = ${options.className}(self)`);
-		lines.push("");
-		lines.push("def main():");
-		lines.push(`    return _PreviewApp("${escapePyString(options.windowTitle)}", "${options.className.toLowerCase()}.preview")`);
-		lines.push("");
-		lines.push("");
-		lines.push('if __name__ == "__main__":');
-		lines.push("    main().main_loop()");
-	} else {
-		lines.push("def main():");
-		lines.push(`    return ${options.className}('${escapePyString(options.windowTitle)}', '${options.className.toLowerCase()}')`);
-		lines.push("");
-		lines.push("");
-		lines.push('if __name__ == "__main__":');
-		lines.push("    main().main_loop()");
-	}
-	lines.push("");
+	const container = ["        # Create main container", "        main_box = toga.Box(style=Pack(direction=COLUMN))", "        "];
+	const form = isMain
+		? [
+				`class ${options.className}(toga.App):`,
+				"    def startup(self):",
+				'        """Create and show the main window."""',
+				"        ",
+				...container,
+				...region(
+					"widget",
+					indent([
+						`self.main_window = toga.MainWindow(title=self.formal_name, size=${size})`,
+						"",
+						"# Create widgets",
+						...body,
+						"# Make room for the title and menu bar, which are part of the window's size",
+						'bars = {"windows": 60, "macOS": 30, "linux": 30}.get(current_platform, 0)',
+						`self.main_window.size = (${options.windowSize.width}, ${options.windowSize.height} + bars)`,
+						"# Show the window",
+						"self.main_window.content = main_box",
+						"self.main_window.show()",
+					]),
+					"        ",
+				),
+			]
+		: [
+				"# Secondary form — call from your main form like:",
+				`#     dialog = ${options.className}(self)   # 'self' is your main toga.App`,
+				"",
+				`class ${options.className}:`,
+				"    def __init__(self, parent_app):",
+				'        """Build a secondary toga.Window owned by parent_app."""',
+				"        self.parent_app = parent_app",
+				`        self.window = toga.Window(title=${str(options.windowTitle)})`,
+				"        self.main_window = self.window  # the same name as in the main form",
+				...region("setup", [`        self.window.size = ${size}`], "        "),
+				"        ",
+				...container,
+				...region(
+					"widget",
+					indent([
+						"# Create widgets",
+						...body,
+						"# Make room for the title bar, which is part of the window's size",
+						'bars = {"windows": 40, "macOS": 30}.get(current_platform, 0)',
+						`self.window.size = (${options.windowSize.width}, ${options.windowSize.height} + bars)`,
+						"# Show the window",
+						"self.window.content = main_box",
+						"parent_app.windows.add(self.window)",
+						"self.window.show()",
+					]),
+					"        ",
+				),
+			];
 
-	return lines.join("\n");
+	return [
+		'"""',
+		docText(options.windowTitle),
+		"",
+		"Toga (BeeWare) Application",
+		"Install: pip install toga",
+		'"""',
+		"# ruff: noqa: F401, E402",
+		"",
+		...importLines(widgets, body),
+		"",
+		"",
+		...(options.siblingForms?.length
+			? [
+					...region("forms", [
+						"# Other forms in this project",
+						...options.siblingForms.map((f) => `from ${f.pyFileName.replace(/\.py$/, "")} import ${f.className}`),
+					]),
+					"",
+				]
+			: []),
+		...form,
+		"    # @NgPyForge:user-section",
+		...handlerSection(defaults, custom),
+		"",
+		"",
+		...(isMain
+			? ["def main():", `    return ${options.className}(${str(options.windowTitle)}, "${options.className.toLowerCase()}")`]
+			: [
+					// A tiny app that opens the form, to try it on its own.
+					"class _PreviewApp(toga.App):",
+					"    def startup(self):",
+					"        # Create a hidden main window so the app stays alive",
+					"        self.main_window = toga.MainWindow(title=self.formal_name)",
+					"        self.main_window.content = toga.Box()",
+					"        self.main_window.show()",
+					"        # Open the secondary form",
+					`        self._dialog = ${options.className}(self)`,
+					"",
+					"",
+					"def main():",
+					`    return _PreviewApp(${str(options.windowTitle)}, "${options.className.toLowerCase()}.preview")`,
+				]),
+		"",
+		"",
+		'if __name__ == "__main__":',
+		"    main().main_loop()",
+		"",
+	].join("\n");
 }

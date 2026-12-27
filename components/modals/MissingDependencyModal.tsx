@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { AlertTriangle, Copy, Check, Terminal, Package, Loader2, CheckCircle, XCircle, X } from "lucide-react";
 import type { MissingDependency } from "@/lib/dependencyDetection";
 
@@ -24,6 +25,7 @@ export function MissingDependencyModal({
 	const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
 	const [installStates, setInstallStates] = useState<Record<string, InstallState>>({});
 	const [installErrors, setInstallErrors] = useState<Record<string, string>>({});
+	useCloseOnEscape(isOpen && dependencies.length > 0, onClose);
 
 	const handleCopy = (command: string) => {
 		navigator.clipboard.writeText(command);
@@ -41,8 +43,8 @@ export function MissingDependencyModal({
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
-					packageName: dep.packageName,
-					pythonPath: useConda ? undefined : pythonPath,
+					packageName: useConda ? dep.condaCommand.split(" ").pop() : dep.packageName,
+					pythonPath,
 					useConda,
 				}),
 			});
@@ -58,11 +60,14 @@ export function MissingDependencyModal({
 				setInstallStates(prev => ({ ...prev, [key]: 'error' }));
 				setInstallErrors(prev => ({ ...prev, [key]: data.error || 'Installation failed' }));
 			}
-		} catch (error: any) {
+		} catch (error) {
 			setInstallStates(prev => ({ ...prev, [key]: 'error' }));
-			setInstallErrors(prev => ({ ...prev, [key]: error.message || 'Failed to install package' }));
+			setInstallErrors(prev => ({ ...prev, [key]: error instanceof Error ? error.message : 'Failed to install package' }));
 		}
 	};
+
+	const pipPackages = dependencies.filter((d) => !d.systemHint).map((d) => d.packageName);
+	const installAllCommand = `pip install ${pipPackages.join(" ")}`;
 
 	const getInstallButtonContent = (state: InstallState) => {
 		switch (state) {
@@ -102,7 +107,7 @@ export function MissingDependencyModal({
 				{/* Description */}
 				<div className="px-6 py-3 border-b border-border bg-surface">
 					<p className="text-sm text-foreground-muted">
-						Your code requires packages that aren't installed in your Python environment.
+						Your code requires packages that aren&apos;t installed in your Python environment.
 					</p>
 				</div>
 
@@ -127,8 +132,12 @@ export function MissingDependencyModal({
 										)}
 									</div>
 
+									{dep.systemHint && (
+										<p className="text-sm text-foreground">{dep.systemHint}</p>
+									)}
+
 									{/* Pip Install */}
-									<div className="space-y-1">
+									{!dep.systemHint && <div className="space-y-1">
 										<p className="text-xs text-foreground-muted font-medium">
 											Install with pip:
 										</p>
@@ -162,10 +171,10 @@ export function MissingDependencyModal({
 												{installErrors[`${dep.moduleName}-pip`]}
 											</p>
 										)}
-									</div>
+									</div>}
 
 									{/* Conda Install */}
-									{dep.condaCommand && (
+									{!dep.systemHint && (
 										<div className="space-y-1">
 											<p className="text-xs text-foreground-muted font-medium">
 												Or install with conda:
@@ -175,7 +184,7 @@ export function MissingDependencyModal({
 													{dep.condaCommand}
 												</code>
 												<button
-													onClick={() => handleCopy(dep.condaCommand!)}
+													onClick={() => handleCopy(dep.condaCommand)}
 													className="px-3 py-2 rounded border border-border hover:bg-surface-hover transition-colors"
 													title="Copy command"
 												>
@@ -208,7 +217,7 @@ export function MissingDependencyModal({
 					))}
 
 					{/* Install All at Once */}
-					{dependencies.length > 1 && (
+					{pipPackages.length > 1 && (
 						<div className="border border-border rounded-lg p-4 bg-surface-hover">
 							<div className="flex items-start gap-3">
 								<Terminal className="w-5 h-5 text-foreground-muted mt-0.5" />
@@ -218,18 +227,15 @@ export function MissingDependencyModal({
 									</h3>
 									<div className="flex items-center gap-2">
 										<code className="flex-1 px-3 py-2 bg-background rounded border border-border text-sm font-mono">
-											pip install {dependencies.map((d) => d.packageName).join(" ")}
+											{installAllCommand}
 										</code>
 										<button
 											onClick={() =>
-												handleCopy(
-													`pip install ${dependencies.map((d) => d.packageName).join(" ")}`,
-												)
+												handleCopy(installAllCommand)
 											}
 											className="px-3 py-2 rounded border border-border hover:bg-surface-hover transition-colors"
 										>
-											{copiedCommand ===
-											`pip install ${dependencies.map((d) => d.packageName).join(" ")}` ? (
+											{copiedCommand === installAllCommand ? (
 												<Check className="w-4 h-4" />
 											) : (
 												<Copy className="w-4 h-4" />

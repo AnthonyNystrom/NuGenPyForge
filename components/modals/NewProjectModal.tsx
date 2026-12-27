@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import { useCloseOnEscape } from "@/lib/useCloseOnEscape";
 import { X, Image as ImageIcon, FolderOpen } from "lucide-react";
 import { toast } from "@/components/ui/Toast";
 import { Framework } from "@/lib/types";
+import { NumberField } from "@/components/ui/NumberField";
 
 interface NewProjectModalProps {
 	onClose: () => void;
@@ -16,11 +18,10 @@ export interface ProjectSettings {
 	canvasWidth: number;
 	canvasHeight: number;
 	icon?: string;
-	path?: string;
 	directoryHandle?: FileSystemDirectoryHandle;
 }
 
-const FRAMEWORK_INFO = {
+export const FRAMEWORK_INFO = {
 	tkinter: {
 		name: "Tkinter",
 		description: "Built-in Python GUI framework - lightweight and fast",
@@ -54,6 +55,7 @@ const FRAMEWORK_INFO = {
 };
 
 export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
+	useCloseOnEscape(true, onClose);
 	const [name, setName] = useState("Untitled Project");
 	const [framework, setFramework] = useState<Framework>("tkinter");
 	const [canvasWidth, setCanvasWidth] = useState(800);
@@ -75,11 +77,11 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 				// User cancelled or error occurred
 				if ((error as Error).name !== 'AbortError') {
 					console.error('Error selecting directory:', error);
-					toast.error('Could not select directory. You can manually enter the path instead.');
+					toast.error('Could not select directory. Leave it empty to keep the project in browser storage.');
 				}
 			}
 		} else {
-			toast.error('Directory picker is not supported in your browser. Please use Chrome, Edge, or another Chromium-based browser, or manually enter the path.');
+			toast.error('Directory picker is not supported in your browser. Use Chrome, Edge or the desktop app, or leave it empty to keep the project in browser storage.');
 		}
 	};
 
@@ -95,7 +97,6 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 			canvasWidth,
 			canvasHeight,
 			icon,
-			path: path.trim() || undefined,
 			directoryHandle,
 		});
 		onClose();
@@ -148,7 +149,8 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 							<input
 								type="text"
 								value={path}
-								onChange={(e) => setPath(e.target.value)}
+								readOnly
+								onClick={handleBrowseDirectory}
 								placeholder="Select folder or leave empty for browser storage"
 								className="flex-1 px-4 py-2 bg-background border border-border rounded-lg text-foreground placeholder:text-foreground-muted focus:outline-none focus:ring-2 focus:ring-python-blue font-mono text-sm"
 							/>
@@ -180,7 +182,7 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 							UI Framework <span className="text-red-500">*</span>
 						</label>
 						<p className="text-sm text-foreground-muted mb-4">
-							⚠️ Framework cannot be changed after project creation
+							You can switch later in the project settings
 						</p>
 						<div className="grid grid-cols-1 md:grid-cols-3 gap-3">
 							{(Object.keys(FRAMEWORK_INFO) as Framework[]).map((fw) => {
@@ -246,12 +248,11 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 								<label className="block text-xs text-foreground-muted mb-2">
 									Width (px)
 								</label>
-								<input
-									type="number"
+								<NumberField
 									value={canvasWidth}
-									onChange={(e) => setCanvasWidth(Math.max(200, parseInt(e.target.value) || 800))}
-									min="200"
-									max="3840"
+									onCommit={setCanvasWidth}
+									min={200}
+									max={3840}
 									className="w-full px-4 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-python-blue"
 								/>
 							</div>
@@ -259,12 +260,11 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 								<label className="block text-xs text-foreground-muted mb-2">
 									Height (px)
 								</label>
-								<input
-									type="number"
+								<NumberField
 									value={canvasHeight}
-									onChange={(e) => setCanvasHeight(Math.max(200, parseInt(e.target.value) || 600))}
-									min="200"
-									max="2160"
+									onCommit={setCanvasHeight}
+									min={200}
+									max={2160}
 									className="w-full px-4 py-2 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-python-blue"
 								/>
 							</div>
@@ -359,7 +359,7 @@ export function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
 				{/* Footer */}
 				<div className="flex items-center justify-between p-6 border-t border-border bg-surface sticky bottom-0">
 					<div className="text-sm text-foreground-muted">
-						All settings except framework can be changed later
+						You can change these settings later
 					</div>
 					<div className="flex gap-3">
 						<button

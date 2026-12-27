@@ -1,6 +1,7 @@
 "use client";
 
 import { useWidgetStore } from "@/lib/stores/widgetStore";
+import { recordHistory } from "@/lib/widgetActions";
 import { useState, useMemo } from "react";
 import { TreeItem } from "./TreeItem";
 import { FolderPlus } from "lucide-react";
@@ -41,10 +42,12 @@ export function WidgetTree() {
 			{/* Action Buttons */}
 			<div className="px-3 py-2 border-b border-border flex items-center justify-end">
 				<button
-					className="p-1 rounded hover:bg-surface-hover text-foreground-muted hover:text-foreground transition-colors"
-					title="Group selected into Frame"
+					className="p-1 rounded hover:bg-surface-hover text-foreground-muted hover:text-foreground transition-colors disabled:opacity-50"
+					title="Group selected into Frame (Ctrl/Cmd+G, ungroup with Shift)"
+					disabled={selectedIds.length === 0}
 					onClick={(e) => {
 						e.stopPropagation();
+						recordHistory();
 						groupWidgets();
 					}}>
 					<FolderPlus className="w-4 h-4" />

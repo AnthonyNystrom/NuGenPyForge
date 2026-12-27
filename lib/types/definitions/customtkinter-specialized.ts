@@ -177,7 +177,6 @@ export const customtkinterSpecializedWidgets: Record<string, WidgetDefinition> =
 		defaultSize: { width: 400, height: 28 },
 		defaultProps: {
 			sections: "Ready,|,Ln 1, Col 1",
-			relief: "sunken",
 			bgColor: "#f3f4f6",
 			fgColor: "#000000",
 			font: "Arial",
@@ -190,17 +189,6 @@ export const customtkinterSpecializedWidgets: Record<string, WidgetDefinition> =
 				label: "Sections (comma-separated, | = divider)",
 				type: "text",
 				defaultValue: "Ready,|,Ln 1, Col 1",
-			},
-			{
-				key: "relief",
-				label: "Relief Style",
-				type: "select",
-				options: [
-					{ label: "Flat", value: "flat" },
-					{ label: "Sunken", value: "sunken" },
-					{ label: "Groove", value: "groove" },
-				],
-				defaultValue: "sunken",
 			},
 			{
 				key: "bgColor",

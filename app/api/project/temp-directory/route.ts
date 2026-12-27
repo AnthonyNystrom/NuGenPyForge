@@ -1,79 +1,80 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createHash } from "crypto";
 import { tmpdir } from "os";
-import { join, resolve, sep } from "path";
-import { mkdirSync, writeFileSync, existsSync } from "fs";
-import { v4 as uuidv4 } from "uuid";
+import { join } from "path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "fs";
+import type { ProjectFile } from "@/lib/buildHelpers";
+import { fileContents, InvalidPathError, resolveInside, writeProjectFiles } from "@/lib/serverFiles";
 
-interface ProjectFile {
-	path: string;
-	content: string;
+const digest = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** Makes room for a file whose path used to be a folder. Folders with files in them stay. */
+function removeEmptyFolder(path: string): void {
+	if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return;
+	for (const entry of readdirSync(path)) removeEmptyFolder(join(path, entry));
+	rmdirSync(path);
 }
 
+/**
+ * Copies the project into its own folder on disk for the terminal to work in.
+ *
+ * Each project keeps one folder. Only files that changed in the IDE since the
+ * last sync are written, so results of terminal commands stay in place, and
+ * files deleted in the IDE are removed.
+ */
 export async function POST(request: NextRequest) {
-	let body: {
-		files: ProjectFile[];
-		projectName: string;
-	};
-
+	let body: { files?: ProjectFile[]; projectId?: string };
 	try {
 		body = await request.json();
 	} catch {
 		return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
 	}
 
-	const { files, projectName } = body;
-
-	if (!files || !Array.isArray(files)) {
+	const { files, projectId } = body;
+	if (!Array.isArray(files) || !projectId || typeof projectId !== "string") {
 		return NextResponse.json(
-			{ error: "Missing or invalid 'files' field" },
+			{ error: "Missing or invalid 'files' or 'projectId' field" },
 			{ status: 400 },
 		);
 	}
 
 	try {
-		// Create a unique temp directory for this project
-		const sessionId = uuidv4().slice(0, 8);
-		const projectDirName = `${projectName || "project"}-${sessionId}`;
-		const projectDir = join(tmpdir(), "nugenpyforge", projectDirName);
+		const workspace = join(tmpdir(), "nugenpyforge", digest(projectId).slice(0, 12));
+		const manifestPath = join(workspace, "manifest.json");
+		mkdirSync(join(workspace, "project"), { recursive: true });
+		// The way `pwd` reports it: on macOS the temp folder is behind a link
+		const directory = realpathSync(join(workspace, "project"));
 
-		// Create the project directory if it doesn't exist
-		if (!existsSync(projectDir)) {
-			mkdirSync(projectDir, { recursive: true });
+		let previous: Record<string, string> = {};
+		try {
+			previous = JSON.parse(readFileSync(manifestPath, "utf-8"));
+		} catch {
+			// First sync
 		}
 
-		// Write all project files to the temp directory
-		for (const file of files) {
-			const filePath = join(projectDir, file.path);
-			const resolved = resolve(filePath);
-			const base = resolve(projectDir);
-			// Require a path separator boundary so a sibling dir sharing the
-			// prefix can't pass the check.
-			if (resolved !== base && !resolved.startsWith(base + sep)) {
-				return NextResponse.json(
-					{ error: "Invalid file path" },
-					{ status: 400 },
-				);
-			}
-			const fileDir = join(filePath, "..");
-
-			// Ensure parent directory exists
-			if (!existsSync(fileDir)) {
-				mkdirSync(fileDir, { recursive: true });
-			}
-
-			// Write the file
-			writeFileSync(filePath, file.content || "", "utf-8");
+		// Deleted files go first: a new one can have the same name in other letter
+		// case, or be a folder now.
+		const current = new Set(files.map((file) => file.path));
+		for (const path of Object.keys(previous)) {
+			if (!current.has(path)) rmSync(resolveInside(directory, path), { force: true });
 		}
 
-		return NextResponse.json({
-			success: true,
-			directory: projectDir,
+		const manifest: Record<string, string> = {};
+		const changed = files.filter((file) => {
+			const target = resolveInside(directory, file.path);
+			manifest[file.path] = digest(fileContents(file));
+			return manifest[file.path] !== previous[file.path] || !existsSync(target);
 		});
+		for (const { path } of changed) removeEmptyFolder(resolveInside(directory, path));
+		writeProjectFiles(directory, changed);
+		writeFileSync(manifestPath, JSON.stringify(manifest));
+
+		return NextResponse.json({ success: true, directory });
 	} catch (error) {
-		console.error("Error creating project temp directory:", error);
-		return NextResponse.json(
-			{ error: "Failed to create project directory" },
-			{ status: 500 },
-		);
+		if (error instanceof InvalidPathError) {
+			return NextResponse.json({ error: error.message }, { status: 400 });
+		}
+		console.error("Error creating project directory:", error);
+		return NextResponse.json({ error: "Failed to create project directory" }, { status: 500 });
 	}
 }

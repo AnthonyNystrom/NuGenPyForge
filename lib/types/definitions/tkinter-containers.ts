@@ -61,8 +61,6 @@ export const tkinterContainerWidgets: Record<string, WidgetDefinition> = {
 			font: "Arial",
 			fontSize: 12,
 			fontWeight: "normal",
-			borderWidth: 1,
-			borderColor: "#d1d5db",
 		} as WidgetProps,
 		properties: [
 			{ key: "columns", label: "Columns (comma-separated)", type: "text", defaultValue: "Name,Value,Type" },
@@ -94,8 +92,6 @@ export const tkinterContainerWidgets: Record<string, WidgetDefinition> = {
 				],
 				defaultValue: "normal",
 			},
-			{ key: "borderWidth", label: "Border Width", type: "number", min: 0, max: 10, defaultValue: 1 },
-			{ key: "borderColor", label: "Border Color", type: "color", defaultValue: "#d1d5db" },
 		],
 	},
 

@@ -11,13 +11,15 @@ interface LintDiagnostic {
 interface LintResponse {
 	diagnostics: LintDiagnostic[];
 	lintTime?: number;
+	error?: string;
 }
 
 interface LintingOptions {
 	pythonPath: string;
-	fileId?: string;
 	fileName?: string;
 	onDiagnostics?: (markers: monacoNs.editor.IMarkerData[]) => void;
+	/** Called with the reason when files can't be checked, and with null when they can. */
+	onAvailability?: (problem: string | null) => void;
 }
 
 /**
@@ -50,25 +52,11 @@ function offsetToPosition(
 	return model.getPositionAt(offset);
 }
 
-// Simple string hash for caching (mirrors lintClient.ts)
-function hashCode(str: string): string {
-	let hash = 0;
-	for (let i = 0; i < str.length; i++) {
-		const char = str.charCodeAt(i);
-		hash = (hash << 5) - hash + char;
-		hash = hash & hash;
-	}
-	return hash.toString();
-}
-
 // Cache lint results (30 second TTL)
 const lintCache = new Map<
 	string,
 	{ markers: monacoNs.editor.IMarkerData[]; timestamp: number }
 >();
-
-// Track in-flight requests
-let abortController: AbortController | null = null;
 
 /**
  * Set up linting for a Monaco editor instance.
@@ -85,6 +73,7 @@ export function setupLinting(
 	options: LintingOptions,
 ): monacoNs.IDisposable {
 	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+	let abortController: AbortController | null = null;
 
 	async function runLint() {
 		const model = editor.getModel();
@@ -100,7 +89,7 @@ export function setupLinting(
 		}
 
 		// Check cache
-		const cacheKey = hashCode(code);
+		const cacheKey = `${options.pythonPath}\n${code}`;
 		const cached = lintCache.get(cacheKey);
 		if (cached && Date.now() - cached.timestamp < 30000) {
 			monaco.editor.setModelMarkers(model, "python-lint", cached.markers);
@@ -108,11 +97,9 @@ export function setupLinting(
 			return;
 		}
 
-		// Cancel any in-flight request
-		if (abortController) {
-			abortController.abort();
-		}
+		abortController?.abort();
 		abortController = new AbortController();
+		const version = model.getVersionId();
 
 		try {
 			const response = await fetch("/api/python/lint", {
@@ -133,8 +120,10 @@ export function setupLinting(
 
 			const data: LintResponse = await response.json();
 
-			// The model may have changed while the request was in flight
-			if (model.isDisposed()) return;
+			// Offsets only fit the text that was sent; a newer edit triggers its own run.
+			if (model.isDisposed() || model.getVersionId() !== version) return;
+			options.onAvailability?.(data.error ?? null);
+			if (data.error) return;
 
 			const markers: monacoNs.editor.IMarkerData[] = data.diagnostics.map(
 				(diag) => {
@@ -198,6 +187,7 @@ export function setupLinting(
 				debounceTimer = null;
 			}
 			disposable.dispose();
+			abortController?.abort();
 
 			// Clear markers for this editor's model
 			const model = editor.getModel();

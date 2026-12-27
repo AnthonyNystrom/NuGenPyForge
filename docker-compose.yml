@@ -21,7 +21,9 @@ services:
     image: nugenpyforge:latest
     container_name: nugenpyforge
     ports:
-      - "${PORT:-3000}:3000"
+      # Local only: the IDE runs any code it is given. To open it to a network,
+      # set BIND_ADDRESS=0.0.0.0 and put a login in front of it.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
 
     environment:
       NODE_ENV: production
@@ -30,19 +32,28 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Point at the bundled Ollama service if you enable it below.
+      # For Ollama on this computer: http://host.docker.internal:11434
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
-      # Set XVFB_DISABLE=1 to skip the headless X server (saves a few MB of RAM)
-      # — the preview route will no longer render GUI screenshots.
+      # Set XVFB_DISABLE=1 to skip the virtual display (saves a few MB of RAM).
+      # GUI programs then can't start.
       XVFB_DISABLE: ${XVFB_DISABLE:-}
+      # Host names (comma-separated) to accept besides localhost and IP addresses.
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      # Stop programs after this many minutes. Empty means no limit.
+      RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
 
     # Scratch volume for user Python subprocesses. tmpfs keeps it in RAM and
     # gets wiped on container restart, which matches the sandboxed semantics.
     tmpfs:
       - /tmp/nugenpyforge:size=512M,mode=1777
 
-    # Persist pip-installed packages across container restarts.
+    # Shared memory for GUI toolkits (Docker's 64 MB is too little for web views).
+    shm_size: 256m
+
+    # Persist pip-installed packages across container restarts. The name has the
+    # Python version in it: packages of another version can't be used.
     volumes:
-      - pyforge-venv:/opt/pyforge-venv
+      - pyforge-venv-py313:/opt/pyforge-venv
 
     # Cap runaway user scripts.
     deploy:
@@ -95,7 +106,7 @@ services:
   #   restart: unless-stopped
 
 volumes:
-  pyforge-venv:
+  pyforge-venv-py313:
     driver: local
   # ollama-models:
   #   driver: local
